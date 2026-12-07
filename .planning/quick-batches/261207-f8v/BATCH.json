@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "batch_id": "261207-f8v",
+  "created_at": "2026-12-07T16:58:38.665Z",
+  "options": {},
+  "base_revision": "5ffde523203a6df71d89f191033db37aea13f43c",
+  "head_revision": "c8699b1b27b655da29bcd37b0cf4cc60f7a78c30",
+  "items": [
+    {
+      "quick_id": "261207-f8w",
+      "client_id": null,
+      "description": "Two start choices in the daemon-not-running empty state: replace the single \"Start usbeehive daemon\" button (src/empty-state.js, src/service-probe.js) with \"Start once\" (current StartUnit, session only) and \"Start and enable at login\" (systemd user manager over D-Bus only, async, no subprocess: EnableUnitFiles(['usbeehived.service'], false, false), Reload if needed, then StartUnit); keep busy/failure handling for both, labels must fit the Quick Settings popover width, gettext all strings and regenerate po/usbee@bitcreed.us.pot with the exact CLAUDE.md xgettext command, update the Show details text if it duplicates or contradicts the buttons, add/adjust tests under tests/ (do not bump versions or release)",
+      "status": "complete",
+      "depends_on": [],
+      "planned_files": [
+        "usbee@bitcreed.us/src/service-probe.js",
+        "usbee@bitcreed.us/src/empty-state.js",
+        "tests/service-probe.test.js",
+        "tests/daemon-status.test.js",
+        "po/usbee@bitcreed.us.pot",
+        "CHANGELOG.md"
+      ],
+      "directory": null,
+      "worktree": null,
+      "dispatched_worktree": null,
+      "dispatched_branch": null,
+      "dispatched_base": null,
+      "wave": 0,
+      "commit": "89b5e99",
+      "failure_reason": null
+    },
+    {
+      "quick_id": "261207-f8x",
+      "client_id": null,
+      "description": "Hide the Options submenu (src/popover.js buildOptionsSection, wired in src/tile.js) whenever usbeehive is not on the bus (not installed, installed-but-stopped, any empty state) and show it again as soon as the daemon appears via the name watcher / NameOwnerChanged path; Preferences stays visible; toggle must be live without a Shell restart and be cleaned up on disable(); add/adjust tests under tests/ (do not bump versions or release)",
+      "status": "complete",
+      "depends_on": [],
+      "planned_files": [
+        "usbee@bitcreed.us/src/daemon-status.js",
+        "usbee@bitcreed.us/src/tile.js",
+        "usbee@bitcreed.us/src/popover.js",
+        "tests/forward-compat.test.js"
+      ],
+      "directory": null,
+      "worktree": null,
+      "dispatched_worktree": null,
+      "dispatched_branch": null,
+      "dispatched_base": null,
+      "wave": 0,
+      "commit": "3990297",
+      "failure_reason": null
+    }
+  ]
+}
