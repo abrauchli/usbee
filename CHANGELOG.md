@@ -6,7 +6,7 @@ versions follow semantic versioning for the human-facing
 `version-name`, while the EGO `version` integer is monotonic and
 unrelated.
 
-## [Unreleased]
+## [2.11.0] — 2026-12-07
 
 ### Added
 
@@ -21,6 +21,19 @@ unrelated.
   after the enable says plainly that the daemon is already enabled at login.
   The command under **Show details** is now presented as the terminal form
   of the second button.
+
+### Changed
+
+- **The Options row is hidden while usbeehive is not running.** With no
+  daemon there is no device list to filter, so the row only added clutter.
+  It comes back as soon as usbeehive appears on the bus; **Preferences…**
+  stays visible throughout.
+
+### Fixed
+
+- **An open popover now updates when the daemon goes away.** It used to keep
+  showing the last device rows until it was closed and reopened; it now
+  switches straight to the "not running" state.
 
 ## [2.10.0] — 2026-09-17
 
@@ -782,6 +795,7 @@ Initial public release.
   fallback (keyboard, mouse, storage, audio, phone, etc.).
 - GNOME Shell 46, 47, 48, 49, and 50 support.
 
+[2.11.0]: https://github.com/abrauchli/usbee/releases/tag/v2.11.0
 [2.10.0]: https://github.com/abrauchli/usbee/releases/tag/v2.10.0
 [2.9.0]: https://github.com/abrauchli/usbee/releases/tag/v2.9.0
 [2.8.0]: https://github.com/abrauchli/usbee/releases/tag/v2.8.0
