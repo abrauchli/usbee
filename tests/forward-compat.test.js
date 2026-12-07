@@ -42,6 +42,9 @@ import {
     dataRateMuteEntries, isDataRateMuted, shouldToastDeviceChange,
     withDataRateMute, withoutDataRateMute,
 } from '../usbee@bitcreed.us/src/notify-policy.js';
+import {
+    DaemonState, isAwaitingFirstSnapshot, showsOptionsSubmenu,
+} from '../usbee@bitcreed.us/src/daemon-status.js';
 
 let failures = 0;
 function check(name, cond) {
@@ -57,6 +60,17 @@ function readSource(relPath) {
     const [ok, raw] = GLib.file_get_contents(
         GLib.build_filenamev([GLib.get_current_dir(), relPath]));
     return ok ? new TextDecoder().decode(raw) : '';
+}
+
+// The text from the first `startMarker` up to the next `endMarker` after it.
+// Returns '' when either marker is missing, so a renamed symbol makes the
+// positive checks built on the slice fail instead of throwing.
+function between(src, startMarker, endMarker) {
+    const start = src.indexOf(startMarker);
+    if (start < 0) return '';
+    const end = src.indexOf(endMarker, start + startMarker.length);
+    if (end < 0) return '';
+    return src.slice(start, end);
 }
 
 // --- Fixtures ---------------------------------------------------------------
@@ -746,6 +760,68 @@ print('# the popover Options section is wired in both directions');
         tile.includes('updateDeviceRowsInPlace('));
     check('tile.js keeps the header in step with the rows now visible',
         tile.includes('this._setHeader('));
+}
+
+print('# the Options submenu follows the daemon (261207-f8x)');
+{
+    // The decision table, against the real predicate (D-1).
+    check('RUNNING shows Options',
+        showsOptionsSubmenu(DaemonState.RUNNING) === true);
+    check('STOPPED hides Options (not installed, unit missing, stopped)',
+        showsOptionsSubmenu(DaemonState.STOPPED) === false);
+    check('OUT_OF_DATE hides Options',
+        showsOptionsSubmenu(DaemonState.OUT_OF_DATE) === false);
+    check('TOO_NEW hides Options',
+        showsOptionsSubmenu(DaemonState.TOO_NEW) === false);
+    for (const bogus of [undefined, null, '', 'starting']) {
+        check(`an unknown state (${JSON.stringify(bogus)}) hides Options`,
+            showsOptionsSubmenu(bogus) === false);
+    }
+    // A future fifth state stays hidden unless someone opts it in here.
+    const shown = Object.values(DaemonState).filter(s => showsOptionsSubmenu(s));
+    check('exactly one DaemonState value shows Options',
+        shown.length === 1 && shown[0] === DaemonState.RUNNING);
+    // D-2 — the daemon has appeared before its first snapshot lands.
+    check('Options is shown during the Loading… window',
+        isAwaitingFirstSnapshot(DaemonState.RUNNING, false) === true
+        && showsOptionsSubmenu(DaemonState.RUNNING) === true);
+
+    const tile = readSource('usbee@bitcreed.us/src/tile.js');
+    // (a)
+    check('tile.js imports showsOptionsSubmenu from ./daemon-status.js',
+        /import\s*\{[^}]*showsOptionsSubmenu[^}]*\}\s*from\s*'\.\/daemon-status\.js'/s
+            .test(tile));
+    // (b)
+    const sync = between(tile, '_syncOptionsVisibility() {', '\n    }\n');
+    check('tile.js defines _syncOptionsVisibility()', sync !== '');
+    check('the sync asks the shared predicate about the store state',
+        sync.includes('showsOptionsSubmenu(this._store.daemonState)'));
+    check('the sync returns early when nothing changed',
+        sync.includes('.visible === show'));
+    check('the sync assigns the visibility',
+        sync.includes('.visible = show'));
+    // (c) — collapse before hide (D-3).
+    const closeAt = sync.indexOf('.menu.close(false)');
+    const assignAt = sync.indexOf('.visible = show');
+    check('an expanded Options is collapsed before it is hidden',
+        closeAt >= 0 && assignAt >= 0 && closeAt < assignAt);
+    // (d) — the Preferences row keeps its own lock-screen gating.
+    check('the sync never touches the Preferences row',
+        sync !== '' && !sync.includes('_prefs'));
+    // (e) — the live path.
+    check('the store changed handler syncs Options',
+        between(tile, "store.connect('changed'", 'registry.addSignal(store, changedId)')
+            .includes('this._syncOptionsVisibility()'));
+    // (f) — the initial sync right after mounting.
+    check('Options is synced once right after it is mounted',
+        between(tile, 'this.menu.addMenuItem(this._optionsItem);', 'const buildPrefsRow')
+            .includes('this._syncOptionsVisibility();'));
+    // (g) — built once, only ever shown or hidden (T-f8x-02).
+    check('Options is built exactly once',
+        tile.split('buildOptionsSection(this._settings, registry)').length - 1 === 1);
+    // (h)
+    check('Preferences… is still built unconditionally',
+        tile.split('buildPrefsRow();').length - 1 >= 2);
 }
 
 print('# a settings toggle keeps the popover open and the list expanded (260915-unh)');

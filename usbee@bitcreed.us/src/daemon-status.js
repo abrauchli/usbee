@@ -116,6 +116,32 @@ export function isAwaitingFirstSnapshot(daemonState, snapshotReceived) {
 }
 
 /**
+ * True iff the popover should show its Options submenu (quick task
+ * 261207-f8x). The Options switches filter the device list, and only RUNNING
+ * renders one:
+ *
+ *   STOPPED     — not on the bus. Covers not installed, unit missing and
+ *                 installed-but-stopped; all three share the tile's default
+ *                 routing branch and render an empty state.
+ *   OUT_OF_DATE,
+ *   TOO_NEW     — on the bus but rejected; each renders a single state item.
+ *
+ * Any other value fails closed (hidden), so an unknown future state shows
+ * nothing it has not opted into.
+ *
+ * Deliberately ignores the first-snapshot flag: the daemon has appeared at
+ * `setDaemonRunning(true)`, so Options is back during the Loading… window.
+ * The tile's filter handler already does nothing in that window, and the
+ * loading→loaded repaint picks up the live filter values.
+ *
+ * @param {string} daemonState  A DaemonState value.
+ * @returns {boolean}
+ */
+export function showsOptionsSubmenu(daemonState) {
+    return daemonState === DaemonState.RUNNING;
+}
+
+/**
  * Fail-closed lexical-tuple semver compare. Returns true iff
  * `actual >= minimum`.
  *

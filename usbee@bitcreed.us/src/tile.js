@@ -23,7 +23,7 @@ import {buildOptionsSection, populateDeviceRows, populateEmptyState,
     updateDeviceRowsInPlace} from './popover.js';
 import {InstallState, probeInstallState, refreshInstallStateAsync}
     from './service-probe.js';
-import {DaemonState} from './daemon-status.js';
+import {DaemonState, showsOptionsSubmenu} from './daemon-status.js';
 import {verdictTileStyleClasses} from './link-verdict.js';
 
 const USBeeToggle = GObject.registerClass(
@@ -40,6 +40,7 @@ class USBeeToggle extends QuickSettings.QuickMenuToggle {
         this._extension = extension;
         this._dbusClient = dbusClient;
         this._prefsItem = null;
+        this._optionsItem = null;
         this._prefsSeparator = null;
         // Whether the last _rebuildPopover() rendered the loading row. Drives
         // the one-shot loading→loaded repaint in the store 'changed' handler
@@ -112,6 +113,7 @@ class USBeeToggle extends QuickSettings.QuickMenuToggle {
             this.title    = txt.title;
             this.subtitle = txt.subtitle;
             this.checked  = this._store.daemonRunning;
+            this._syncOptionsVisibility();
             this._applyVerdictClass(txt);
             // Loading→loaded repaint (quick task 260915-ung D-03). A popover
             // left open across the first snapshot would otherwise keep showing
@@ -172,10 +174,13 @@ class USBeeToggle extends QuickSettings.QuickMenuToggle {
         // buildPrefsRow() so the menu reads: devices → Options → separator →
         // Preferences…. One Gio.Settings instance is shared with the Options
         // rows; getSettings() mints a fresh object per call, and two of them
-        // watching the same keys would be pure waste.
+        // watching the same keys would be pure waste. Its visibility follows
+        // the daemon: hidden while usbeehive is off the bus or rejected,
+        // shown again the moment it appears (quick task 261207-f8x).
         this._settings = extension.getSettings();
         this._optionsItem = buildOptionsSection(this._settings, registry);
         this.menu.addMenuItem(this._optionsItem);
+        this._syncOptionsVisibility();
 
         // A filter change has to repaint the list that filter governs — but
         // it must NOT collapse what the user is reading (quick task
@@ -290,6 +295,40 @@ class USBeeToggle extends QuickSettings.QuickMenuToggle {
         const cls = txt?.verdictClass;
         if (typeof cls === 'string' && cls !== '')
             this.add_style_class_name(cls);
+    }
+
+    /**
+     * Show the Options submenu only while the daemon state renders a device
+     * list for it to filter (quick task 261207-f8x; the rule itself is
+     * `showsOptionsSubmenu` in src/daemon-status.js).
+     *
+     * Runs live from the store 'changed' handler, which every daemon
+     * transition reaches through DeviceStore._setDaemonState(), so Options
+     * disappears when usbeehive leaves the bus and comes back when it
+     * reappears, with no Shell restart. The store also emits 'changed' on
+     * every snapshot, hence the early return when nothing changed.
+     *
+     * An expanded Options is collapsed before it is hidden: upstream
+     * addMenuItem() puts a submenu's body into the menu box as its own actor,
+     * separate from the header, so hiding the header alone would leave the
+     * switch rows on screen.
+     *
+     * The item is hidden rather than destroyed and rebuilt (D-3): building it
+     * registers eight handlers with the SignalRegistry, which only disable()
+     * releases, so a rebuild per daemon cycle would pile up handlers bound to
+     * destroyed rows.
+     *
+     * The Preferences row keeps its own lock-screen gating and is never
+     * touched here.
+     */
+    _syncOptionsVisibility() {
+        const item = this._optionsItem;
+        if (!item) return;
+        const show = showsOptionsSubmenu(this._store.daemonState);
+        if (item.visible === show) return;
+        if (!show)
+            item.menu.close(false);
+        item.visible = show;
     }
 
     _rebuildPopover() {
