@@ -480,11 +480,15 @@ function buildStartRow() {
  * org.usbeehive.Devices. Since the unit is there, starting it is a button
  * press rather than a trip to a terminal (quick task 260910-myu).
  *
- * Quick task 260915-unf: this item is now title + body + Start button only.
+ * Quick task 260915-unf: this item is now title + body + start buttons only.
  * The manual shell fallback it used to print in full lives in the sibling
  * buildEmptyStateDetailsItem disclosure — a panel that leads with a terminal
- * command undersells the one-click button sitting right above it. Both items
+ * command undersells the one-click buttons sitting right above it. Both items
  * are added by populateEmptyState in src/popover.js.
+ *
+ * Quick task 261207-f8w: the single Start button became two — "Start once"
+ * for this session only, and "Start and enable at login" for every login
+ * (see buildStartRow).
  */
 export function buildEmptyStateItem() {
     const item = new PopupMenu.PopupMenuItem('', {
@@ -520,12 +524,18 @@ export function buildEmptyStateItem() {
  * one second.
  *
  * Quick task 260915-unf. The systemctl line used to be printed in full in
- * the default view, immediately below a Start button that does the same job
- * in one click; leading with a raw terminal command is what made the button
- * look like the afterthought. The command is NOT gone, because it is not
- * redundant: `enable --now` also makes the daemon start with every session,
- * which the button deliberately does not do. So it stays reachable, one
- * click away instead of zero.
+ * the default view, immediately below a Start button; leading with a raw
+ * terminal command is what made the button look like the afterthought.
+ *
+ * Quick task 261207-f8w. `systemctl --user enable --now usbeehived` is now
+ * exactly what the "Start and enable at login" button does, through
+ * systemd's D-Bus interface instead of a terminal. The command stays as
+ * that button's terminal form: a manual fallback when the button reports a
+ * failure, and a plain statement of what the button does for a user who
+ * wants to know before pressing it. The hint says so — the old hint framed
+ * the command as the only way to start the daemon with every session, which
+ * the buttons have made untrue. It stays reachable, one click away instead
+ * of zero.
  *
  * Implemented as a PopupSubMenuMenuItem rather than a hand-rolled St.Button
  * expander: that inherits the standard expander triangle, `.popup-sub-menu`
@@ -562,8 +572,11 @@ export function buildEmptyStateDetailsItem() {
 
     // The hint travels with the command it introduces — it says nothing on
     // its own.
+    // Translators: introduces a shell command. The quoted part is the label
+    // of a button in the same panel and must match the translation of
+    // "Start and enable at login" exactly.
     box.add_child(buildWrappedLabel(
-        _('Or start it yourself, and have it start with every session:')));
+        _('From a terminal, the same as “Start and enable at login”:')));
     box.add_child(buildCommandRow(SYSTEMCTL_CMD));
 
     wrapper.add_child(box);

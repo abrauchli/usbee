@@ -387,10 +387,12 @@ print('# the stopped state keeps its command behind a "Show details" row');
 
     // Quick task 260915-unf. The raw `systemctl --user enable --now
     // usbeehived` line was printed in full in the default view, above a
-    // one-click Start button that does the same job — so the panel led with
-    // a terminal command instead of the action. It moved into a collapsed
-    // disclosure; it was not deleted, because `enable --now` also makes the
-    // daemon start with every session, which the button does not.
+    // one-click Start button — so the panel led with a terminal command
+    // instead of the action. It moved into a collapsed disclosure.
+    // Quick task 261207-f8w: the "Start and enable at login" button now does
+    // exactly what that command does, over D-Bus. The command stays as the
+    // button's terminal form — a manual fallback, and a plain statement of
+    // what the button does — and its hint says so.
     check('empty-state.js exports the disclosure builder',
         src.includes('export function buildEmptyStateDetailsItem('));
     check('the disclosure label goes through gettext',
@@ -420,13 +422,19 @@ print('# the stopped state keeps its command behind a "Show details" row');
     check('the disclosure renders the command row',
         disc.includes('buildCommandRow('));
     check('the disclosure carries the hint line',
-        disc.includes('Or start it yourself'));
+        disc.includes('From a terminal, the same as'));
+    check('the disclosure hint names the enable button by its label',
+        disc.includes('“Start and enable at login”'));
+    // The old hint claimed the command was the only way to start the daemon
+    // with every session; the enable button made that untrue.
+    check('the old hint is gone from empty-state.js',
+        !src.includes('Or start it yourself'));
 
-    // ...and are gone from the default view, which now leads with the button.
+    // ...and are gone from the default view, which now leads with the buttons.
     check('the default stopped view no longer prints the command',
         !stopped.includes('buildCommandRow('));
     check('the default stopped view no longer carries the hint line',
-        !stopped.includes('Or start it yourself'));
+        !stopped.includes('From a terminal, the same as'));
     check('the default stopped view still offers the Start button',
         stopped.includes('buildStartRow('));
 
@@ -505,6 +513,52 @@ print('# the Start button borrows the shell theme button classes');
     check('the in-flight state disables BOTH buttons via reactive = false',
         startRow.includes('startOnceButton.reactive = false') &&
         startRow.includes('enableButton.reactive = false'));
+    // ...and every failure path (via setIdle) gives both back.
+    check('a failure restores BOTH buttons via reactive = true',
+        startRow.includes('startOnceButton.reactive = true') &&
+        startRow.includes('enableButton.reactive = true'));
+
+    // Quick task 261207-f8w (ID-01): both labels go through gettext and fit
+    // the popover. Width arithmetic at Shell 50.1's metrics: two
+    // `.quick-toggle { min-width: 12em }` columns plus 12px column spacing
+    // give a ~364px menu, ~300px of content after menu and item padding.
+    // Bold text runs ~8px per character and `.quick-settings .button` adds
+    // 10.5px padding on each side (21px), so 28 characters is ~245px — inside
+    // the budget. The number is a tripwire that forces a conscious look at
+    // a longer label, not a measurement of the rendered popover.
+    for (const label of ['Start once', 'Start and enable at login']) {
+        check(`the "${label}" label goes through gettext`,
+            startRow.includes(`_('${label}')`));
+    }
+    const buttonLabels = [...startRow.matchAll(/label:\s*_\('([^']*)'\)/g)]
+        .map(m => m[1]);
+    check('buildStartRow declares exactly two button labels',
+        buttonLabels.length === 2);
+    check('every start-button label is at most 28 characters',
+        buttonLabels.length > 0 && buttonLabels.every(l => l.length <= 28));
+    // Stacked full width, not the old START-aligned single button.
+    check('both start buttons fill the row width',
+        startRow.includes('x_align: Clutter.ActorAlign.FILL') &&
+        !startRow.includes('Clutter.ActorAlign.START'));
+
+    // Every EnableStep has its own status line, composed here because
+    // service-probe.js has no gettext.
+    for (const step of ['ENABLE', 'NOT_ENABLEABLE', 'RELOAD', 'START']) {
+        check(`empty-state.js handles EnableStep.${step}`,
+            src.includes(`EnableStep.${step}`));
+    }
+    check('empty-state.js reports a refused enable',
+        src.includes("_('Could not enable the daemon at login: %s')"));
+    check('empty-state.js says the unit IS enabled when the start fails after',
+        src.includes("_('Enabled at login, but could not start the daemon: %s')"));
+
+    // ID-09: async replies after a popover rebuild must not touch the
+    // disposed row or arm an orphaned watchdog.
+    check('both start callbacks bail out once the row is destroyed',
+        (startRow.match(/if \(!alive\) return;/g) || []).length >= 2);
+    check('the destroy guard hangs off the row box',
+        startRow.includes("box.connect('destroy'") &&
+        startRow.includes('alive = false'));
 
     check('stylesheet.css declares no .usbee-start-button rule at all',
         !code.includes('.usbee-start-button'));
