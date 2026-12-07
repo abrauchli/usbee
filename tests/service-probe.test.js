@@ -24,19 +24,22 @@
 //     gjs -m tests/service-probe.test.js
 // Exit status is non-zero if any assertion fails.
 //
-// NOTE ON THE D-BUS SURFACE: refreshInstallStateAsync() and
-// startDaemonUnit() talk to the live session bus, so they are deliberately
-// NOT exercised here — CI has no systemd user manager and a test that
-// depends on one is a test that fails for the wrong reason. Their bus
-// coordinates and call shapes are guarded structurally below instead, and
-// they were verified against a real user manager during 260910-myu.
+// NOTE ON THE D-BUS SURFACE: refreshInstallStateAsync() talks to the live
+// session bus, so it is deliberately NOT exercised here — CI has no systemd
+// user manager and a test that depends on one is a test that fails for the
+// wrong reason. Its bus coordinates are guarded structurally below instead,
+// and it was verified against a real user manager during 260910-myu.
+// startDaemonUnit() and enableAndStartDaemonUnit() take an injectable
+// transport (quick task 261207-f8w), so their call SEQUENCES are tested
+// against a fake below; only the private real transport stays untested here.
 
 import System from 'system';
 import GLib from 'gi://GLib';
 
-import {InstallState, SYSTEMD_BUS_NAME, SYSTEMD_MANAGER_IFACE,
+import {EnableStep, InstallState, SYSTEMD_BUS_NAME, SYSTEMD_MANAGER_IFACE,
     SYSTEMD_OBJECT_PATH, UNIT_SEARCH_PATHS, USBEEHIVE_BINARY, USBEEHIVE_UNIT,
-    classifyInstall, invalidateInstallCache, probeInstallState}
+    classifyInstall, enableAndStartDaemonUnit, invalidateInstallCache,
+    probeInstallState, startDaemonUnit}
     from '../usbee@bitcreed.us/src/service-probe.js';
 
 let failures = 0;
@@ -169,6 +172,185 @@ print('# systemd bus coordinates');
     check('the binary is usbeehived', USBEEHIVE_BINARY === 'usbeehived');
 }
 
+// --- Start paths over an injected transport (quick task 261207-f8w) ---------
+
+print('# start paths over an injected transport');
+{
+    // A fake systemd manager. `script` maps a method name to `{reply}` or
+    // `{error}`; every call is recorded with the shape it was given, and
+    // answered synchronously — the code under test must not care whether
+    // the reply arrives now or on a later main-loop turn.
+    function fakeTransport(script) {
+        const calls = [];
+        const call = (method, params, replyType, onReply) => {
+            calls.push({
+                method,
+                type: params ? params.get_type_string() : null,
+                args: params ? params.deepUnpack() : null,
+                replyType,
+            });
+            const step = script[method] ?? {error: `unscripted ${method}`};
+            onReply(step.error ?? null, step.error ? null : step.reply);
+        };
+        return {calls, call};
+    }
+
+    function doneRecorder() {
+        const rec = {count: 0, last: undefined};
+        rec.fn = arg => {
+            rec.count++;
+            rec.last = arg;
+        };
+        return rec;
+    }
+
+    const methods = calls => calls.map(c => c.method).join(',');
+    const JOB = ['/org/freedesktop/systemd1/job/1'];
+    const CHANGED = [true, [['symlink',
+        '/x/default.target.wants/usbeehived.service', '/x/usbeehived.service']]];
+
+    // Fresh enable: files changed, so systemd must reload before the start.
+    {
+        const t = fakeTransport({
+            EnableUnitFiles: {reply: CHANGED},
+            Reload: {reply: []},
+            StartUnit: {reply: JOB},
+        });
+        const done = doneRecorder();
+        enableAndStartDaemonUnit(done.fn, t.call);
+        check('fresh enable: EnableUnitFiles, Reload, StartUnit in that order',
+            methods(t.calls) === 'EnableUnitFiles,Reload,StartUnit');
+        check('fresh enable: EnableUnitFiles takes (asbb)',
+            t.calls[0]?.type === '(asbb)');
+        check('fresh enable: enables only usbeehived.service, persistent, unforced',
+            JSON.stringify(t.calls[0]?.args) ===
+                JSON.stringify([['usbeehived.service'], false, false]));
+        check('fresh enable: StartUnit starts usbeehived.service in replace mode',
+            JSON.stringify(t.calls[2]?.args) ===
+                JSON.stringify(['usbeehived.service', 'replace']));
+        check('fresh enable: reply types are (ba(sss)), () and (o)',
+            t.calls.map(c => c.replyType).join(' ') === '(ba(sss)) () (o)');
+        check('fresh enable: onDone fires exactly once, with null',
+            done.count === 1 && done.last === null);
+    }
+
+    // Already enabled: nothing changed on disk, so no Reload.
+    {
+        const t = fakeTransport({
+            EnableUnitFiles: {reply: [true, []]},
+            StartUnit: {reply: JOB},
+        });
+        const done = doneRecorder();
+        enableAndStartDaemonUnit(done.fn, t.call);
+        check('already enabled: skips Reload',
+            methods(t.calls) === 'EnableUnitFiles,StartUnit');
+        check('already enabled: onDone fires exactly once, with null',
+            done.count === 1 && done.last === null);
+    }
+
+    // No [Install] section: "enable at login" is impossible, so do not start.
+    {
+        const t = fakeTransport({
+            EnableUnitFiles: {reply: [false, []]},
+            StartUnit: {reply: JOB},
+        });
+        const done = doneRecorder();
+        enableAndStartDaemonUnit(done.fn, t.call);
+        check('no [Install] section: stops after EnableUnitFiles',
+            methods(t.calls) === 'EnableUnitFiles');
+        check('no [Install] section: reports NOT_ENABLEABLE once',
+            done.count === 1 && done.last?.step === EnableStep.NOT_ENABLEABLE);
+    }
+
+    // Enable refused.
+    {
+        const t = fakeTransport({
+            EnableUnitFiles: {error: 'Unit file usbeehived.service is masked.'},
+            StartUnit: {reply: JOB},
+        });
+        const done = doneRecorder();
+        enableAndStartDaemonUnit(done.fn, t.call);
+        check('enable refused: stops after EnableUnitFiles',
+            methods(t.calls) === 'EnableUnitFiles');
+        check('enable refused: reports ENABLE once with the message verbatim',
+            done.count === 1 && done.last?.step === EnableStep.ENABLE &&
+            done.last?.message === 'Unit file usbeehived.service is masked.');
+    }
+
+    // Reload refused after files changed.
+    {
+        const t = fakeTransport({
+            EnableUnitFiles: {reply: CHANGED},
+            Reload: {error: 'Access denied'},
+            StartUnit: {reply: JOB},
+        });
+        const done = doneRecorder();
+        enableAndStartDaemonUnit(done.fn, t.call);
+        check('reload refused: stops after Reload',
+            methods(t.calls) === 'EnableUnitFiles,Reload');
+        check('reload refused: reports RELOAD once',
+            done.count === 1 && done.last?.step === EnableStep.RELOAD);
+    }
+
+    // Start refused after a successful enable.
+    {
+        const t = fakeTransport({
+            EnableUnitFiles: {reply: CHANGED},
+            Reload: {reply: []},
+            StartUnit: {error: 'Unit usbeehived.service failed to load.'},
+        });
+        const done = doneRecorder();
+        enableAndStartDaemonUnit(done.fn, t.call);
+        check('start refused: the chain ends in StartUnit',
+            t.calls.at(-1)?.method === 'StartUnit');
+        check('start refused: reports START once with the message verbatim',
+            done.count === 1 && done.last?.step === EnableStep.START &&
+            done.last?.message === 'Unit usbeehived.service failed to load.');
+    }
+
+    // Start once: the prefs.js contract (null or a STRING).
+    {
+        const t = fakeTransport({StartUnit: {reply: JOB}});
+        const done = doneRecorder();
+        startDaemonUnit(done.fn, t.call);
+        check('start once: calls StartUnit only',
+            methods(t.calls) === 'StartUnit');
+        check('start once: starts usbeehived.service in replace mode',
+            JSON.stringify(t.calls[0]?.args) ===
+                JSON.stringify(['usbeehived.service', 'replace']));
+        check('start once: onDone fires exactly once, with null',
+            done.count === 1 && done.last === null);
+    }
+    {
+        const t = fakeTransport({StartUnit: {error: 'Unit usbeehived.service not found.'}});
+        const done = doneRecorder();
+        startDaemonUnit(done.fn, t.call);
+        check('start once failure: onDone gets the error STRING, not an object',
+            done.count === 1 &&
+            done.last === 'Unit usbeehived.service not found.');
+    }
+
+    check('EnableStep is frozen', Object.isFrozen(EnableStep));
+    check('EnableStep values are enable, not-enableable, reload, start',
+        EnableStep.ENABLE === 'enable' &&
+        EnableStep.NOT_ENABLEABLE === 'not-enableable' &&
+        EnableStep.RELOAD === 'reload' &&
+        EnableStep.START === 'start');
+    check('EnableStep values are distinct',
+        new Set(Object.values(EnableStep)).size === 4);
+
+    const code = stripComments(readSource('usbee@bitcreed.us/src/service-probe.js'));
+    check('calls EnableUnitFiles', code.includes("'EnableUnitFiles'"));
+    check('calls Reload', code.includes("'Reload'"));
+    check('packs EnableUnitFiles arguments as (asbb)', code.includes("'(asbb)'"));
+    // T-f8w-01: runtime=false (persistent) and force=false (never overwrite
+    // a conflicting symlink), built only from the module constant.
+    check('enables [[USBEEHIVE_UNIT], false, false]',
+        code.includes('[[USBEEHIVE_UNIT], false, false]'));
+    // D-15 / T-f8w-04: no blocking D-Bus on the Shell main loop.
+    check('never makes a synchronous D-Bus call', !code.includes('call_sync'));
+}
+
 // --- Structural guards over the D-Bus surface -------------------------------
 
 print('# service-probe.js D-Bus surface');
@@ -248,8 +430,17 @@ print('# the three install states reach every surface');
         empty.includes('export function buildServiceNotSetUpItem('));
     check('the service-not-set-up state does not re-suggest cargo install',
         empty.includes('buildCommandRow(SETUP_CMD)'));
-    check('the installed-but-stopped state offers a Start button',
-        empty.includes("_('Start usbeehive daemon')"));
+    // Quick task 261207-f8w: one button became two — start for this session,
+    // or start and enable at login.
+    check('the installed-but-stopped state offers a Start once button',
+        empty.includes("_('Start once')"));
+    check('the installed-but-stopped state offers a Start and enable at login button',
+        empty.includes("_('Start and enable at login')"));
+    check('the single-button label is gone',
+        !empty.includes("_('Start usbeehive daemon')"));
+    check('empty-state.js takes the enable chain from service-probe.js',
+        /import\s*\{[^}]*enableAndStartDaemonUnit[^}]*\}\s*from\s*'\.\/service-probe\.js'/
+            .test(empty));
     check('the Start button reports D-Bus failures',
         empty.includes("_('Could not start the daemon: %s')"));
     check('the Start button watches for a daemon that starts then exits',

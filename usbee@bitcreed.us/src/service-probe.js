@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // src/service-probe.js
 //
-// "Is usbeehive installed, and can we start it?" — the one place that
-// answers both questions, shared by the Shell process, the preferences
-// process and bare-gjs CI.
+// "Is usbeehive installed, and can we start it — and enable it at login?" —
+// the one place that answers those questions and asks systemd to act on
+// them, shared by the Shell process, the preferences process and bare-gjs
+// CI.
 //
 // IMPORT CONTRACT (quick task 260910-myu). This module may import
 // `gi://Gio` and `gi://GLib` and NOTHING else. In particular:
@@ -252,7 +253,82 @@ export function refreshInstallStateAsync(onSettled = null) {
 }
 
 /**
- * Start usbeehived.service through systemd's user manager.
+ * One async method call on systemd's user manager — the single transport
+ * both start paths below go through, and the one seam the tests replace.
+ *
+ * It exists as a seam because CI has no systemd user manager: the call
+ * SEQUENCE of enableAndStartDaemonUnit (enable, maybe reload, start) is the
+ * part worth testing, and it is tested against a fake with this exact
+ * signature rather than against a bus that is not there.
+ *
+ * Always the SESSION bus and always async (D-15: never block the Shell's
+ * main loop on D-Bus). refreshInstallStateAsync() deliberately does not use
+ * this: it needs the raw GError to recognise FileNotFound, and this hands
+ * back only the stripped message.
+ *
+ * @param {string} method              Manager method name.
+ * @param {GLib.Variant|null} params   Packed arguments, or null for none.
+ * @param {string} replyType           Expected reply signature, e.g. '(o)'.
+ * @param {(error: string|null, reply: Array|null) => void} onReply  Called
+ *   exactly once: with a human-readable error message and null, or with
+ *   null and the deep-unpacked reply tuple.
+ */
+function callManager(method, params, replyType, onReply) {
+    Gio.DBus.session.call(
+        SYSTEMD_BUS_NAME,
+        SYSTEMD_OBJECT_PATH,
+        SYSTEMD_MANAGER_IFACE,
+        method,
+        params,
+        new GLib.VariantType(replyType),
+        Gio.DBusCallFlags.NONE,
+        -1,
+        null,
+        (bus, res) => {
+            let reply;
+            try {
+                reply = bus.call_finish(res);
+            } catch (e) {
+                // Two failures dominate and both are worth showing verbatim:
+                //   org.freedesktop.systemd1.NoSuchUnit — no unit installed
+                //   org.freedesktop.DBus.Error.ServiceUnknown — no user manager
+                //
+                // strip_remote_error() rewrites the message in place, turning
+                // "GDBus.Error:org.freedesktop.systemd1.NoSuchUnit: Unit
+                // usbeehived.service not found." into "Unit usbeehived.service
+                // not found." — the half a user can act on.
+                try {
+                    if (e instanceof GLib.Error)
+                        Gio.DBusError.strip_remote_error(e);
+                } catch {
+                    // Leave the message as-is; it is still better than nothing.
+                }
+                onReply(e?.message ?? String(e), null);
+                return;
+            }
+            onReply(null, reply.deepUnpack());
+        });
+}
+
+/**
+ * Ask systemd to start usbeehived.service. The one place the StartUnit
+ * arguments live, shared by both start paths.
+ *
+ * @param {Function} call     A callManager-shaped transport.
+ * @param {(error: string|null, reply: Array|null) => void} onReply
+ */
+function requestStart(call, onReply) {
+    // 'replace' is systemd's ordinary mode: replace any conflicting queued
+    // job rather than failing. Matches `systemctl --user start`.
+    call('StartUnit',
+        new GLib.Variant('(ss)', [USBEEHIVE_UNIT, 'replace']),
+        '(o)',
+        onReply);
+}
+
+/**
+ * Start usbeehived.service through systemd's user manager, for this session
+ * only — nothing is persisted.
  *
  * A plain async D-Bus method call — deliberately NOT `Gio.Subprocess`
  * running `systemctl --user start`. EGO reviewers treat subprocess spawning
@@ -269,43 +345,113 @@ export function refreshInstallStateAsync(onSettled = null) {
  *
  * @param {(error: string|null) => void} onDone  Called with null on success
  *   or a human-readable failure message (untranslated — the caller wraps
- *   it, this module has no gettext).
+ *   it, this module has no gettext). prefs.js depends on this string|null
+ *   contract.
+ * @param {Function} [call]  The transport. Exists for tests only; real
+ *   callers pass nothing.
  */
-export function startDaemonUnit(onDone) {
-    Gio.DBus.session.call(
-        SYSTEMD_BUS_NAME,
-        SYSTEMD_OBJECT_PATH,
-        SYSTEMD_MANAGER_IFACE,
-        'StartUnit',
-        // 'replace' is systemd's ordinary mode: replace any conflicting
-        // queued job rather than failing. Matches `systemctl --user start`.
-        new GLib.Variant('(ss)', [USBEEHIVE_UNIT, 'replace']),
-        new GLib.VariantType('(o)'),
-        Gio.DBusCallFlags.NONE,
-        -1,
-        null,
-        (bus, res) => {
-            try {
-                bus.call_finish(res);
-            } catch (e) {
-                // Two failures dominate and both are worth showing verbatim:
-                //   org.freedesktop.systemd1.NoSuchUnit — no unit installed
-                //   org.freedesktop.DBus.Error.ServiceUnknown — no user manager
-                //
-                // strip_remote_error() rewrites the message in place, turning
-                // "GDBus.Error:org.freedesktop.systemd1.NoSuchUnit: Unit
-                // usbeehived.service not found." into "Unit usbeehived.service
-                // not found." — the half a user can act on.
-                try {
-                    if (e instanceof GLib.Error)
-                        Gio.DBusError.strip_remote_error(e);
-                } catch {
-                    // Leave the message as-is; it is still better than nothing.
-                }
-                onDone(e?.message ?? String(e));
+export function startDaemonUnit(onDone, call = callManager) {
+    requestStart(call, error => {
+        if (error) {
+            onDone(error);
+            return;
+        }
+        invalidateInstallCache();
+        onDone(null);
+    });
+}
+
+/**
+ * Which step of enableAndStartDaemonUnit failed — what the caller needs to
+ * tell the user, since a failure after the enable means something
+ * persistent already changed.
+ *
+ *   ENABLE         — systemd refused to enable the unit (masked, conflicting
+ *                    symlink, no user manager). Nothing changed.
+ *   NOT_ENABLEABLE — the unit has no [Install] section, so there is nothing
+ *                    "at login" could hook into. Nothing changed and nothing
+ *                    was started; "Start once" is the way to run it.
+ *   RELOAD         — the unit IS now enabled at login, but systemd refused
+ *                    to reload, so it was not started.
+ *   START          — the unit IS now enabled at login, but systemd refused
+ *                    to start it.
+ */
+export const EnableStep = Object.freeze({
+    ENABLE:         'enable',
+    NOT_ENABLEABLE: 'not-enableable',
+    RELOAD:         'reload',
+    START:          'start',
+});
+
+/**
+ * Enable usbeehived.service at login, then start it — the D-Bus equivalent
+ * of `systemctl --user enable --now usbeehived`.
+ *
+ * Same no-subprocess rationale as startDaemonUnit: every step is an async
+ * method call to the user's own service manager on the session bus, never
+ * a forked `systemctl`. Enabling writes symlinks into the user's own
+ * systemd configuration through that same manager — reversible with a
+ * disable, and not installing software, so D-18 / EGO PACK-05 are
+ * unaffected.
+ *
+ * The chain, stopping at the first failure:
+ *   1. EnableUnitFiles([unit], runtime=false, force=false). Not runtime, so
+ *      the enable survives a reboot; not forced, so a conflicting symlink is
+ *      reported rather than overwritten.
+ *   2. If systemd reports no install info and no changes, the unit has no
+ *      [Install] section. A button that promises "at login" must not quietly
+ *      degrade to "start once", so this stops with NOT_ENABLEABLE.
+ *   3. Reload, only if the enable changed files — systemd asks clients to
+ *      reload after changing unit files, and an already-enabled unit changes
+ *      nothing.
+ *   4. StartUnit, exactly as startDaemonUnit does. The same watchdog caveat
+ *      applies to a success.
+ *
+ * @param {(failure: {step: string, message: string}|null) => void} onDone
+ *   Called exactly once: null on success, or the failed EnableStep with the
+ *   untranslated systemd message (empty for NOT_ENABLEABLE).
+ * @param {Function} [call]  The transport. Exists for tests only; real
+ *   callers pass nothing.
+ */
+export function enableAndStartDaemonUnit(onDone, call = callManager) {
+    const start = () => {
+        requestStart(call, error => {
+            if (error) {
+                onDone({step: EnableStep.START, message: error});
                 return;
             }
             invalidateInstallCache();
             onDone(null);
+        });
+    };
+
+    call('EnableUnitFiles',
+        new GLib.Variant('(asbb)', [[USBEEHIVE_UNIT], false, false]),
+        '(ba(sss))',
+        (error, reply) => {
+            if (error) {
+                onDone({step: EnableStep.ENABLE, message: error});
+                return;
+            }
+
+            const carriesInstallInfo = Boolean(reply?.[0]);
+            const changes = Array.isArray(reply?.[1]) ? reply[1] : [];
+            if (!carriesInstallInfo && changes.length === 0) {
+                onDone({step: EnableStep.NOT_ENABLEABLE, message: ''});
+                return;
+            }
+            invalidateInstallCache();
+
+            if (changes.length === 0) {
+                start();
+                return;
+            }
+            call('Reload', null, '()', reloadError => {
+                if (reloadError) {
+                    onDone({step: EnableStep.RELOAD, message: reloadError});
+                    return;
+                }
+                start();
+            });
         });
 }
