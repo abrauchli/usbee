@@ -824,6 +824,37 @@ print('# the Options submenu follows the daemon (261207-f8x)');
         tile.split('buildPrefsRow();').length - 1 >= 2);
 }
 
+print('# the daemon leaving repaints an open popover safely (261207-f8x)');
+{
+    const tile = readSource('usbee@bitcreed.us/src/tile.js');
+    const popover = readSource('usbee@bitcreed.us/src/popover.js');
+
+    // (a) — D-4: an open popover drops to the empty state with Options.
+    const lost = between(tile, "dbusClient.connect('lost'",
+        'registry.addSignal(dbusClient, lostId)');
+    check('tile.js repaints an open popover on lost',
+        lost !== '' && lost.includes('this.menu.isOpen')
+        && lost.includes('this._rebuildPopover()'));
+    // (b)
+    check('the lost handler is tracked for disable()',
+        tile.includes('registry.addSignal(dbusClient, lostId)'));
+
+    // (c) — T-f8x-01: every populate path detaches and forgets first.
+    const clear = between(popover, 'function clearSection(section) {', '\n}\n');
+    const removeAt = clear.indexOf('section.removeAll()');
+    const detachAt = clear.indexOf('detachAccordionHandler(item)');
+    const forgetAt = clear.indexOf('_usbeeForgetSubMenu?.(item.menu)');
+    check('clearSection detaches every accordion handler before removeAll',
+        clear !== '' && detachAt >= 0 && removeAt >= 0 && detachAt < removeAt);
+    check('clearSection forgets every shim submenu before removeAll',
+        clear !== '' && forgetAt >= 0 && removeAt >= 0 && forgetAt < removeAt);
+    // (d) — the loop moved rather than being duplicated.
+    const head = between(popover, 'export function populateDeviceRows(',
+        'clearSection(section)');
+    check('populateDeviceRows no longer carries its own cleanup loop',
+        head !== '' && !head.includes('section._getMenuItems()'));
+}
+
 print('# a settings toggle keeps the popover open and the list expanded (260915-unh)');
 {
     // Provenance for the neighbouring syncing-latch guards: upstream source

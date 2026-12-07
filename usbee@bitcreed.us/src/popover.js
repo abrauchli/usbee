@@ -47,9 +47,37 @@ import {isTechnicalKey, shouldRenderProperty} from './property-policy.js';
  * unlikely: an inventory cannot outlive its rows when the only way to empty a
  * section also drops the inventory.
  *
+ * Before the teardown, every item has its accordion handler detached and its
+ * submenu forgotten by the tile's _openedSubMenu shim, so no populate path can
+ * leave a signal or a shim reference bound to a destroyed PopupSubMenu (quick
+ * task 261207-f8x).
+ *
  * @param {PopupMenuSection} section
  */
 function clearSection(section) {
+    // CR-02: disconnect any per-row accordion handlers from the prior
+    // populate before the teardown destroys the menu actors. Without this, a
+    // stale 'open-state-changed' fired mid-rebuild (e.g. the user
+    // double-clicks the tile while a row is mid-animation) can call .isOpen /
+    // .close() on a destroyed PopupSubMenu, triggering an "instance is
+    // invalid" gobject finalize error.
+    //
+    // Quick task 260915-unh (D-9). `_openedSubMenu` is created and written
+    // ONLY by USBee's own _setOpenedSubMenu shim (tile.js), so USBee is also
+    // responsible for forgetting a submenu it is about to destroy. Without
+    // this the shim keeps a reference to a finalised PopupSubMenu and the
+    // next row the user opens calls close() on it.
+    //
+    // This cleanup used to live in populateDeviceRows alone. It now runs here
+    // for every populate path, including the six that never had it (empty,
+    // loading, not installed, service missing, out of date, too new). The
+    // 'lost' repaint (quick task 261207-f8x) is what made that gap reachable
+    // from an open popover: it destroys a possibly expanded device row
+    // through one of those six paths.
+    for (const item of section._getMenuItems()) {
+        detachAccordionHandler(item);
+        section._usbeeForgetSubMenu?.(item.menu);
+    }
     section.removeAll();
     section._usbeeRows = [];
     section._usbeeOwnedItems = null;
@@ -188,24 +216,9 @@ function detachAccordionHandler(row) {
  *   them carry an issue — the header subtitle reports the latter.
  */
 export function populateDeviceRows(section, store, extension) {
-    // CR-02: disconnect any per-row accordion handlers from the prior
-    // populate() before the teardown destroys the menu actors. Without this,
-    // a stale 'open-state-changed' fired mid-rebuild (e.g. user double-clicks
-    // the tile while a row is mid-animation) can call .isOpen / .close() on
-    // a destroyed PopupSubMenu, triggering a "instance is invalid" gobject
-    // finalize error.
-    for (const item of section._getMenuItems()) {
-        detachAccordionHandler(item);
-        // Quick task 260915-unh (D-9). `_openedSubMenu` is created and
-        // written ONLY by USBee's own _setOpenedSubMenu shim (tile.js), so
-        // USBee is also responsible for forgetting a submenu it is about to
-        // destroy. Without this the shim keeps a reference to a finalised
-        // PopupSubMenu and the next row the user opens calls close() on it.
-        // The rebuild path has always carried that hazard too; one optional
-        // call closes it for every populate path at once.
-        section._usbeeForgetSubMenu?.(item.menu);
-    }
-    // Must be first (after handler cleanup) — never mutate while iterating (Pitfall C).
+    // Must be first — never mutate while iterating (Pitfall C). clearSection()
+    // detaches the accordion handlers (CR-02) and forgets the shim-owned
+    // submenu (260915-unh D-9) before the teardown.
     clearSection(section);
 
     const flags = readFilterFlags(extension.getSettings());

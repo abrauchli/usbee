@@ -132,12 +132,20 @@ class USBeeToggle extends QuickSettings.QuickMenuToggle {
         });
         registry.addSignal(store, changedId);
 
-        // COMPAT-02: 'daemon-too-old' and 'ready' are pure REPAINT triggers.
-        // The daemon state itself lives in the store (store.daemonState),
-        // written by DBusClient before either signal is emitted — so these
-        // handlers only need to re-run the routing when the user happens to
-        // be staring at the popover as the daemon changes underneath them.
-        // A closed popover rebuilds on its next open anyway (D-11).
+        // COMPAT-02: 'daemon-too-old', 'ready' and 'lost' are pure REPAINT
+        // triggers. The daemon state itself lives in the store
+        // (store.daemonState), written by DBusClient before any of them is
+        // emitted — so these handlers only need to re-run the routing when
+        // the user happens to be staring at the popover as the daemon
+        // changes underneath them. A closed popover rebuilds on its next open
+        // anyway (D-11).
+        //
+        // 'lost' is the third trigger (quick task 261207-f8x). By the time it
+        // fires, _onVanished has already set the store to STOPPED and emptied
+        // the device list, so the rebuild takes the default (not on the bus)
+        // branch; Options was already hidden by the earlier 'changed'
+        // emission. Phase 04-02 assumed this binding existed; it never did,
+        // so an open popover kept stale device rows until it was reopened.
         // STATE-05: tracked via SignalRegistry so disable() disconnects.
         if (dbusClient) {
             const tooOldId = dbusClient.connect('daemon-too-old', () => {
@@ -151,6 +159,12 @@ class USBeeToggle extends QuickSettings.QuickMenuToggle {
                     this._rebuildPopover();
             });
             registry.addSignal(dbusClient, readyId);
+
+            const lostId = dbusClient.connect('lost', () => {
+                if (this.menu.isOpen)
+                    this._rebuildPopover();
+            });
+            registry.addSignal(dbusClient, lostId);
         }
 
         // Lazy popover rebuild on open (D-11). Tracked via SignalRegistry.
