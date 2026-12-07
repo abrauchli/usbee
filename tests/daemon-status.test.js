@@ -489,6 +489,11 @@ print('# the Start button borrows the shell theme button classes');
 
     const startRow = functionBody(src, 'function buildStartRow()');
     check('buildStartRow is sliceable', startRow.length > 0);
+    // Quick task 261207-f8w (ID-02): the accent went to "Start and enable at
+    // login"; "Start once" carries plain `.button`, which still supplies the
+    // explicit theme `color` that defeats the inherited insensitive dim.
+    check('the Start once button carries the plain theme button class',
+        startRow.includes("style_class: 'button usbee-start-button'"));
     // The JS was never the problem — the button is genuinely live. Guard that
     // it stays so, or a future reader "fixing" the dim by touching reactive
     // would break the click instead.
@@ -497,8 +502,9 @@ print('# the Start button borrows the shell theme button classes');
     // ...and that the in-flight state is still expressed by dropping reactive,
     // which is exactly what the theme's `.button.default:insensitive` rule
     // keys off to render the dimmer "Starting…" treatment.
-    check('the in-flight state still disables via reactive = false',
-        startRow.includes('button.reactive = false'));
+    check('the in-flight state disables BOTH buttons via reactive = false',
+        startRow.includes('startOnceButton.reactive = false') &&
+        startRow.includes('enableButton.reactive = false'));
 
     check('stylesheet.css declares no .usbee-start-button rule at all',
         !code.includes('.usbee-start-button'));
