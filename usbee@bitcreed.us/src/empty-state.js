@@ -3,10 +3,12 @@
 //
 // Daemon empty-state widgets — five distinct flavours:
 //   - buildEmptyStateItem()          — unit installed but stopped. Carries
-//                                      the Start button (quick task
-//                                      260910-myu) and no command line; the
-//                                      manual fallback moved out into the
-//                                      sibling disclosure below.
+//                                      two start buttons — "Start once" and
+//                                      "Start and enable at login" (quick
+//                                      tasks 260910-myu, 261207-f8w) — and
+//                                      no command line; the manual fallback
+//                                      moved out into the sibling
+//                                      disclosure below.
 //   - buildEmptyStateDetailsItem()   — the collapsed "Show details" row that
 //                                      accompanies the state above as a
 //                                      SIBLING in the same section, holding
@@ -44,9 +46,11 @@
 // probeInstallState(), not by this file — see tile.js _rebuildPopover().
 //
 // No retry button (UI-SPEC #primary-cta): NameOwnerChanged auto-recovers.
-// No subprocess spawning (D-18, EGO PACK-05): the Start button is an async
-// StartUnit D-Bus call to the user's own systemd, never a Gio.Subprocess
-// forking systemctl, and nothing here ever *installs* software.
+// No subprocess spawning (D-18, EGO PACK-05): both start buttons are async
+// D-Bus calls to the user's own systemd — "Start once" a single StartUnit,
+// "Start and enable at login" EnableUnitFiles, a Reload when files changed,
+// then StartUnit — never a Gio.Subprocess forking systemctl, and nothing
+// here ever *installs* software.
 //
 // Every wrapping label here pairs `line_wrap = true` with
 // `ellipsize = Pango.EllipsizeMode.NONE`, and the pair is not optional:
@@ -68,7 +72,8 @@ import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js'
 // string in its About group.
 import {INSTALL_CMD, MIN_USBEEHIVE_VERSION, SETUP_CMD, UPDATE_CMD}
     from './daemon-status.js';
-import {startDaemonUnit} from './service-probe.js';
+import {EnableStep, enableAndStartDaemonUnit, startDaemonUnit}
+    from './service-probe.js';
 
 // Shell-only command: the preferences window surfaces its own Start button
 // instead, so this manual fallback stays local. (INSTALL_CMD and SETUP_CMD
@@ -199,34 +204,95 @@ function buildWrappedLabel(text, styleClass = '') {
 }
 
 /**
- * Build the "Start usbeehive daemon" affordance: a button plus the status
- * line underneath it that reports what happened.
+ * The status line for a failed "Start and enable at login" — one translated
+ * sentence per src/service-probe.js EnableStep.
  *
- * The button asks systemd to start the unit over D-Bus (see
- * src/service-probe.js startDaemonUnit). It is not a Gio.Subprocess running
- * `systemctl` — EGO reviewers flag subprocess spawning from an extension,
- * and a session-bus method call to the user's own service manager is the
- * documented alternative.
+ * service-probe.js has no gettext (it also loads in prefs.js and bare gjs),
+ * so it reports WHICH step failed and this composes what the user reads. A
+ * failure after the enable succeeded (RELOAD, START) says so up front: the
+ * unit is now enabled at login, and the user must learn that something
+ * persistent changed even though the daemon is not running.
  *
- * Three failures are made visible, because a start button that silently
- * does nothing is worse than no button at all:
+ * @param {{step: string, message: string}} failure  As passed to
+ *   enableAndStartDaemonUnit's callback. `message` is systemd's text, with
+ *   the GDBus prefix already stripped.
+ * @returns {string}
+ */
+function describeEnableFailure(failure) {
+    const message = failure?.message ?? '';
+    switch (failure?.step) {
+    case EnableStep.ENABLE:
+        return _('Could not enable the daemon at login: %s').format(message);
+    case EnableStep.NOT_ENABLEABLE:
+        // Translators: “Start once” is the label of the other button in the
+        // same panel and must match its translation.
+        return _('The usbeehived unit has no [Install] section, so systemd '
+            + 'cannot start it at login. Use “Start once” instead.');
+    case EnableStep.RELOAD:
+    case EnableStep.START:
+    default:
+        // The default shares START's text so an unknown step can never
+        // render a blank status line.
+        return _('Enabled at login, but could not start the daemon: %s')
+            .format(message);
+    }
+}
+
+/**
+ * Build the start affordance: two stacked buttons plus the status line
+ * underneath them that reports what happened (quick task 261207-f8w).
  *
- *   1. systemd refuses the job (no unit, no user manager). The remote error
- *      is shown with its GDBus prefix stripped.
- *   2. systemd accepts the job and the daemon never reaches the bus within
- *      START_WATCHDOG_MS — the "starts, then exits" case. The status line
- *      names the journalctl command that explains why.
- *   3. Nothing at all happens: impossible to reach, because the button
- *      commits to a visible state ("Starting…") the instant it is pressed.
+ *   - "Start once" asks systemd to start the unit for this session only —
+ *     src/service-probe.js startDaemonUnit, a single StartUnit. Nothing is
+ *     persisted; after the next login the daemon is stopped again.
+ *   - "Start and enable at login" also makes the daemon start with every
+ *     login — src/service-probe.js enableAndStartDaemonUnit: EnableUnitFiles,
+ *     a Reload when that changed files, then StartUnit. It is the D-Bus form
+ *     of `systemctl --user enable --now usbeehived`, which is what the
+ *     project's own install and setup commands do.
+ *
+ * Neither is a Gio.Subprocess running `systemctl` — EGO reviewers flag
+ * subprocess spawning from an extension, and a session-bus method call to
+ * the user's own service manager is the documented alternative.
+ *
+ * Stacked vertically, each full width: the Quick Settings popover leaves
+ * roughly 300px of content width at Shell 50.1's metrics, which fits the
+ * longer label alone (~220px with button padding) but not both side by side
+ * (~330px), and its width is em-based, so the ratio holds at any text
+ * scale.
+ *
+ * Every failure is made visible, because a start button that silently does
+ * nothing is worse than no button at all:
+ *
+ *   1. systemd refuses a step (no unit, no user manager, masked unit, no
+ *      [Install] section, reload or start refused). The remote error is
+ *      shown with its GDBus prefix stripped; a failure after the enable says
+ *      the unit IS now enabled at login (describeEnableFailure).
+ *   2. systemd accepts the start job and the daemon never reaches the bus
+ *      within START_WATCHDOG_MS — the "starts, then exits" case. The status
+ *      line names the journalctl command that explains why.
+ *   3. Nothing at all happens: impossible to reach, because the pressed
+ *      button commits to a visible state ("Starting…") the instant it is
+ *      pressed, and the other goes inert alongside it.
+ *
+ * Every failure restores both buttons and both labels.
  *
  * The success path needs no handling here. When the daemon owns its name,
  * DBusClient emits 'ready', tile.js rebuilds the popover, and this whole
- * item — button, status line, watchdog and all — is destroyed and replaced
+ * item — buttons, status line, watchdog and all — is destroyed and replaced
  * by the device list.
  *
- * STYLING — why the class list reads `button default usbee-start-button`,
- * and why shortening it back to the project class alone reintroduces a bug
- * (quick task 260915-unf). Selector positions below are from Shell 50.1's
+ * DESTROY GUARD (quick task 261207-f8w, ID-09). The popover can be rebuilt
+ * while a call is in flight, and the enable chain is several round trips
+ * wide. Every async callback therefore checks an `alive` flag first, cleared
+ * on the row's `destroy`: without it a late reply would relabel a disposed
+ * button and arm a watchdog that outlives the destroy handler and later
+ * fires on a disposed actor. Same pattern as prefs.js.
+ *
+ * STYLING — why the enable button's class list reads
+ * `button default usbee-start-button`, why "Start once" reads
+ * `button usbee-start-button`, and why shortening either back to the
+ * project class alone reintroduces a bug (quick task 260915-unf). Selector positions below are from Shell 50.1's
  * gnome-shell-{dark,light}.css, read out of
  * /usr/share/gnome-shell/gnome-shell-theme.gresource.
  *
@@ -255,13 +321,21 @@ function buildWrappedLabel(text, styleClass = '') {
  *     `-st-accent-color` itself and does not rely on St resolving an accent
  *     token inside an extension stylesheet.
  *
- * `.button.default:insensitive` (:166) — NOT `.button:insensitive` — is the
- * rule that now marks the in-flight state, once the click handler below
- * drops `reactive`: `st-transparentize(-st-accent-fg-color, 0.5)` over a
- * darkened accent ground in dark, 0.6 over a lightened one in light. The
- * retired local `:insensitive` override used the very same 50% dim the
- * enabled state was already inheriting, so the "Starting…" state it claimed
- * to mark was indistinguishable from idle.
+ * Two buttons, one accent (quick task 261207-f8w, ID-02): "Start and enable
+ * at login" carries `button default`, because enabling is the recommended
+ * path — the project's own install and setup commands both enable the unit.
+ * "Start once" carries plain `.button`, which already supplies the explicit
+ * theme `color`, so it does NOT regress to the inherited dim fixed above; it
+ * is simply the un-accented secondary choice.
+ *
+ * `.button.default:insensitive` (:166) and `.button:insensitive` are the
+ * rules that mark the in-flight state, once a click handler below drops
+ * `reactive` on both buttons. For the accented one that is
+ * `st-transparentize(-st-accent-fg-color, 0.5)` over a darkened accent
+ * ground in dark, 0.6 over a lightened one in light. The retired local
+ * `:insensitive` override used the very same 50% dim the enabled state was
+ * already inheriting, so the "Starting…" state it claimed to mark was
+ * indistinguishable from idle.
  *
  * Shape is the theme's too (`.button` :43 — 8px radius, bold text), with one
  * wrinkle worth knowing: `.quick-settings .button` (:2061) is more specific
@@ -269,7 +343,9 @@ function buildWrappedLabel(text, styleClass = '') {
  * Settings buttons carry, so inheriting it is right here.
  *
  * Consequently stylesheet.css declares NO colour, background or hover for
- * this button — see the comment block standing where its three rules were.
+ * either button — see the comment block standing where its three rules were.
+ * Its existing `.usbee-empty-state-start { spacing: 6px }` already spaces
+ * the vertical stack.
  *
  * @returns {St.BoxLayout}
  */
@@ -280,17 +356,33 @@ function buildStartRow() {
         style_class: 'usbee-empty-state-start',
     });
 
-    const button = new St.Button({
-        // `button default` are the SHELL THEME's classes — they carry the
-        // explicit `color` that stops this button inheriting the insensitive
-        // dim from its non-reactive ancestor, and the accent fill. See the
-        // STYLING section above before shortening this string.
-        // `usbee-start-button` stays as a named project hook.
+    // Both buttons: `button` (and `default` on the enable one) are the SHELL
+    // THEME's classes — they carry the explicit `color` that stops a button
+    // inheriting the insensitive dim from its non-reactive ancestor, and the
+    // accent fill. See the STYLING section above before shortening either
+    // string. `usbee-start-button` stays as a named project hook. FILL, not
+    // START: each button takes the full row width, so the two read as one
+    // stacked choice.
+    const startOnceButton = new St.Button({
+        style_class: 'button usbee-start-button',
+        can_focus: true,
+        reactive: true,
+        x_expand: true,
+        x_align: Clutter.ActorAlign.FILL,
+        // Translators: a button in the narrow Quick Settings popover that
+        // starts the usbeehive daemon for this session only. Keep it short.
+        label: _('Start once'),
+    });
+
+    const enableButton = new St.Button({
         style_class: 'button default usbee-start-button',
         can_focus: true,
         reactive: true,
-        x_align: Clutter.ActorAlign.START,
-        label: _('Start usbeehive daemon'),
+        x_expand: true,
+        x_align: Clutter.ActorAlign.FILL,
+        // Translators: a button in the narrow Quick Settings popover that
+        // starts the usbeehive daemon now and at every login. Keep it short.
+        label: _('Start and enable at login'),
     });
 
     // Hidden until there is something to say. An empty label would still
@@ -308,41 +400,74 @@ function buildStartRow() {
     // raise GLib-CRITICAL on the lock/unlock cycle.
     const pending = new Set();
 
-    button.connect('clicked', () => {
-        button.reactive = false;
-        button.label = _('Starting…');   // U+2026
-        status.visible = false;
+    // ID-09: cleared on destroy, checked first by every async callback, so a
+    // reply that lands after a popover rebuild touches nothing.
+    let alive = true;
 
+    // Pressing either button makes BOTH inert; only the pressed one says so.
+    const setBusy = pressed => {
+        startOnceButton.reactive = false;
+        enableButton.reactive = false;
+        pressed.label = _('Starting…');   // U+2026
+        status.visible = false;
+    };
+
+    const setIdle = () => {
+        startOnceButton.reactive = true;
+        enableButton.reactive = true;
+        startOnceButton.label = _('Start once');
+        enableButton.label = _('Start and enable at login');
+    };
+
+    // systemd took the start job. Give the daemon a moment to own its bus
+    // name; if this timer ever fires, it didn't.
+    const armWatchdog = () => {
+        const id = GLib.timeout_add(
+            GLib.PRIORITY_DEFAULT, START_WATCHDOG_MS, () => {
+                pending.delete(id);
+                setIdle();
+                setStatus(_('systemd started usbeehived, but it did not '
+                    + 'appear on the bus. Check: journalctl --user -u '
+                    + 'usbeehived -e'));
+                return GLib.SOURCE_REMOVE;
+            });
+        pending.add(id);
+    };
+
+    startOnceButton.connect('clicked', () => {
+        setBusy(startOnceButton);
         startDaemonUnit(error => {
+            if (!alive) return;
             if (error) {
-                button.reactive = true;
-                button.label = _('Start usbeehive daemon');
+                setIdle();
                 setStatus(_('Could not start the daemon: %s').format(error));
                 return;
             }
-
-            // systemd took the job. Give the daemon a moment to own its bus
-            // name; if this timer ever fires, it didn't.
-            const id = GLib.timeout_add(
-                GLib.PRIORITY_DEFAULT, START_WATCHDOG_MS, () => {
-                    pending.delete(id);
-                    button.reactive = true;
-                    button.label = _('Start usbeehive daemon');
-                    setStatus(_('systemd started usbeehived, but it did not '
-                        + 'appear on the bus. Check: journalctl --user -u '
-                        + 'usbeehived -e'));
-                    return GLib.SOURCE_REMOVE;
-                });
-            pending.add(id);
+            armWatchdog();
         });
     });
 
-    button.connect('destroy', () => {
+    enableButton.connect('clicked', () => {
+        setBusy(enableButton);
+        enableAndStartDaemonUnit(failure => {
+            if (!alive) return;
+            if (failure) {
+                setIdle();
+                setStatus(describeEnableFailure(failure));
+                return;
+            }
+            armWatchdog();
+        });
+    });
+
+    box.connect('destroy', () => {
+        alive = false;
         for (const id of pending) GLib.Source.remove(id);
         pending.clear();
     });
 
-    box.add_child(button);
+    box.add_child(startOnceButton);
+    box.add_child(enableButton);
     box.add_child(status);
     return box;
 }
