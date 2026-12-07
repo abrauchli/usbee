@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: USBee\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-17 12:53-0600\n"
+"POT-Creation-Date: 2026-12-07 11:15-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -58,7 +58,7 @@ msgstr ""
 msgid "Unmute this port"
 msgstr ""
 
-#: usbee@bitcreed.us/prefs.js:182 usbee@bitcreed.us/src/popover.js:476
+#: usbee@bitcreed.us/prefs.js:182 usbee@bitcreed.us/src/popover.js:477
 msgid "Hide empty USB-C ports"
 msgstr ""
 
@@ -66,7 +66,7 @@ msgstr ""
 msgid "Don't list ports with nothing attached"
 msgstr ""
 
-#: usbee@bitcreed.us/prefs.js:195 usbee@bitcreed.us/src/popover.js:477
+#: usbee@bitcreed.us/prefs.js:195 usbee@bitcreed.us/src/popover.js:478
 msgid "Hide built-in devices"
 msgstr ""
 
@@ -84,7 +84,7 @@ msgstr ""
 msgid "Include USB hub devices in the device list"
 msgstr ""
 
-#: usbee@bitcreed.us/prefs.js:217 usbee@bitcreed.us/src/popover.js:479
+#: usbee@bitcreed.us/prefs.js:217 usbee@bitcreed.us/src/popover.js:480
 msgid "Show technical details"
 msgstr ""
 
@@ -133,7 +133,7 @@ msgstr ""
 msgid "Start"
 msgstr ""
 
-#: usbee@bitcreed.us/prefs.js:359 usbee@bitcreed.us/src/empty-state.js:148
+#: usbee@bitcreed.us/prefs.js:359 usbee@bitcreed.us/src/empty-state.js:153
 msgid "Copy command"
 msgstr ""
 
@@ -171,7 +171,7 @@ msgstr ""
 msgid "Not installed"
 msgstr ""
 
-#: usbee@bitcreed.us/prefs.js:470 usbee@bitcreed.us/src/empty-state.js:313
+#: usbee@bitcreed.us/prefs.js:470 usbee@bitcreed.us/src/empty-state.js:411
 msgid "Starting…"
 msgstr ""
 
@@ -186,184 +186,204 @@ msgid ""
 "usbeehived -e"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:94
-#: usbee@bitcreed.us/src/device-store.js:107
-#: usbee@bitcreed.us/src/device-store.js:122
+#: usbee@bitcreed.us/src/device-store.js:95
+#: usbee@bitcreed.us/src/device-store.js:108
+#: usbee@bitcreed.us/src/device-store.js:123
 msgid "—"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:163
-#: usbee@bitcreed.us/src/device-store.js:225
-#: usbee@bitcreed.us/src/popover.js:791
+#: usbee@bitcreed.us/src/device-store.js:164
+#: usbee@bitcreed.us/src/device-store.js:226
+#: usbee@bitcreed.us/src/popover.js:802
 msgid "Charging"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:167
+#: usbee@bitcreed.us/src/device-store.js:168
 #, javascript-format
 msgid "%s — limited"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:169
-#: usbee@bitcreed.us/src/device-store.js:291
-#: usbee@bitcreed.us/src/device-store.js:299
-#: usbee@bitcreed.us/src/device-store.js:394
-#: usbee@bitcreed.us/src/device-store.js:397
-#: usbee@bitcreed.us/src/device-store.js:402
+#: usbee@bitcreed.us/src/device-store.js:170
+#: usbee@bitcreed.us/src/device-store.js:300
+#: usbee@bitcreed.us/src/device-store.js:308
+#: usbee@bitcreed.us/src/device-store.js:403
 #: usbee@bitcreed.us/src/device-store.js:406
+#: usbee@bitcreed.us/src/device-store.js:411
+#: usbee@bitcreed.us/src/device-store.js:415
 msgid "USB"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:169
-#: usbee@bitcreed.us/src/popover.js:791
+#: usbee@bitcreed.us/src/device-store.js:170
+#: usbee@bitcreed.us/src/popover.js:802
 msgid "Charging issue"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:174
+#: usbee@bitcreed.us/src/device-store.js:175
 msgid "Slow USB link"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:230
+#: usbee@bitcreed.us/src/device-store.js:231
 #, javascript-format
 msgid "up to %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:235
+#: usbee@bitcreed.us/src/device-store.js:236
 msgid "Powering"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:238
+#: usbee@bitcreed.us/src/device-store.js:239
 msgid "USB-C"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:239
+#: usbee@bitcreed.us/src/device-store.js:240
 msgid "charging"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:262
+#: usbee@bitcreed.us/src/device-store.js:263
 msgid "full capability"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:266
+#: usbee@bitcreed.us/src/device-store.js:267
 msgid "not linked"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:276
+#: usbee@bitcreed.us/src/device-store.js:277
 #, javascript-format
 msgid "linked at %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:282
+#: usbee@bitcreed.us/src/device-store.js:283
 #, javascript-format
 msgid "USB %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:293
+#: usbee@bitcreed.us/src/device-store.js:302
 msgid "1 device"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:294
+#: usbee@bitcreed.us/src/device-store.js:303
 #, javascript-format
 msgid "%d devices"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:299
+#: usbee@bitcreed.us/src/device-store.js:308
 msgid "Nothing connected"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:394
-#: usbee@bitcreed.us/src/popover.js:562
+#: usbee@bitcreed.us/src/device-store.js:403
+#: usbee@bitcreed.us/src/popover.js:563
 msgid "Loading…"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:397
+#: usbee@bitcreed.us/src/device-store.js:406
 msgid "Daemon out of date"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:402
+#: usbee@bitcreed.us/src/device-store.js:411
 msgid "Extension out of date"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:406
+#: usbee@bitcreed.us/src/device-store.js:415
 msgid "Daemon not running"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:293
-#: usbee@bitcreed.us/src/empty-state.js:319
-#: usbee@bitcreed.us/src/empty-state.js:330
-msgid "Start usbeehive daemon"
-msgstr ""
-
-#: usbee@bitcreed.us/src/empty-state.js:320
+#: usbee@bitcreed.us/src/empty-state.js:225
 #, javascript-format
-msgid "Could not start the daemon: %s"
+msgid "Could not enable the daemon at login: %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:331
+#: usbee@bitcreed.us/src/empty-state.js:229
+msgid ""
+"The usbeehived unit has no [Install] section, so systemd cannot start it at "
+"login. Use “Start once” instead."
+msgstr ""
+
+#: usbee@bitcreed.us/src/empty-state.js:236
+#, javascript-format
+msgid "Enabled at login, but could not start the daemon: %s"
+msgstr ""
+
+#: usbee@bitcreed.us/src/empty-state.js:374
+#: usbee@bitcreed.us/src/empty-state.js:418
+msgid "Start once"
+msgstr ""
+
+#: usbee@bitcreed.us/src/empty-state.js:385
+#: usbee@bitcreed.us/src/empty-state.js:419
+msgid "Start and enable at login"
+msgstr ""
+
+#: usbee@bitcreed.us/src/empty-state.js:429
 msgid ""
 "systemd started usbeehived, but it did not appear on the bus. Check: "
 "journalctl --user -u usbeehived -e"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:379
+#: usbee@bitcreed.us/src/empty-state.js:443
+#, javascript-format
+msgid "Could not start the daemon: %s"
+msgstr ""
+
+#: usbee@bitcreed.us/src/empty-state.js:508
 msgid "usbeehive daemon not running"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:381
+#: usbee@bitcreed.us/src/empty-state.js:510
 msgid ""
 "usbeehive is installed. Start it and this list will populate automatically."
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:420
+#: usbee@bitcreed.us/src/empty-state.js:555
 msgid "Show details"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:441
-msgid "Or start it yourself, and have it start with every session:"
+#: usbee@bitcreed.us/src/empty-state.js:579
+msgid "From a terminal, the same as “Start and enable at login”:"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:478
+#: usbee@bitcreed.us/src/empty-state.js:616
 msgid "usbeehive service not set up"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:480
+#: usbee@bitcreed.us/src/empty-state.js:618
 msgid ""
 "usbeehive is installed but has no systemd service yet. Run this once, and "
 "this list will populate automatically:"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:520
+#: usbee@bitcreed.us/src/empty-state.js:658
 msgid "usbeehive not installed"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:524
+#: usbee@bitcreed.us/src/empty-state.js:662
 msgid ""
 "Install usbeehive, then start it. This list will populate automatically:"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:580
+#: usbee@bitcreed.us/src/empty-state.js:718
 msgid "unknown"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:583
+#: usbee@bitcreed.us/src/empty-state.js:721
 msgid "usbeehive daemon out of date"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:585
+#: usbee@bitcreed.us/src/empty-state.js:723
 #, javascript-format
 msgid "Requires usbeehive %s or newer — detected %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:588
+#: usbee@bitcreed.us/src/empty-state.js:726
 msgid ""
 "Update usbeehive, then restart the daemon. This list will populate "
 "automatically:"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:627
+#: usbee@bitcreed.us/src/empty-state.js:765
 msgid "usbeehive is newer than USBee"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:629
+#: usbee@bitcreed.us/src/empty-state.js:767
 msgid ""
 "Update the USBee extension from the Extensions app, then reload the session."
 msgstr ""
@@ -448,12 +468,13 @@ msgstr ""
 msgid "Needs at least"
 msgstr ""
 
-#: usbee@bitcreed.us/src/label-table.js:68 usbee@bitcreed.us/src/popover.js:974
+#: usbee@bitcreed.us/src/label-table.js:68
+#: usbee@bitcreed.us/src/popover.js:1009
 msgid "Capability"
 msgstr ""
 
 #: usbee@bitcreed.us/src/label-table.js:69
-#: usbee@bitcreed.us/src/popover.js:1093
+#: usbee@bitcreed.us/src/popover.js:1128
 msgid "Alt mode"
 msgstr ""
 
@@ -565,179 +586,179 @@ msgstr ""
 msgid "Don't notify for this port again"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:221
+#: usbee@bitcreed.us/src/popover.js:222
 msgid "All devices hidden by the current filters"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:222
+#: usbee@bitcreed.us/src/popover.js:223
 msgid "No USB devices attached"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:468
+#: usbee@bitcreed.us/src/popover.js:469
 msgid "Options"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:478
+#: usbee@bitcreed.us/src/popover.js:479
 msgid "Show USB hubs"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:760
+#: usbee@bitcreed.us/src/popover.js:771
 msgid "Summary"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:779
+#: usbee@bitcreed.us/src/popover.js:790
 msgid "USB ID"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:799 usbee@bitcreed.us/src/popover.js:982
+#: usbee@bitcreed.us/src/popover.js:810 usbee@bitcreed.us/src/popover.js:1017
 msgid "Detail"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:813
+#: usbee@bitcreed.us/src/popover.js:824
 msgid "vendor ID is zero"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:815
+#: usbee@bitcreed.us/src/popover.js:826
 msgid "vendor ID not in USB-IF list"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:817
+#: usbee@bitcreed.us/src/popover.js:828
 msgid "reserved bits set in Cable VDO"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:819
+#: usbee@bitcreed.us/src/popover.js:830
 #, javascript-format
 msgid "This cable looks unusual: %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:820
+#: usbee@bitcreed.us/src/popover.js:831
 msgid ", "
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:822
+#: usbee@bitcreed.us/src/popover.js:833
 msgid "Cable trust"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:845
+#: usbee@bitcreed.us/src/popover.js:856
 msgid "Driver"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:845
+#: usbee@bitcreed.us/src/popover.js:856
 msgid "not bound"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:855
+#: usbee@bitcreed.us/src/popover.js:866
 msgid "Subclass"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:885
+#: usbee@bitcreed.us/src/popover.js:896
 msgid "Technical details"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:941
+#: usbee@bitcreed.us/src/popover.js:961
 #, javascript-format
 msgid "%s — full capability"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:947
+#: usbee@bitcreed.us/src/popover.js:967
 #, javascript-format
 msgid "%s — below the %s this device needs"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:951
+#: usbee@bitcreed.us/src/popover.js:971
 msgid "Link"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1014
+#: usbee@bitcreed.us/src/popover.js:1049
 msgid ""
 "SuperSpeed did not come up on this link — the cause could be the cable, the "
 "port, or a hub in between"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1040
+#: usbee@bitcreed.us/src/popover.js:1075
 msgid "Ports"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1042
+#: usbee@bitcreed.us/src/popover.js:1077
 #, javascript-format
 msgid "%d of %d in use"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1051
+#: usbee@bitcreed.us/src/popover.js:1086
 #, javascript-format
 msgid "%d of %d mA committed"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1052
+#: usbee@bitcreed.us/src/popover.js:1087
 #, javascript-format
 msgid "%d mA committed"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1054
+#: usbee@bitcreed.us/src/popover.js:1089
 msgid "Bus power"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1094 usbee@bitcreed.us/src/popover.js:1141
+#: usbee@bitcreed.us/src/popover.js:1129 usbee@bitcreed.us/src/popover.js:1176
 msgid "DisplayPort"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1095 usbee@bitcreed.us/src/popover.js:1142
+#: usbee@bitcreed.us/src/popover.js:1130 usbee@bitcreed.us/src/popover.js:1177
 msgid "Thunderbolt"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1104
+#: usbee@bitcreed.us/src/popover.js:1139
 msgid ""
 "Alt mode did not start — this connection does not provide USB Power "
 "Delivery, which needs both a port and a cable that support it"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1138
+#: usbee@bitcreed.us/src/popover.js:1173
 msgid "USB 2"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1139
+#: usbee@bitcreed.us/src/popover.js:1174
 msgid "USB 3"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1140
+#: usbee@bitcreed.us/src/popover.js:1175
 msgid "USB 4"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1198
+#: usbee@bitcreed.us/src/popover.js:1233
 msgid "Charger PDOs"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1226
+#: usbee@bitcreed.us/src/popover.js:1261
 msgid "◀"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1234
+#: usbee@bitcreed.us/src/popover.js:1269
 #, javascript-format
 msgid "%s (max)"
 msgstr ""
 
-#: usbee@bitcreed.us/src/tile.js:49 usbee@bitcreed.us/src/tile.js:352
+#: usbee@bitcreed.us/src/tile.js:50 usbee@bitcreed.us/src/tile.js:391
 msgid "USB devices"
 msgstr ""
 
-#: usbee@bitcreed.us/src/tile.js:230
+#: usbee@bitcreed.us/src/tile.js:233
 msgid "Preferences…"
 msgstr ""
 
-#: usbee@bitcreed.us/src/tile.js:351
+#: usbee@bitcreed.us/src/tile.js:390
 msgid "1 USB device"
 msgstr ""
 
-#: usbee@bitcreed.us/src/tile.js:352
+#: usbee@bitcreed.us/src/tile.js:391
 #, javascript-format
 msgid "%d USB devices"
 msgstr ""
 
-#: usbee@bitcreed.us/src/tile.js:357
+#: usbee@bitcreed.us/src/tile.js:396
 msgid "1 issue"
 msgstr ""
 
-#: usbee@bitcreed.us/src/tile.js:357
+#: usbee@bitcreed.us/src/tile.js:396
 #, javascript-format
 msgid "%d issues"
 msgstr ""

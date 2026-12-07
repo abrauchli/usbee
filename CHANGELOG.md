@@ -8,6 +8,20 @@ unrelated.
 
 ## [Unreleased]
 
+### Added
+
+- **The daemon can now be started for good, not just for this session.**
+  When usbeehive is installed but not running, the single start button is
+  replaced by two: **Start once** starts usbeehive for this session, as the
+  old button did, and **Start and enable at login** also makes it start with
+  every login — the same as `systemctl --user enable --now usbeehived`, done
+  through systemd's own D-Bus interface with no terminal and no subprocess.
+  Each says why it failed when it does, including when the installed unit
+  has no `[Install]` section and so cannot be enabled at all, and a failure
+  after the enable says plainly that the daemon is already enabled at login.
+  The command under **Show details** is now presented as the terminal form
+  of the second button.
+
 ## [2.10.0] — 2026-09-17
 
 ### Changed
