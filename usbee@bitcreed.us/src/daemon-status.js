@@ -24,20 +24,24 @@
 // which needs one of the two process-specific import paths. UPDATE_CMD is
 // a literal shell command, not prose, so it is not translated.
 
-// Minimum supported usbeehive daemon version. usbeehive 0.10.0 hard-cuts
-// the prior interface generation to Devices5 (no alias) per
-// ../usbeehive/CHANGELOG.md §[0.10.0] (2026-06-10): the per-entry power
-// tuple grew a `contract_mw` field ((uus) → (uuus)) so the sink's
-// *requested* operating power and what the contract *allows* travel
-// separately, and the bottleneck enum gained the benign `SinkLimit`
-// variant. Older daemons (Devices4, < 0.10.0) route into the
-// populateOutOfDateState empty state via isVersionAtLeast below.
-export const MIN_USBEEHIVE_VERSION = '0.10.0';
+// Minimum supported usbeehive daemon version. usbeehive 0.13.0 is the first
+// daemon serving org.usbeehive.Devices6 (usbeehive DBUS-V6-CONSUMER-SPEC.md
+// section 9.1): six core strings plus an `a{sv}` sections dictionary per
+// entry, verdicts as data, and the VerdictChanged / DevicesChanged signal
+// pair. A 0.12.x daemon serves only the previous interface generation, so it
+// exposes no Devices6 `Version`: the read fails, the gate fails closed to
+// OUT_OF_DATE (populateOutOfDateState), and the generation probe finds
+// nothing above the previous generation, so the state stays there.
+export const MIN_USBEEHIVE_VERSION = '0.13.0';
 
 // The command a user must run to get a new-enough daemon. `cargo install`
 // replaces the binary on disk, but the already-running user unit keeps
 // serving the old code until it is restarted — hence the second half.
 // Displayed and copied only; never executed (D-18 / EGO PACK-05).
+// It already meets MIG-02 unchanged: `cargo install usbeehive` installs the
+// newest crates.io release, which serves Devices6 from 0.13.0 on. That
+// release must be published before the USBee release ships (consumer spec
+// section 10, step 11).
 export const UPDATE_CMD =
     'cargo install usbeehive --features=dbus && systemctl --user restart usbeehived';
 
@@ -58,13 +62,14 @@ export const SETUP_CMD =
     'usbeehived --install-service && systemctl --user enable --now usbeehived';
 
 // The interface generation this build's proxy speaks:
-// org.usbeehive.Devices<N>. usbeehive has cut the interface four times in
-// four months, and each cut renames the interface while KEEPING the bus
-// name and object path — so a future daemon owns the name USBee watches
-// while exposing nothing USBee can call, and the Version read fails.
-// Distinguishing that from "the daemon is ancient" is what
-// DaemonState.TOO_NEW exists for; see DBusClient._probeInterfaceGeneration.
-export const IFACE_GENERATION = 5;
+// org.usbeehive.Devices<N>, here Devices6. usbeehive has cut the interface
+// repeatedly, and each cut renames the interface while KEEPING the bus name
+// and object path — so a future daemon that serves only a newer generation
+// owns the name USBee watches while exposing nothing USBee can call, and the
+// Version read fails. Distinguishing that from "the daemon is ancient" is
+// what DaemonState.TOO_NEW exists for; see
+// DBusClient._probeInterfaceGeneration.
+export const IFACE_GENERATION = 6;
 
 /**
  * The daemon's lifecycle state as seen by USBee. Owned by DeviceStore;

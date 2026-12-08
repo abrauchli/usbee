@@ -105,11 +105,15 @@ print('# isVersionAtLeast — fail-closed semver compare');
 
 print('# module constants');
 {
-    // C1 guard: quick task 260821-ke2 explicitly does NOT bump the minimum.
-    // A future bump must be a deliberate edit here, not an accident.
-    check("MIN_USBEEHIVE_VERSION is '0.10.0'", MIN_USBEEHIVE_VERSION === '0.10.0');
+    // A bump must be a deliberate edit here, not an accident. Phase 05
+    // (MIG-02) raised it to 0.13.0, the first daemon serving Devices6.
+    check("MIN_USBEEHIVE_VERSION is '0.13.0'", MIN_USBEEHIVE_VERSION === '0.13.0');
     check('MIN_USBEEHIVE_VERSION satisfies its own gate',
         isVersionAtLeast(MIN_USBEEHIVE_VERSION, MIN_USBEEHIVE_VERSION) === true);
+    check('a 0.12.9 daemon fails the gate',
+        isVersionAtLeast('0.12.9', MIN_USBEEHIVE_VERSION) === false);
+    check('a 0.13.0 daemon passes the gate',
+        isVersionAtLeast('0.13.0', MIN_USBEEHIVE_VERSION) === true);
 
     check('UPDATE_CMD installs usbeehive with the dbus feature',
         UPDATE_CMD.includes('cargo install usbeehive --features=dbus'));
@@ -141,7 +145,7 @@ print('# module constants');
 
     // The interface generation this build's proxy speaks. Bumping it is a
     // deliberate edit paired with a new IFACE_XML, never an accident.
-    check('IFACE_GENERATION is 5', IFACE_GENERATION === 5);
+    check('IFACE_GENERATION is 6', IFACE_GENERATION === 6);
 }
 
 print('# DaemonState');

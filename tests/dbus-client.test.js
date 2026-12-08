@@ -23,7 +23,7 @@ import System from 'system';
 import GLib from 'gi://GLib';
 
 import {DBusClient} from '../usbee@bitcreed.us/src/dbus-client.js';
-import {DaemonState, isAwaitingFirstSnapshot}
+import {DaemonState, IFACE_GENERATION, isAwaitingFirstSnapshot}
     from '../usbee@bitcreed.us/src/daemon-status.js';
 
 let failures = 0;
@@ -335,8 +335,6 @@ print('# DeviceChanged — re-snapshots, never notifies');
         // adjacent to 'DeviceChanged' (checked by verifying the block above
         // contains no _notifier reference, enforced by the no-notify assertions).
         src.includes('_scheduleRefresh()'));
-    check('dbus-client.js DeviceChanged signal in IFACE_XML literal',
-        src.includes('<signal name="DeviceChanged">'));
 }
 
 print('# _applyVersionGate — one write path for the out-of-date state');
@@ -361,6 +359,25 @@ print('# _applyVersionGate — one write path for the out-of-date state');
 }
 
 {
+    // A 0.12.x daemon serves only the previous interface generation; it is
+    // below the Devices6 floor and parks in OUT_OF_DATE like any old daemon.
+    const store = makeStore();
+    const client = newClient(store);
+    client._proxy = makeProxy(':1.2', '0.12.1');
+    let tooOld = 0;
+    client.connect('daemon-too-old', () => tooOld++);
+
+    const passed = client._applyVersionGate();
+    check('a 0.12.1 daemon fails the gate', passed === false);
+    check('a 0.12.1 daemon parks in OUT_OF_DATE',
+        store.daemonState === DaemonState.OUT_OF_DATE);
+    check('a 0.12.1 daemon records its version', store.daemonVersion === '0.12.1');
+    check('a 0.12.1 daemon clears the device list',
+        store.calls.some(c => c[0] === 'setDevices' && c[1] === 0));
+    check("a 0.12.1 daemon emits 'daemon-too-old' once", tooOld === 1);
+}
+
+{
     // Unreadable Version (the F1 false-positive shape): fail closed, and
     // record an EMPTY version so the UI can honestly say "detected unknown"
     // instead of printing "undefined" at the user.
@@ -382,7 +399,7 @@ print('# _applyVersionGate — one write path for the out-of-date state');
     // New enough: the gate is a pure predicate — no store mutation, no signal.
     const store = makeStore();
     const client = newClient(store);
-    client._proxy = makeProxy(':1.2', '0.11.0');
+    client._proxy = makeProxy(':1.2', '0.13.0');
     let tooOld = 0;
     client.connect('daemon-too-old', () => tooOld++);
 
@@ -451,12 +468,25 @@ print('# DataRate signals — subscribed, forwarded, never silently dropped');
         src.includes('onDataRateRestored(id)'));
     check('resolves the headline from the store before notifying',
         src.includes("dev?.headline || id"));
-    // Both are declared in the interface literal, else connectSignal is a
-    // silent no-op and the notifications never fire.
-    check('DataRateDegraded is declared in IFACE_XML',
-        src.includes('<signal name="DataRateDegraded">'));
-    check('DataRateRestored is declared in IFACE_XML',
-        src.includes('<signal name="DataRateRestored">'));
+    // The Devices6 interface declares neither signal, so these subscriptions
+    // are inert until Plan 05-02 replaces them with VerdictChanged.
+}
+
+print('# Devices6 interface declaration');
+{
+    const src = readSource('usbee@bitcreed.us/src/dbus-client.js');
+    check('declares the VerdictChanged signal',
+        src.includes('<signal name="VerdictChanged">'));
+    check('declares the DevicesChanged signal',
+        src.includes('<signal name="DevicesChanged">'));
+    check('declares the GetDevice method', src.includes('<method name="GetDevice">'));
+    check('declares ListDevices returning a(ssssssa{sv})',
+        /<method name="ListDevices">\s*<arg type="a\(ssssssa\{sv\}\)"/.test(src));
+    check(`the interface name is org.usbeehive.Devices${IFACE_GENERATION}`,
+        src.includes(`INTERFACE_NAME = 'org.usbeehive.Devices${IFACE_GENERATION}'`));
+    const previous = `org.usbeehive.Devices${IFACE_GENERATION - 1}`;
+    check('the previous interface generation is named nowhere in the source',
+        !src.includes(previous));
 }
 
 print('# out-of-date daemon that exits — returns to STOPPED (the ke2 regression)');

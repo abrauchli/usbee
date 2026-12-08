@@ -43,7 +43,7 @@ import {
     withDataRateMute, withoutDataRateMute,
 } from '../usbee@bitcreed.us/src/notify-policy.js';
 import {
-    DaemonState, isAwaitingFirstSnapshot, showsOptionsSubmenu,
+    DaemonState, IFACE_GENERATION, isAwaitingFirstSnapshot, showsOptionsSubmenu,
 } from '../usbee@bitcreed.us/src/daemon-status.js';
 
 let failures = 0;
@@ -1546,30 +1546,26 @@ print('# tile.js strips the old verdict class before adding the new one');
 
 // --- Structural guards over the Shell-only modules --------------------------
 
-print('# dbus-client.js carries both new signals');
+print('# dbus-client.js declares the Devices6 interface');
 {
     const src = readSource('usbee@bitcreed.us/src/dbus-client.js');
     const xml = readSource('usbee@bitcreed.us/dbus-iface.xml');
+    const current = `org.usbeehive.Devices${IFACE_GENERATION}`;
+    const previous = `org.usbeehive.Devices${IFACE_GENERATION - 1}`;
     check('dbus-client.js source is readable', src.length > 0);
-    check('IFACE_XML declares DataRateDegraded',
-        src.includes('<signal name="DataRateDegraded">'));
-    check('IFACE_XML declares DataRateRestored',
-        src.includes('<signal name="DataRateRestored">'));
-    check('dbus-iface.xml declares DataRateDegraded',
-        xml.includes('<signal name="DataRateDegraded">'));
-    check('dbus-iface.xml declares DataRateRestored',
-        xml.includes('<signal name="DataRateRestored">'));
-    check("dbus-client.js subscribes connectSignal('DataRateDegraded')",
-        src.includes("connectSignal('DataRateDegraded'"));
-    check("dbus-client.js subscribes connectSignal('DataRateRestored')",
-        src.includes("connectSignal('DataRateRestored'"));
-    check('dbus-client.js registers both via addProxySignal',
-        src.includes('addProxySignal(this._proxy, rateDegradedId)')
-        && src.includes('addProxySignal(this._proxy, rateRestoredId)'));
-    check('dbus-client.js passes port.connect_type to the notifier',
-        src.includes("'port.connect_type'"));
-    check('the interface name is still Devices5',
-        src.includes("INTERFACE_NAME = 'org.usbeehive.Devices5'"));
+    check(`INTERFACE_NAME is ${current}`,
+        src.includes(`INTERFACE_NAME = '${current}'`));
+    for (const [name, text] of [['IFACE_XML', src], ['dbus-iface.xml', xml]]) {
+        check(`${name} declares VerdictChanged`,
+            text.includes('<signal name="VerdictChanged">'));
+        check(`${name} declares DevicesChanged`,
+            text.includes('<signal name="DevicesChanged">'));
+        check(`${name} declares GetDevice`, text.includes('<method name="GetDevice">'));
+        check(`${name} declares the Version property`,
+            text.includes('<property name="Version" type="s" access="read">'));
+        check(`${name} does not name the previous interface generation`,
+            !text.includes(previous));
+    }
 
     // Quick task 260915-ib9 — SnapshotJson had no call site in USBee and no
     // feature behind it, so the client-side declaration went. The daemon
@@ -1585,7 +1581,9 @@ print('# dbus-client.js carries both new signals');
     // The two methods that ARE declared against a planned call site stay —
     // this removal must not be read as licence to strip them as well.
     check('Refresh is still declared', src.includes('<method name="Refresh">'));
-    check('Diagnose is still declared', src.includes('<method name="Diagnose">'));
+    // Diagnose went with the previous interface generation (consumer spec
+    // section 2 item 1).
+    check('Diagnose is not declared', !src.includes('<method name="Diagnose">'));
 
     // Byte-equality invariant between the literal and the on-disk XML,
     // less the doctype (Plan 04-02 Task 13).
