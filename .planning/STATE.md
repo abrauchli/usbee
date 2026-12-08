@@ -5,16 +5,16 @@ milestone_name: Devices6 (in progress)
 current_phase: 05
 current_phase_name: Migration core
 status: executing
-stopped_at: Completed 05-03-PLAN.md
-last_updated: "2026-12-08T23:10:41.020Z"
+stopped_at: Completed 05-04-PLAN.md
+last_updated: "2026-12-08T23:21:48.139Z"
 last_activity: 2026-12-08
 last_activity_desc: Phase 05 execution started
-state_head: b6a70ea987f28aba55b88be1b3a6194405e2c51a
+state_head: f41edcbfd125f9aa6fcf6de983e9c069bef8a48a
 progress:
   total_phases: 4
   completed_phases: 0
   total_plans: 7
-  completed_plans: 3
+  completed_plans: 4
   percent: 0
 ---
 
@@ -33,7 +33,7 @@ progress:
 ## Current Position
 
 Phase: 05 (Migration core) — EXECUTING
-Plan: 4 of 7
+Plan: 5 of 7
 Status: Ready to execute
 Last activity: 2026-12-08 — Phase 05 execution started
 
@@ -57,6 +57,7 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 | Phase 05 P01 | 6min | 3 tasks | 14 files |
 | Phase 05 P02 | 7min | 3 tasks | 10 files |
 | Phase 05 P03 | 6min | 2 tasks | 3 files |
+| Phase 05 P04 | 9min | 2 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -106,8 +107,8 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 
 ## Session Continuity
 
-**Last session:** 2026-12-08T23:10:40.939Z
-**Stopped at:** Completed 05-03-PLAN.md
+**Last session:** 2026-12-08T23:21:48.005Z
+**Stopped at:** Completed 05-04-PLAN.md
 **Resume file:** None
 
 ### Latest Session
@@ -209,3 +210,6 @@ Consumer spec section 10 steps 1-10 give the dependency order for the plans insi
 - [Phase 05]: 05-03: topology.parent_id and topology.hub_depth_raw HIDDEN (planner choice, inferred)
 - [Phase 05]: 05-03: formatTypedValue appends units to finite numbers only; objects and object arrays render as never-throwing JSON
 - [Phase 05]: 05-03: brand/spec token labels (USB 3.2 Gen 1, Gen 2x1, 1.5 A) go through gettext with a leave-as-is Translators note
+- [Phase 05]: 05-04: deriveTopologyInfo ships only the generic tree-top via caption; inert on USB entries with usbeehive 0.13.0 (inferred, RESEARCH OQ1)
+- [Phase 05]: 05-04: dataLinkForPort cable_limit is the parity replacement for the v2.11.0 Cable data limit row (inferred, RESEARCH OQ3)
+- [Phase 05]: 05-04: deriveCapabilityTile.negotiatedMbps is null when link.speed_mbps is absent; unknown ranks below known in the tie-break
