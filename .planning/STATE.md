@@ -5,16 +5,16 @@ milestone_name: Devices6 (in progress)
 current_phase: 05
 current_phase_name: Migration core
 status: executing
-stopped_at: Completed 05-01-PLAN.md
-last_updated: "2026-12-08T22:53:15.244Z"
+stopped_at: Completed 05-02-PLAN.md
+last_updated: "2026-12-08T23:04:39.926Z"
 last_activity: 2026-12-08
 last_activity_desc: Phase 05 execution started
-state_head: b163422cb211a72d6f5521182ba5fe74e36feafd
+state_head: b848b5a65ca6653fae1b74d6a295249a7c2ed15c
 progress:
   total_phases: 4
   completed_phases: 0
   total_plans: 7
-  completed_plans: 1
+  completed_plans: 2
   percent: 0
 ---
 
@@ -33,7 +33,7 @@ progress:
 ## Current Position
 
 Phase: 05 (Migration core) — EXECUTING
-Plan: 2 of 7
+Plan: 3 of 7
 Status: Ready to execute
 Last activity: 2026-12-08 — Phase 05 execution started
 
@@ -55,6 +55,7 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 |------|----------|-------|-------|
 | Phase 260910-r46 P01 | 1m 33s | 3 tasks | 2 files |
 | Phase 05 P01 | 6min | 3 tasks | 14 files |
+| Phase 05 P02 | 7min | 3 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -104,8 +105,8 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 
 ## Session Continuity
 
-**Last session:** 2026-12-08T22:53:15.088Z
-**Stopped at:** Completed 05-01-PLAN.md
+**Last session:** 2026-12-08T23:04:39.853Z
+**Stopped at:** Completed 05-02-PLAN.md
 **Resume file:** None
 
 ### Latest Session
@@ -201,3 +202,6 @@ Consumer spec section 10 steps 1-10 give the dependency order for the plans insi
 - [Phase 04]: Quick task 260915-ib9: `SnapshotJson` dropped from USBee's interface declaration only. usbeehive is untouched and still exports the method, so the `property-policy.js` tier comments that call wire-only keys "reachable through the daemon's SnapshotJson" remain true. `Refresh` and `Diagnose` are equally uncalled but kept, because both are declared against a planned call site; tests now pin their survival so this removal is not generalised.
 - [Phase 05]: 05-01: Devices6 entries are unpacked once in the zero-import src/wire-unpack.js; no GLib.Variant passes that boundary
 - [Phase 05]: 05-01: Tests compute the previous interface name from IFACE_GENERATION - 1; CI globs tests/*.test.js, so every test file must be CI-safe
+- [Phase 05]: 05-02: store list logic split into bare-gjs src/store-mutations.js; DeviceStore.applyVerdict/moveIds/replaceDevice delegate (inferred)
+- [Phase 05]: 05-02: _onVanished bumps _snapshotSeq and a _lifecycle counter, since the proxy is reused across restarts (D-07)
+- [Phase 05]: 05-02: dbus-client.js may import gi:// plus zero-import modules (daemon-status.js, wire-unpack.js)
