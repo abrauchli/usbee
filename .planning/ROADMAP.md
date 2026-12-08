@@ -94,7 +94,16 @@ extensions.gnome.org; every release ends at the GitHub Release.
   3. A user upgrading with existing `port-mutes` or `data-rate-mutes` entries stays muted: `verdict-mutes` is filled once from them, the preferences window lists the muted verdicts and can unmute them, and the old keys are marked deprecated.
   4. A warning-severity verdict raises exactly one notification keyed on (`id`, `family`) with gettext text built from the verdict `code` and `facts`, and it can be muted persistently; a notable device plug or unplug raises one toast titled from the event `members`, subject to `device-change-notify-scope`; restarting the daemon does not replay toasts for devices that were already attached.
   5. Hotplug and verdict changes update the open popover and the tile in place, a newer `generation` triggers a full refetch, a reconnected device keeps its per-id state and mute, and the usbee test suites pass against the Devices6 shape (including mute-migration, unpack, forward-compat and gate cases) with no Devices5 fixture left.
-**Plans**: TBD
+**Plans**: 7 plans
+
+Plans:
+- [ ] 05-01-PLAN.md — Tracer: Devices6 interface XML, typed wire unpacking and the 0.13.0 version gate end to end; forward-compat split and CI test glob
+- [ ] 05-02-PLAN.md — Store and client: verdict-driven tiers and icons, VerdictChanged/DevicesChanged subscriptions, generation refetch, reconnected id moves
+- [ ] 05-03-PLAN.md — Typed property tiers and section.key labels with typed value formatting
+- [ ] 05-04-PLAN.md — link-verdict on daemon verdicts and typed keys; topology and data_link helpers
+- [ ] 05-05-PLAN.md — verdict-mutes schema and migration, prefs mute list, single verdict notification path, members-titled device-change toasts
+- [ ] 05-06-PLAN.md — Popover detail panel on Devices6 sections, hub-depth and via captions, live in-place popover refresh
+- [ ] 05-07-PLAN.md — Last Devices5 mentions removed with a permanent CI sweep, CHANGELOG [Unreleased], .pot regeneration, phase gate
 
 ### Phase 6: Charging
 **Goal**: Laptop users get an honest answer to "why is my laptop charging slowly?": battery-aware states replace misleading low-wattage diagnoses, the one actionable case (running on battery with a charger attached) is notified, and untrusted or non-PD power data is never presented as a negotiated contract. This phase also introduces the `Features` read-side gate, first used for `battery`, which Phases 7 and 8 reuse.
