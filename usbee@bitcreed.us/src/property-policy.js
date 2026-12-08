@@ -1,21 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // src/property-policy.js
 //
-// The rendering tier of every `properties: a(ss)` machine key the daemon
-// may emit. One table, four tiers, consulted by src/popover.js's property
-// loop and mirrored in the `show-technical-details` schema description.
+// The rendering tier of every Devices6 `section.key` the daemon may publish
+// in a device entry's sections (consumer spec section 8). One table, four
+// tiers, consulted by src/popover.js's generic property loop over the
+// flattened sections and mirrored in the `show-technical-details` schema
+// description. The `verdicts` and `sources` sections are not rows and never
+// reach this table.
 //
 // THIS MODULE MUST HAVE ZERO IMPORTS — same contract as src/daemon-status.js.
 // It carries no user-visible strings (labels live in src/label-table.js), so
 // it needs no gettext, and staying import-free is what lets bare-gjs CI
-// unit-test the containment policy directly (tests/forward-compat.test.js).
+// unit-test the containment policy and the typed value formatter directly
+// (tests/property-policy.test.js).
 //
 // ── The tiers ────────────────────────────────────────────────────────────
 //   hidden     — never a row at any setting. Wire-only keys with no user
 //                meaning; still reachable through the daemon's SnapshotJson.
-//   dedicated  — never a *bare* row: a purpose-built widget owns the key
-//                (transport pills, cable-trust row, Link row, hub rows,
-//                alt-mode row).
+//   dedicated  — never a *bare* row: a purpose-built widget or caption owns
+//                the key (device header, Link row, transport pills, PD
+//                contract row, trust row, hub rows, alt-mode row).
 //   tech       — rendered only when `show-technical-details` is on. Both
 //                the curated advanced keys AND every key this build does
 //                not know (see the reversal note below).
@@ -24,10 +28,10 @@
 // ── Decision reversal (quick task 260905-b0s §D-2) ───────────────────────
 // Quick task 260526-c6p §"Property split — Balanced" LOCKED an
 // explicit-deny policy: unknown keys always render. That was right while
-// usbeehive added a key or two per release. The BOS + connector waves add
-// 24 keys at once, several opaque to any user (`usb_bos_container_id` is a
+// usbeehive added a key or two per release. The BOS + connector waves added
+// 24 keys at once, several opaque to any user (the BOS container id is a
 // bare UUID), so an unmodified extension would print ~12 raw
-// `machine_key: value` rows per device the day the daemon updates.
+// `key: value` rows per device the day the daemon updates.
 // The reversal — authorised by the user on 2026-09-05 — narrows the
 // forward-compat guarantee from "unknown keys are visible by default" to
 // "unknown keys never throw, never log, and stay one toggle away".
@@ -37,20 +41,25 @@
  * Keys with no user meaning at any tier. Never rendered; reachable only
  * through the daemon's SnapshotJson for bug reports.
  *
- *   usb_link_degraded      — redundant with usb_link_verdict (BOS spec §3.1)
- *   usb_bos_container_id   — a bare UUID; identifies nothing to a human
- *   usb_capable_speed_mbps — numeric twin of the usb_capable_speed label
- *   usb_capable_rx_lanes   — the Gen label already encodes x1 / x2
- *   usb_capable_tx_lanes   — ditto
- *   port.peer_id           — an opaque kernel object name
+ *   identity.container_id    — a bare UUID; identifies nothing to a human
+ *   link.capable_rx_lanes    — the generation token already encodes x1 / x2
+ *   link.capable_tx_lanes    — ditto
+ *   topology.peer_port_id    — an opaque kernel object name
+ *   topology.peer_port_state — kernel port state; its reader is gone and the
+ *                              key stays unread and hidden (spec section 8)
+ *   topology.parent_id       — an entry id, opaque to the user (planner
+ *                              choice, Plan 05-03)
+ *   topology.hub_depth_raw   — the raw depth; the external depth renders as
+ *                              a caption instead (planner choice, Plan 05-03)
  */
 export const HIDDEN_KEYS = new Set([
-    'usb_link_degraded',
-    'usb_bos_container_id',
-    'usb_capable_speed_mbps',
-    'usb_capable_rx_lanes',
-    'usb_capable_tx_lanes',
-    'port.peer_id',
+    'identity.container_id',
+    'link.capable_rx_lanes',
+    'link.capable_tx_lanes',
+    'topology.peer_port_id',
+    'topology.peer_port_state',
+    'topology.parent_id',
+    'topology.hub_depth_raw',
 ]);
 
 /**
@@ -59,28 +68,47 @@ export const HIDDEN_KEYS = new Set([
  * own widget.
  */
 export const DEDICATED_KEYS = new Set([
-    // Cable-trust row (quick task 260526-dmj §B).
-    'cable.trust.zero_vid',
-    'cable.trust.vid_unknown',
-    'cable.trust.reserved_bits',
-    // Transport pill strip (quick task 260526-dmj §C).
-    'transport.usb2',
-    'transport.usb3',
-    'transport.usb4',
-    'transport.dp_altmode',
-    'transport.tb',
-    // Link row + verdict copy (quick task 260905-b0s §D-1/D-3).
-    'usb_link_verdict',
-    'usb_capable_speed',
-    // Connector hint under the Link row (§D-4).
-    'port.peer_state',
-    // Hub occupancy + bus-power rows.
-    'hub.ports_total',
-    'hub.ports_used',
-    'hub.power_budget_ma',
-    'hub.power_committed_ma',
-    // Alt-mode row — the SVID list is the row's label, not a row of its own.
-    'usb_altmode_svids',
+    // The former positional fields of the previous interface's tuple (spec section 8,
+    // second table). The device header, Link row and power rows already show
+    // them, so the generic loop must skip them or they print twice.
+    'identity.vendor',
+    'identity.product',
+    'identity.vendor_id',
+    'identity.product_id',
+    'identity.driver',
+    'identity.device_class',
+    'identity.device_subclass',
+    'typec.port_number',
+    'link.speed_mbps',
+    'link.usb_version',
+    'power.requested_mw',
+    'power.sourcing_mw',
+    'power.contract_mw',
+    'power.role',
+    'power.pdos',
+    // The one composite PD contract row, built from two keys (spec row for
+    // the old pd_contract prose).
+    'power.contract_mv',
+    'power.requested_ma',
+    // Trust row: the flag list and the overall state.
+    'trust.flags',
+    'trust.state',
+    // Transport pill strip (active alt modes and USB4 only).
+    'typec.dp_active',
+    'typec.tb_active',
+    'typec.usb4_active',
+    // Link row capability text (formatRate over the number).
+    'link.capable_speed_mbps',
+    // Hub occupancy and bus-power rows.
+    'topology.hub_ports_total',
+    'topology.hub_ports_used',
+    'topology.hub_power_budget_ma',
+    'topology.hub_power_committed_ma',
+    // Alt-mode row — the alt-mode list is the row's label, not a row of its own.
+    'typec.billboard_altmodes',
+    // Captions under the device row (Plan 05-06).
+    'topology.via',
+    'topology.hub_depth_external',
 ]);
 
 /**
@@ -88,59 +116,59 @@ export const DEDICATED_KEYS = new Set([
  * default panel. Rendered when `show-technical-details` is on.
  */
 export const GATED_KEYS = new Set([
-    // Quick task 260526-c6p §"Property split — Balanced".
-    'serial',
-    'data_role',
-    'power_mode',
-    'pd_revision',
-    'plug_orientation',
-    'cable_max_current',
-    'cable_type',
-    'drivers',
-    // BOS wave (quick task 260905-b0s).
-    'usb_capable_gen',
-    'usb_functional_floor_mbps',
-    'usb_bos_suppressed',
-    'usb_altmode_state',
-    'usb_altmode_failure',
-    // Connector / power / kernel / hwdb wave.
-    'port.id',
-    'port.connect_type',
+    'identity.serial',
+    'identity.drivers',
+    'identity.product_db',
+    'typec.data_role',
+    'typec.power_op_mode',
+    'typec.pd_revision',
+    'typec.orientation',
+    'cable.current',
+    'cable.type',
+    'link.capable_gen',
+    'link.functional_floor_mbps',
+    'link.bos_suppressed',
+    'typec.billboard_state',
+    'typec.billboard_failures',
+    'topology.port_id',
+    'topology.connect_type',
     'power.source',
     'kernel.quirks',
-    'product_db',
 ]);
 
 /**
- * Every key this build knows how to label. A key here that is neither
- * DEDICATED nor GATED renders in the default panel.
+ * Every key this build knows. A key here that is neither HIDDEN, DEDICATED
+ * nor GATED renders in the default panel.
  *
- * tests/forward-compat.test.js asserts this set and the label table in
+ * tests/property-policy.test.js asserts this set and the label table in
  * src/label-table.js stay in step — a labelled key missing here would be
- * tech-gated by accident, and a key here without a label would render its
- * raw machine key as the row title.
+ * tech-gated by accident, and a renderable key here without a label would
+ * render its raw section.key as the row title.
+ *
+ * Keys the spec drops or deletes (the cable e-marker flag and data limit,
+ * whose facts become charging and data-link verdict rows; the redundant
+ * degraded-link flag; the capability label, derivable from
+ * link.capable_speed_mbps; the USB 2 and USB 3 transport flags, derivable
+ * from link.speed_mbps) appear in no set.
  */
 export const KNOWN_KEYS = new Set([
     // Default tier — glanceable facts.
-    'mount',
-    'pd_contract',
-    'cable_speed',
-    'cable_max_power',
-    'cable_vendor',
-    'cable.no_emarker',
-    'cable.data_speed_limit',
-    'usb_device',
-    'charger_max',
-    'usb_max_power_ma',
+    'identity.mount',
+    'cable.speed',
+    'cable.max_power_mw',
+    'cable.vendor',
+    'topology.usb_device_id',
+    'power.charger_max_mw',
+    'power.declared_max_ma',
     ...GATED_KEYS,
     ...DEDICATED_KEYS,
     ...HIDDEN_KEYS,
 ]);
 
 /**
- * Which tier a machine key belongs to.
+ * Which tier a `section.key` belongs to.
  *
- * @param {string} key  Machine key from the daemon's `properties` bag.
+ * @param {string} key  A Devices6 `section.key` string.
  * @returns {'hidden'|'dedicated'|'tech'|'default'}
  */
 export function propertyTier(key) {
@@ -155,7 +183,7 @@ export function propertyTier(key) {
 /**
  * Should the generic property loop render a bare row for this key?
  *
- * @param {string} key        Machine key from the daemon's `properties` bag.
+ * @param {string} key        A Devices6 `section.key` string.
  * @param {boolean} showTech  Live read of the show-technical-details setting.
  * @returns {boolean}
  */
@@ -176,4 +204,76 @@ export function shouldRenderProperty(key, showTech) {
  */
 export function isTechnicalKey(key) {
     return propertyTier(key) === 'tech';
+}
+
+/**
+ * Turn any typed section value into a string, so nothing but a string ever
+ * reaches `St.Label.text` (RESEARCH Pitfall 4). This is the type dispatch
+ * behind label-table.js `formatValueForKey`; it lives here, import-free,
+ * so bare-gjs CI can test it.
+ *
+ *   undefined, null          → ''
+ *   string                   → itself
+ *   number, bigint           → its decimal text, plus ` ${unit}` when a unit
+ *                              is given and the number is finite
+ *   boolean                  → 'true' / 'false'
+ *   array of primitives      → elements joined with `separator`
+ *   array of objects, object → JSON text (technical tier only in practice)
+ *
+ * Never throws: a value JSON cannot encode (a cycle, a BigInt inside an
+ * object) falls back to a stringify that tolerates it, then to String().
+ *
+ * @param {*} value                 A value unpacked from a section.
+ * @param {?string} [unit]          Unit suffix for numbers, e.g. 'mA'.
+ * @param {string} [separator]      Joiner for arrays of primitives.
+ * @returns {string}
+ */
+export function formatTypedValue(value, unit = null, separator = ', ') {
+    if (value === undefined || value === null)
+        return '';
+    switch (typeof value) {
+    case 'string':
+        return value;
+    case 'number':
+        return unit && Number.isFinite(value) ? `${value} ${unit}` : String(value);
+    case 'bigint':
+        return unit ? `${value} ${unit}` : String(value);
+    case 'boolean':
+        return value ? 'true' : 'false';
+    case 'object':
+        if (Array.isArray(value) && value.every(isPrimitive))
+            return value.map(v => formatTypedValue(v)).join(separator);
+        return safeJson(value);
+    default:
+        // symbol, function: not a D-Bus type, but never throw.
+        return String(value);
+    }
+}
+
+function isPrimitive(v) {
+    return v === null || v === undefined
+        || ['string', 'number', 'bigint', 'boolean'].includes(typeof v);
+}
+
+function safeJson(value) {
+    const seen = new WeakSet();
+    try {
+        const text = JSON.stringify(value, (_k, v) => {
+            if (typeof v === 'bigint')
+                return v.toString();
+            if (typeof v === 'object' && v !== null) {
+                if (seen.has(v))
+                    return '[cycle]';
+                seen.add(v);
+            }
+            return v;
+        });
+        return text ?? '';
+    } catch {
+        try {
+            return String(value);
+        } catch {
+            return '';
+        }
+    }
 }

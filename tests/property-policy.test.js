@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // tests/property-policy.test.js
 //
-// Unit tests of src/property-policy.js: unknown keys are contained, never
-// dropped, and the policy key sets stay in step with label-table.js.
+// Unit tests of src/property-policy.js: the Devices6 section.key tiers,
+// unknown keys contained (never dropped), formatTypedValue returning a
+// string for every value type, and the policy key sets staying in step
+// with label-table.js.
 //
 // Moved verbatim out of tests/forward-compat.test.js in Plan 05-01 so each
 // zero-import policy module has its own suite and the wave-2 plans of Phase
@@ -20,8 +22,8 @@ import System from 'system';
 import GLib from 'gi://GLib';
 
 import {
-    GATED_KEYS, HIDDEN_KEYS, KNOWN_KEYS, isTechnicalKey, propertyTier,
-    shouldRenderProperty,
+    DEDICATED_KEYS, GATED_KEYS, HIDDEN_KEYS, KNOWN_KEYS, formatTypedValue,
+    isTechnicalKey, propertyTier, shouldRenderProperty,
 } from '../usbee@bitcreed.us/src/property-policy.js';
 
 let failures = 0;
@@ -45,50 +47,145 @@ function readSource(relPath) {
 print('# property-policy — unknown keys are contained, never dropped');
 {
     // The regression this whole tier exists to prevent: an unmodified
-    // extension printing ~12 raw machine-key rows the day the daemon
-    // updates.
-    check('an unknown key is technical', propertyTier('some_future_key') === 'tech');
+    // extension printing a pile of raw section.key rows the day the daemon
+    // publishes a key this build does not know.
+    check('an unknown key is technical',
+        propertyTier('kernel.over_current_count') === 'tech');
     check('an unknown key is hidden by default',
-        shouldRenderProperty('some_future_key', false) === false);
+        shouldRenderProperty('kernel.over_current_count', false) === false);
     check('an unknown key IS reachable with the toggle on',
-        shouldRenderProperty('some_future_key', true) === true);
+        shouldRenderProperty('kernel.over_current_count', true) === true);
+    check('an unknown section is technical too',
+        propertyTier('some_future_section.some_key') === 'tech');
+
+    // One representative per tier, straight from consumer spec section 8.
+    check('identity.serial is tech', propertyTier('identity.serial') === 'tech');
+    check('identity.mount is default', propertyTier('identity.mount') === 'default');
+    check('identity.container_id is hidden',
+        propertyTier('identity.container_id') === 'hidden');
+    check('link.speed_mbps is dedicated',
+        propertyTier('link.speed_mbps') === 'dedicated');
+    check('power.pdos is dedicated', propertyTier('power.pdos') === 'dedicated');
+    check('power.contract_mv is dedicated (composite PD contract row)',
+        propertyTier('power.contract_mv') === 'dedicated');
+    check('topology.connect_type is tech',
+        propertyTier('topology.connect_type') === 'tech');
+
     check('a known glanceable key always renders',
-        shouldRenderProperty('mount', false) === true);
+        shouldRenderProperty('identity.mount', false) === true);
     check('a curated technical key needs the toggle',
-        shouldRenderProperty('serial', false) === false
-        && shouldRenderProperty('serial', true) === true);
+        shouldRenderProperty('identity.serial', false) === false
+        && shouldRenderProperty('identity.serial', true) === true);
     // Wire-only keys: never a row at any setting.
-    check('usb_bos_container_id is never rendered',
-        shouldRenderProperty('usb_bos_container_id', true) === false);
-    check('port.peer_id is never rendered',
-        shouldRenderProperty('port.peer_id', true) === false);
-    check('usb_link_degraded is never rendered (redundant with the verdict)',
-        shouldRenderProperty('usb_link_degraded', true) === false);
-    // Dedicated-UI keys: never a BARE row, at any setting.
-    check('usb_link_verdict never renders as a bare row',
-        shouldRenderProperty('usb_link_verdict', true) === false);
-    check('port.peer_state never renders as a bare row',
-        shouldRenderProperty('port.peer_state', true) === false);
-    check('transport.usb3 never renders as a bare row',
-        shouldRenderProperty('transport.usb3', true) === false);
+    for (const key of ['identity.container_id', 'link.capable_rx_lanes',
+        'link.capable_tx_lanes', 'topology.peer_port_id',
+        'topology.peer_port_state', 'topology.parent_id',
+        'topology.hub_depth_raw']) {
+        check(`${key} is never rendered`,
+            shouldRenderProperty(key, true) === false
+            && propertyTier(key) === 'hidden');
+    }
+    // Dedicated-UI keys (including the former positional fields): never a
+    // BARE row, at any setting, so the generic loop never prints them twice.
+    for (const key of ['identity.vendor', 'identity.product',
+        'identity.vendor_id', 'identity.product_id', 'identity.driver',
+        'identity.device_class', 'identity.device_subclass',
+        'typec.port_number', 'link.speed_mbps', 'link.usb_version',
+        'power.requested_mw', 'power.sourcing_mw', 'power.contract_mw',
+        'power.role', 'power.pdos', 'power.contract_mv', 'power.requested_ma',
+        'trust.flags', 'trust.state', 'typec.dp_active', 'typec.tb_active',
+        'typec.usb4_active', 'link.capable_speed_mbps',
+        'topology.hub_ports_total', 'topology.hub_ports_used',
+        'topology.hub_power_budget_ma', 'topology.hub_power_committed_ma',
+        'typec.billboard_altmodes', 'topology.via',
+        'topology.hub_depth_external']) {
+        check(`${key} is in DEDICATED_KEYS and never a bare row`,
+            DEDICATED_KEYS.has(key) && shouldRenderProperty(key, true) === false);
+    }
     // The separator hook must fire for unknown keys too.
-    check('isTechnicalKey covers unknown keys', isTechnicalKey('nope_not_known'));
-    check('isTechnicalKey excludes glanceable keys', !isTechnicalKey('mount'));
+    check('isTechnicalKey covers unknown keys', isTechnicalKey('nope.not_known'));
+    check('isTechnicalKey excludes glanceable keys', !isTechnicalKey('identity.mount'));
     // Sanity on the tier sets themselves.
     check('every hidden key is also a known key',
         [...HIDDEN_KEYS].every(k => KNOWN_KEYS.has(k)));
     check('every gated key is also a known key',
         [...GATED_KEYS].every(k => KNOWN_KEYS.has(k)));
-    check('the two new daemon waves are all accounted for',
-        ['usb_capable_speed', 'usb_capable_speed_mbps', 'usb_capable_gen',
-            'usb_capable_rx_lanes', 'usb_capable_tx_lanes',
-            'usb_functional_floor_mbps', 'usb_link_verdict',
-            'usb_link_degraded', 'usb_bos_suppressed', 'usb_bos_container_id',
-            'usb_altmode_svids', 'usb_altmode_state', 'usb_altmode_failure',
-            'port.id', 'port.peer_id', 'port.peer_state', 'port.connect_type',
-            'hub.ports_total', 'hub.ports_used', 'power.source',
-            'hub.power_budget_ma', 'hub.power_committed_ma', 'kernel.quirks',
-            'product_db'].every(k => KNOWN_KEYS.has(k)));
+    check('every dedicated key is also a known key',
+        [...DEDICATED_KEYS].every(k => KNOWN_KEYS.has(k)));
+    check('every known key is a section.key string',
+        [...KNOWN_KEYS].every(k => /^[a-z0-9_]+\.[a-z0-9_.]+$/.test(k)));
+
+    // None of the 50 previous-interface keys of consumer spec section 8 survives in
+    // any set: each now reads as an unknown key.
+    const OLD_KEYS = ['serial', 'mount', 'drivers', 'data_role', 'power_mode',
+        'pd_revision', 'plug_orientation', 'pd_contract', 'cable_speed',
+        'cable_max_current', 'cable_max_power', 'cable_type', 'cable_vendor',
+        'cable.no_emarker', 'cable.data_speed_limit', 'usb_device',
+        'charger_max', 'usb_max_power_ma', 'usb_capable_gen',
+        'usb_functional_floor_mbps', 'usb_bos_suppressed', 'usb_altmode_state',
+        'usb_altmode_failure', 'port.id', 'port.connect_type',
+        'kernel.quirks', 'product_db', 'usb_link_degraded',
+        'usb_bos_container_id', 'usb_capable_speed_mbps',
+        'usb_capable_rx_lanes', 'usb_capable_tx_lanes', 'port.peer_id',
+        'cable.trust.zero_vid', 'cable.trust.vid_unknown',
+        'cable.trust.reserved_bits', 'transport.dp_altmode', 'transport.tb',
+        'usb_link_verdict', 'usb_capable_speed', 'port.peer_state',
+        'hub.ports_total', 'hub.ports_used', 'hub.power_budget_ma',
+        'hub.power_committed_ma', 'usb_altmode_svids', 'transport.usb2',
+        'transport.usb3', 'transport.usb4', 'power.source'];
+    check('the spec table lists 50 old keys', OLD_KEYS.length === 50);
+    // power.source and kernel.quirks keep their key strings under Devices6
+    // (spec action "keep" / same string), so they legitimately stay known.
+    const KEPT = new Set(['power.source', 'kernel.quirks']);
+    const lingering = OLD_KEYS.filter(k => !KEPT.has(k) && KNOWN_KEYS.has(k));
+    check(`no renamed or dropped old key lingers (found: ${lingering.join(', ') || 'none'})`,
+        lingering.length === 0);
+    check('every renamed or dropped old key now reads as unknown (tech)',
+        OLD_KEYS.filter(k => !KEPT.has(k)).every(k => propertyTier(k) === 'tech'));
+    // Keys the spec marks dropped or deleted appear in no set.
+    check('the dropped keys appear in no set',
+        ['cable.no_emarker', 'cable.data_speed_limit', 'usb_link_degraded',
+            'usb_capable_speed', 'transport.usb2', 'transport.usb3']
+            .every(k => !KNOWN_KEYS.has(k)));
+}
+
+// --- formatTypedValue (RESEARCH Pitfall 4) ----------------------------------
+
+print('# formatTypedValue returns a string for every type');
+{
+    check('undefined gives the empty string', formatTypedValue(undefined) === '');
+    check('null gives the empty string', formatTypedValue(null) === '');
+    check('a string passes through', formatTypedValue('removable') === 'removable');
+    check('the empty string stays empty, with no dangling unit',
+        formatTypedValue('', 'mA') === '');
+    check('480 gives "480"', formatTypedValue(480) === '480');
+    check('500 with unit mA gives "500 mA"', formatTypedValue(500, 'mA') === '500 mA');
+    check('0 with a unit is a real answer', formatTypedValue(0, 'mA') === '0 mA');
+    check('a fractional number keeps its digits',
+        formatTypedValue(59.97) === '59.97');
+    check('true gives "true"', formatTypedValue(true) === 'true');
+    check('false gives "false"', formatTypedValue(false) === 'false');
+    check('a string array joins with the default separator',
+        formatTypedValue(['xhci_hcd', 'usbhid']) === 'xhci_hcd, usbhid');
+    check('a string array uses the separator argument',
+        formatTypedValue(['xhci_hcd', 'usbhid'], null, ' / ') === 'xhci_hcd / usbhid');
+    check('an empty array gives the empty string', formatTypedValue([]) === '');
+    const objs = [{code: 'zero_vid', severity: 'warning'}];
+    check('an array of objects gives its JSON text',
+        formatTypedValue(objs) === JSON.stringify(objs));
+    const obj = {svid: 0xff01, mode: 1};
+    check('a plain object gives its JSON text',
+        formatTypedValue(obj) === JSON.stringify(obj));
+    check('NaN gives "NaN"', formatTypedValue(NaN) === 'NaN');
+    check('a BigInt gives its decimal text', formatTypedValue(10n) === '10');
+    check('an object holding a BigInt does not throw',
+        typeof formatTypedValue({n: 10n}) === 'string');
+    const cyclic = {};
+    cyclic.self = cyclic;
+    check('a cyclic object does not throw', typeof formatTypedValue(cyclic) === 'string');
+    check('every type yields a string',
+        [undefined, null, 'x', 1, NaN, Infinity, true, false, ['a'], [{}],
+            {}, 5n, [1, 2]].every(v => typeof formatTypedValue(v) === 'string'));
 }
 
 print('# property-policy and label-table stay in step');
