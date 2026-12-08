@@ -737,8 +737,8 @@ export function buildDaemonOutOfDateItem(detectedVersion = '') {
  *
  * usbeehive has cut its D-Bus interface generation four times in four
  * months, and every cut keeps the bus name and object path. So a future
- * daemon owns the name USBee watches while exposing nothing USBee's
- * Devices5 proxy can call: the `Version` read fails, the gate fails closed,
+ * daemon owns the name USBee watches while exposing nothing the proxy for
+ * the generation USBee targets can call: the `Version` read fails, the gate fails closed,
  * and — before this state existed — the popover told the user their
  * *daemon* was out of date and offered a `cargo install` that would have
  * changed nothing.
