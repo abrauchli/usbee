@@ -28,10 +28,35 @@ import {buildEmptyStateItem, buildEmptyStateDetailsItem,
 import {hasIssue, formatVolts, formatAmps, formatWatts} from './device-store.js';
 import {iconForDevice} from './device-icon.js';
 import {formatValueForKey, labelForKey} from './label-table.js';
-import {deriveAltMode, deriveHubInfo, deriveLinkInfo, isBuiltInDevice,
-    maxPdoIndex, propsOf, resolveHeadline, usbIdRowText,
-    verdictStyleClass} from './link-verdict.js';
+import {dataLinkForPort, deriveAltMode, deriveHubInfo, deriveLinkInfo,
+    deriveTopologyInfo, isBuiltInDevice, maxPdoIndex, resolveHeadline,
+    usbIdRowText, verdictStyleClass} from './link-verdict.js';
 import {isTechnicalKey, shouldRenderProperty} from './property-policy.js';
+import {chargingRowText, dataLinkRowText, dataRateCulpritText,
+    trustFlagText} from './verdict-text.js';
+import {flattenSections, verdictOf} from './wire-unpack.js';
+
+// The trust flags the trust row names, in the order it names them, so
+// the row reads the same on every render. trustFlagText() knows exactly
+// these three codes; any other flag code is omitted.
+const TRUST_FLAG_ORDER = ['zero_vid', 'vid_unknown', 'reserved_bits'];
+
+// PDO kind annotations (design spec table 4.6). A closed map: `fixed`,
+// `unknown` and any kind this build does not know add nothing, so a token is
+// never printed raw beside the numbers. Plain concatenation rather than a
+// template literal, because xgettext skips the msgid inside a `${}`.
+function pdoKindSuffix(kind) {
+    switch (kind) {
+    case 'pps':
+        return ' (PPS)';
+    case 'battery':
+        return ' (' + _('Battery') + ')';
+    case 'variable':
+        return ' (' + _('Variable') + ')';
+    default:
+        return '';
+    }
+}
 
 /**
  * Empty a section AND forget everything USBee recorded about its contents
@@ -103,7 +128,7 @@ function readFilterFlags(settings) {
         showHubs:    settings.get_boolean('show-hubs'),
         // Quick task 260526-c6p — live read parallel to the two above. Gates
         // the technical tier of src/property-policy.js inside buildDeviceRow's
-        // property-bag loop.
+        // generic property loop.
         showTech:    settings.get_boolean('show-technical-details'),
         // Quick task 260915-i4w — same live-read discipline as the three above.
         hideBuiltin: settings.get_boolean('hide-builtin-devices'),
@@ -151,6 +176,38 @@ function visibleDevices(store, flags) {
     // issue devices to the top; equal keys preserve insertion order.
     return [...devices].sort((a, b) =>
         Number(hasIssue(b)) - Number(hasIssue(a)));
+}
+
+/**
+ * The per-pass render context every row builder takes (Plan 05-06).
+ *
+ * `byId` covers the WHOLE store, not just the visible rows: a hidden hub's
+ * headline must still resolve for the culprit sentence, the tree-top walk
+ * and the Type-C port's data-link lookup (consumer spec sections 6 and 7).
+ *
+ * @param {DeviceStore} store
+ * @param {object} flags  readFilterFlags() result.
+ * @returns {{showTech: boolean, showHubs: boolean, byId: Map<string, object>}}
+ */
+function buildRenderContext(store, flags) {
+    const byId = new Map();
+    for (const device of store.devices) {
+        if (typeof device?.id === 'string')
+            byId.set(device.id, device);
+    }
+    return {showTech: flags.showTech, showHubs: flags.showHubs, byId};
+}
+
+/**
+ * Resolve an entry id to its headline through the render context, for the
+ * verdict sentences that name another entry. null when the store does not
+ * hold it.
+ *
+ * @param {object} ctx  buildRenderContext() result.
+ * @returns {function(string): ?string}
+ */
+function headlineResolver(ctx) {
+    return id => ctx.byId.get(id)?.headline ?? null;
 }
 
 /**
@@ -252,9 +309,10 @@ export function populateDeviceRows(section, store, extension) {
     }
 
     // Build one accordion row per device and wire the single-open constraint.
+    const ctx = buildRenderContext(store, flags);
     const rows = [];
     for (const device of devices) {
-        const row = buildDeviceRow(device, flags.showTech);
+        const row = buildDeviceRow(device, ctx);
         section.addMenuItem(row);
         rows.push(row);
     }
@@ -339,6 +397,7 @@ export function updateDeviceRowsInPlace(section, store, extension) {
         return populateDeviceRows(section, store, extension);
     }
 
+    const ctx = buildRenderContext(store, flags);
     const wanted = new Map(devices.map(d => [d.id, d]));
 
     // Remove rows whose device is no longer visible. The order is the
@@ -373,7 +432,7 @@ export function updateDeviceRowsInPlace(section, store, extension) {
     for (let index = 0; index < devices.length; index++) {
         const device = devices[index];
         if (present.has(device.id)) continue;
-        const row = buildDeviceRow(device, flags.showTech);
+        const row = buildDeviceRow(device, ctx);
         section.addMenuItem(row, index);
         rows.splice(index, 0, row);
         attachAccordionHandler(section, row);
@@ -386,7 +445,7 @@ export function updateDeviceRowsInPlace(section, store, extension) {
         for (const row of rows) {
             const device = wanted.get(row._usbeeDeviceId);
             if (device)
-                populateDeviceRowMenu(row, device, flags.showTech);
+                populateDeviceRowMenu(row, device, ctx);
         }
         section._usbeeShowTech = flags.showTech;
     }
@@ -645,46 +704,62 @@ export function populateTooNewState(section) {
  * a single non-reactive PopupBaseMenuItem containing a vertical St.BoxLayout
  * of labelled property rows (UI-05 Adwaita-coherent detail panel).
  *
- * The icon is set from iconForDevice() — UI-04.
- *
  * Value-column labels use .text = (never .set_markup) — T-01-02 mitigation.
  *
- * @param {object} device   Unpacked DeviceEntry from the store.
- * @param {boolean} showTech  Live read of show-technical-details GSettings.
- *   When false the property loop renders only the glanceable tier — the
- *   curated advanced keys AND any key this build does not recognise are
- *   held back (src/property-policy.js). The dedicated blocks (Summary,
- *   Link, charging_diag, cable trust, PDOs, hub power, driver-not-bound,
- *   Subclass) render unconditionally.
+ * @param {object} device  Unpacked store entry (six core strings plus
+ *   `sections`).
+ * @param {object} ctx  buildRenderContext() result. `ctx.showTech` gates the
+ *   technical tier of the generic property loop (src/property-policy.js);
+ *   the dedicated blocks render unconditionally.
  * @returns {PopupMenu.PopupSubMenuMenuItem}
  */
-function buildDeviceRow(device, showTech) {
-    // Property-bag lookup map — built once per row build. Daemon values
-    // are STRINGS on the wire (a(ss)), so every boolean-flag check below
-    // compares to the literal 'true', not a JS boolean.
-    const props = propsOf(device);
+function buildDeviceRow(device, ctx) {
+    // Second arg `true` enables the built-in .icon slot on the row. The
+    // label text is applyRowHeader()'s to set, like everything else on the
+    // collapsed row.
+    const row = new PopupMenu.PopupSubMenuMenuItem('', true);
+    row.add_style_class_name('usbee-device-row');
 
-    // Quick task 260905-b0s §D-6: `product_db` fills in only for a device
-    // that publishes no iProduct string at all. It never overrides a real
-    // product name — hwdb entries can be wrong for re-badged PIDs.
-    const headline = resolveHeadline(device, props);
+    // Keyed on the daemon's own device identity (D-3) — the same `id` that
+    // src/dbus-client.js resolves verdicts and device changes by, so the
+    // in-place update invents no new identity.
+    row._usbeeDeviceId = device.id;
+    applyRowHeader(row, device);
+    populateDeviceRowMenu(row, device, ctx);
+    return row;
+}
 
-    const link = deriveLinkInfo(device, props);
+/**
+ * Write everything the COLLAPSED row shows: the headline, the icon, the
+ * issue border and the trailing rate caption (Plan 05-06).
+ *
+ * Idempotent, so the in-place refresh can call it again on a surviving row:
+ * the issue class is toggled rather than only added, and a previous rate
+ * caption is destroyed before the current one is inserted, which keeps one
+ * `color` class per label instead of an accumulation.
+ *
+ * @param {PopupMenu.PopupSubMenuMenuItem} row
+ * @param {object} device  Unpacked store entry.
+ */
+function applyRowHeader(row, device) {
+    // Quick task 260905-b0s §D-6: `identity.product_db` fills in only for a
+    // device that publishes no product string at all. It never overrides a
+    // real product name — hwdb entries can be wrong for re-badged PIDs.
+    row.label.text = resolveHeadline(device);
 
-    // Second arg `true` enables the built-in .icon slot on the row.
-    const row = new PopupMenu.PopupSubMenuMenuItem(headline, true);
     const devIcon = iconForDevice(device);
     if (typeof devIcon === 'string')
         row.icon.icon_name = devIcon;
     else
         row.icon.gicon = devIcon;  // Gio.FileIcon for bundled SVGs
-    row.add_style_class_name('usbee-device-row');
+
     if (hasIssue(device))
         row.add_style_class_name('usbee-row-warning');
+    else
+        row.remove_style_class_name('usbee-row-warning');
 
     // Trailing rate caption on the collapsed row (quick task 260905-b0s
-    // §D-1) — the one number this extension exists to show, and until now
-    // visible only on the tile, for the single fastest link.
+    // §D-1) — the one number this extension exists to show.
     //
     // PopupSubMenuMenuItem's children are [icon, label, _triangleBin], and
     // the bin is what expands to push the chevron to the right edge. To put
@@ -692,75 +767,82 @@ function buildDeviceRow(device, showTech) {
     // instead and insert before the bin. Every step is guarded: on a shell
     // whose child order differs, the caption simply appends and nothing
     // throws.
-    if (link.rateText !== '') {
-        const rateLabel = new St.Label({
-            text:        link.rateText,
-            y_align:     Clutter.ActorAlign.CENTER,
-            style_class: 'usbee-row-rate',
-        });
-        // The verdict colour and the amber are ALTERNATIVES, not additions
-        // (quick task 260917-i43). One `color` per label means no cascade
-        // race between two equally-specific rules, and the fallback is kept
-        // because `link.isWarning` is deliberately BROADER than
-        // `verdict === 'Degraded'`: it also fires on `usb_link_degraded`
-        // with an unrecognised verdict, as a forward-compat safety net
-        // (src/link-verdict.js, deriveLinkInfo).
-        const verdictClass = verdictStyleClass(link.verdict);
-        if (verdictClass !== '')
-            rateLabel.add_style_class_name(verdictClass);
-        else if (link.isWarning)
-            rateLabel.add_style_class_name('usbee-detail-warning');
-        const bin = row._triangleBin;
-        const idx = bin ? row.get_children().indexOf(bin) : -1;
-        if (idx >= 0) {
-            row.label.x_expand = true;
-            bin.x_expand = false;
-            row.insert_child_at_index(rateLabel, idx);
-        } else {
-            row.add_child(rateLabel);
+    const bin = row._triangleBin;
+    if (row._usbeeRateLabel) {
+        row._usbeeRateLabel.destroy();
+        row._usbeeRateLabel = null;
+        if (row._usbeeRateExpanded) {
+            row.label.x_expand = false;
+            if (bin) bin.x_expand = true;
+            row._usbeeRateExpanded = false;
         }
     }
 
-    // Keyed on the daemon's own device identity (D-3) — the same `id` that
-    // src/dbus-client.js already resolves DeviceAdded / DeviceRemoved /
-    // DeviceChanged by, so the in-place update invents no new identity.
-    row._usbeeDeviceId = device.id;
-    populateDeviceRowMenu(row, device, showTech);
-    return row;
+    const link = deriveLinkInfo(device);
+    if (link.rateText === '') return;
+
+    const rateLabel = new St.Label({
+        text:        link.rateText,
+        y_align:     Clutter.ActorAlign.CENTER,
+        style_class: 'usbee-row-rate',
+    });
+    // The verdict colour and the amber are ALTERNATIVES, not additions
+    // (quick task 260917-i43). One `color` per label means no cascade race
+    // between two equally-specific rules. The amber fallback covers a
+    // `warning` severity on a data_rate code this build does not know: the
+    // severity is the daemon's judgment, so it still warns
+    // (src/link-verdict.js, deriveLinkInfo).
+    const verdictClass = verdictStyleClass(link.verdict);
+    if (verdictClass !== '')
+        rateLabel.add_style_class_name(verdictClass);
+    else if (link.isWarning)
+        rateLabel.add_style_class_name('usbee-detail-warning');
+    const idx = bin ? row.get_children().indexOf(bin) : -1;
+    if (idx >= 0) {
+        row.label.x_expand = true;
+        bin.x_expand = false;
+        row.insert_child_at_index(rateLabel, idx);
+        row._usbeeRateExpanded = true;
+    } else {
+        row.add_child(rateLabel);
+    }
+    row._usbeeRateLabel = rateLabel;
 }
 
 /**
  * Fill (or REfill) one device row's submenu — the pill strip and the whole
  * labelled-property detail panel (quick task 260915-unh).
  *
- * Extracted from buildDeviceRow so the show-technical-details path can swap a
- * surviving row's contents without destroying the row (D-5). removeAll()
- * empties a submenu without touching its `isOpen`, so a panel the user has
- * open stays open across the swap (read from upstream popupMenu.js at plan
- * time, 46:1053ff / 50:1166ff — the Shell's JS is on neither this machine's
- * disk nor in any installed .gresource, so that is provenance for a claim,
- * not a file reference).
+ * Extracted from buildDeviceRow so the in-place refresh can swap a surviving
+ * row's contents without destroying the row (D-5). removeAll() empties a
+ * submenu without touching its `isOpen`, so a panel the user has open stays
+ * open across the swap (read from upstream popupMenu.js at plan time,
+ * 46:1053ff / 50:1166ff — the Shell's JS is on neither this machine's disk
+ * nor in any installed .gresource, so that is provenance for a claim, not a
+ * file reference).
  *
  * `row.menu.removeAll()` here is the submenu's OWN content, not the device
  * section, so it deliberately does NOT go through clearSection() — there is
  * no USBee inventory recorded on a row's menu.
  *
+ * Every value reaches St through `.text` (buildPropertyRow), never markup
+ * (consumer spec section 2 item 10).
+ *
  * @param {PopupMenu.PopupSubMenuMenuItem} row
- * @param {object} device     Unpacked DeviceEntry from the store.
- * @param {boolean} showTech  Live read of show-technical-details GSettings.
+ * @param {object} device  Unpacked store entry.
+ * @param {object} ctx  buildRenderContext() result.
  */
-function populateDeviceRowMenu(row, device, showTech) {
+function populateDeviceRowMenu(row, device, ctx) {
     row.menu.removeAll();
 
-    const props = propsOf(device);
-    const link = deriveLinkInfo(device, props);
+    const sections = device.sections ?? {};
+    const identity = sections.identity ?? {};
+    const power = sections.power ?? {};
+    const link = deriveLinkInfo(device);
 
     // --- Transport pill strip (CONTEXT 260526-dmj §C) ---
-    // First child of the expanded menu, ABOVE the detailItem. Renders only
-    // when the device exposes an "interesting" non-baseline transport: a
-    // displayed alt-mode (DisplayPort), Thunderbolt, or a Type-C port that
-    // negotiated USB 2 only (worth flagging as a slow-port surprise).
-    const pillStripItem = buildTransportPillStrip(device, props);
+    // First child of the expanded menu, ABOVE the detailItem.
+    const pillStripItem = buildTransportPillStrip(device);
     if (pillStripItem)
         row.menu.addMenuItem(pillStripItem);
 
@@ -788,13 +870,12 @@ function populateDeviceRowMenu(row, device, showTech) {
     // Summary and the Link block so the panel reads what it is → its exact
     // ID → how it is connected; identity belongs beside identity.
     //
-    // Rendered ALWAYS, not merely as a name fallback: the daemon already
-    // substitutes the formatted ID for a missing product name itself, so the
-    // gap this closes is the opposite one — a device whose name resolves
-    // ("Intel Wireless") leaves the googleable part number nowhere on
-    // screen. usbIdRowText() owns every suppression case (headline already
-    // carries it, the 0000:0000 port rows, malformed values).
-    const usbIdText = usbIdRowText(device, props);
+    // Rendered ALWAYS, not merely as a name fallback: a device whose name
+    // resolves ("Intel Wireless") would otherwise leave the googleable part
+    // number nowhere on screen. usbIdRowText() owns every suppression case
+    // (headline already carries it, absent IDs on port entries, malformed
+    // values).
+    const usbIdText = usbIdRowText(device);
     if (usbIdText !== '') {
         // Translators: label for a device's USB vendor:product identifier,
         // e.g. "1d6b:0003". Matches the wording `lsusb` prints ("ID
@@ -803,68 +884,76 @@ function populateDeviceRowMenu(row, device, showTech) {
             _('USB ID'), usbIdText, device.category));
     }
 
-    // Link speed + BOS verdict (quick task 260905-b0s §D-1/D-3/D-4).
-    buildLinkBlock(detailBox, device, link);
+    // Link speed + data_rate verdict (quick task 260905-b0s §D-1/D-3/D-4).
+    buildLinkBlock(detailBox, device, link, ctx);
 
-    // Charging diagnostic rows — rendered before the properties bag so the
-    // most actionable info appears at the top of the detail panel.
-    // summary is always shown when present; detail is shown when non-empty.
-    // is_warning drives both the row style and the key label copy.
-    if (device.charging_diag?.present) {
-        const isWarn = device.charging_diag.is_warning;
-        const diagKey = isWarn ? _('Charging issue') : _('Charging');
-        const diagRow = buildPropertyRow(
-            diagKey, device.charging_diag.summary, device.category);
-        if (isWarn)
-            diagRow.get_children()[0].add_style_class_name('usbee-detail-warning');
-        detailBox.add_child(diagRow);
-        if (device.charging_diag.detail) {
+    // Charging rows from the daemon's `charging` verdict — rendered before
+    // the property loop so the most actionable info sits at the top. The
+    // verdict's severity alone decides the amber (design spec 7.1).
+    const charging = chargingRowText(verdictOf(device, 'charging'));
+    if (charging !== null) {
+        const chargingRow = buildPropertyRow(
+            charging.key, charging.value, device.category);
+        if (charging.isWarning)
+            chargingRow.get_children()[0].add_style_class_name('usbee-detail-warning');
+        detailBox.add_child(chargingRow);
+        if (charging.detail) {
             const detailRow = buildPropertyRow(
-                _('Detail'), device.charging_diag.detail, device.category);
-            if (isWarn)
+                _('Detail'), charging.detail, device.category);
+            if (charging.isWarning)
                 detailRow.get_children()[0].add_style_class_name('usbee-detail-warning');
             detailBox.add_child(detailRow);
         }
     }
 
-    // Cable trust row (CONTEXT 260526-dmj §B). Always visible when any
-    // cable.trust.* flag is set — independent of show-technical-details
-    // because cable safety is glance-priority. Reasons are joined in a
-    // fixed order (zero VID → unknown VID → reserved bits) so the row's
-    // contents are deterministic across renders.
-    const trustReasons = [];
-    if (props.get('cable.trust.zero_vid') === 'true')
-        trustReasons.push(_('vendor ID is zero'));
-    if (props.get('cable.trust.vid_unknown') === 'true')
-        trustReasons.push(_('vendor ID not in USB-IF list'));
-    if (props.get('cable.trust.reserved_bits') === 'true')
-        trustReasons.push(_('reserved bits set in Cable VDO'));
-    if (trustReasons.length > 0) {
-        const trustValue = _('This cable looks unusual: %s')
-            .format(trustReasons.join(_(', ')));
-        const trustRow = buildPropertyRow(
-            _('Cable trust'), trustValue, device.category);
-        trustRow.get_children()[0].add_style_class_name('usbee-detail-warning');
-        detailBox.add_child(trustRow);
+    // The cable data limit of a Type-C port, from the `data_link` verdict
+    // that lives on the entry attached to it. Neutral, not amber, matching
+    // the row v2.11.0 rendered (Plan 05-06 inferred decision).
+    if (device.category === 'typec_port') {
+        const dataLink = dataLinkRowText(dataLinkForPort(device, ctx.byId));
+        if (dataLink !== null) {
+            detailBox.add_child(buildPropertyRow(
+                dataLink.key, dataLink.value, device.category));
+        }
     }
 
-    // Structured Charger PDOs (CONTEXT 260526-dmj §D). Always visible when
-    // pdo_list is non-empty (not gated on show-technical-details — charging
-    // capability is glance priority). No-op when pdo_list is empty.
+    // Cable trust row (CONTEXT 260526-dmj §B), from `trust.flags`. Always
+    // visible when a flag this build can name is present — independent of
+    // show-technical-details because cable safety is glance priority.
+    buildTrustRow(detailBox, device);
+
+    // The negotiated PD contract, composed from two keys into one row.
+    if (typeof power.contract_mv === 'number'
+        && typeof power.requested_ma === 'number') {
+        detailBox.add_child(buildPropertyRow(
+            labelForKey('power.contract_mv'),
+            // Translators: a USB PD contract, voltage then current, e.g.
+            // "20 V @ 3 A".
+            _('%s @ %s').format(formatVolts(power.contract_mv),
+                formatAmps(power.requested_ma)),
+            device.category));
+    }
+
+    // Structured charger PDOs (CONTEXT 260526-dmj §D). Always visible when
+    // `power.pdos` is non-empty — charging capability is glance priority.
     buildPdoListBlock(detailBox, device);
 
     // Hub occupancy + bus-power budget (quick task 260905-b0s). No-op for
-    // non-hubs and for any hub whose daemon omitted the keys.
-    buildHubBlock(detailBox, device, props);
+    // entries whose daemon omitted the keys.
+    buildHubBlock(detailBox, device);
 
     // Billboard alt mode — facts only, with exactly one case stated
     // unprompted.
-    buildAltModeBlock(detailBox, device, props);
+    buildAltModeBlock(detailBox, device);
 
     // DISP-04 / UX-1: flag devices the daemon could not bind a driver to.
-    // Empty Type-C ports already say nothing about drivers — suppress the
-    // row in that case (`status !== 'Empty'` gate).
-    if (device.primary_driver === '' && device.status !== 'Empty') {
+    // On Devices6 an unbound driver is an ABSENT `identity.driver`. Only USB
+    // devices and hubs can have one at all: Type-C ports and displays never
+    // carry the key, so testing absence on them would flag every one
+    // (RESEARCH Pitfall 3). Empty ports say nothing about drivers either.
+    if ((device.category === 'usb_device' || device.category === 'hub')
+        && device.status !== 'empty'
+        && identity.driver === undefined) {
         const driverRow = buildPropertyRow(
             _('Driver'), _('not bound'), device.category);
         driverRow.add_style_class_name('usbee-detail-driver-missing');
@@ -872,102 +961,152 @@ function populateDeviceRowMenu(row, device, showTech) {
     }
 
     // DISP-05 / UX-2: detail-panel-only treatment for the daemon's advisory
-    // subclass hint. Empty subclass strings (default) render nothing; the
-    // row title is intentionally unchanged (UX-2 rejects "append to title").
-    if (device.device_subclass) {
+    // subclass hint. The row title is intentionally unchanged (UX-2 rejects
+    // "append to title").
+    if (typeof identity.device_subclass === 'string'
+        && identity.device_subclass !== '') {
         detailBox.add_child(buildPropertyRow(
-            _('Subclass'), device.device_subclass, device.category));
+            _('Subclass'), identity.device_subclass, device.category));
     }
 
-    // One property row per machine-key pair from the daemon's properties bag
-    // (CONTEXT D-2.0-04). Order is preserved — the daemon emits in a
-    // deliberate order and labelForKey() is a pure resolver. Unknown keys
-    // still render the raw key string as their label; they are simply no
-    // longer visible by default (see below).
-    //
-    // The four tiers live in src/property-policy.js. Quick task 260905-b0s
-    // §D-2 REVERSED the locked 260526-c6p D-2 deny-list: an unrecognised key
-    // is now technical, i.e. it renders only under "Show technical details".
-    // The daemon's BOS + connector waves add 24 keys at once, several of
-    // them opaque UUIDs and kernel object names, so the old policy turned
-    // the popover into a property dump the day the daemon updated. Unknown
-    // keys still never throw, never log, and stay one toggle away.
-    //
-    // Quick task 260526-dmj §D: legacy charger_max stringly row is
-    // suppressed when the structured pdo_list is non-empty (the Charger
-    // PDOs block above already covers that capability). When pdo_list is
-    // empty, charger_max still renders — back-compat for daemons that emit
-    // the property without the structured list.
-    let techSeparatorDone = false;
-    for (const [key, value] of (device.properties || [])) {
-        if (key === 'charger_max' && device.pdo_list?.length > 0) continue;
-        if (!shouldRenderProperty(key, showTech)) continue;
-        // A thin separator above the first technical row so the panel reads
-        // as two tiers rather than one long list.
-        if (!techSeparatorDone && isTechnicalKey(key)) {
-            techSeparatorDone = true;
-            const sep = buildPropertyRow(_('Technical details'), '', device.category);
-            sep.add_style_class_name('usbee-detail-separator');
-            detailBox.add_child(sep);
-        }
-        detailBox.add_child(buildPropertyRow(
-            labelForKey(key), formatValueForKey(key, value), device.category));
-    }
+    buildPropertyLoop(detailBox, device, ctx);
 
     row.menu.addMenuItem(detailItem);
 }
 
 /**
- * Render the Link block: the negotiated rate, the device's own capability
- * and the connector explanation — one fact per row, and no instruction.
+ * The generic property rows: every `section.key` the daemon published,
+ * flattened in insertion order, minus the `verdicts` and `sources` sections
+ * (consumer spec section 8).
  *
- * All of it is composed HERE from structured tokens rather than read out of
- * the daemon's own `data_rate.summary` / `.detail` prose, because the
- * daemon's strings are English-only while these go through gettext.
+ * The four tiers live in src/property-policy.js. Keys a dedicated block
+ * above already renders are skipped, and an unrecognised key is technical:
+ * it renders verbatim (its raw `section.key` as the label) only under "Show
+ * technical details". Unknown keys never throw and never log.
+ *
+ * Two passes, so the panel reads as two tiers: the default-tier keys first,
+ * then, when showTech is on, a "Technical details" separator and the
+ * technical keys. Every value goes through formatValueForKey(), which
+ * returns a string for every type, so no number, boolean, list or object
+ * reaches a label (RESEARCH Pitfall 4).
+ *
+ * `power.charger_max_mw` is skipped when `power.pdos` is non-empty: the
+ * Charger PDOs block already shows that capability.
+ *
+ * @param {St.BoxLayout} detailBox
+ * @param {object} device
+ * @param {object} ctx  buildRenderContext() result.
+ */
+function buildPropertyLoop(detailBox, device, ctx) {
+    const pdos = device.sections?.power?.pdos;
+    const hasPdos = Array.isArray(pdos) && pdos.length > 0;
+
+    const pairs = flattenSections(device.sections).filter(([key]) =>
+        !(key === 'power.charger_max_mw' && hasPdos)
+        && shouldRenderProperty(key, ctx.showTech));
+
+    for (const [key, value] of pairs) {
+        if (isTechnicalKey(key)) continue;
+        detailBox.add_child(buildPropertyRow(
+            labelForKey(key), formatValueForKey(key, value), device.category));
+    }
+
+    if (!ctx.showTech) return;
+    const technical = pairs.filter(([key]) => isTechnicalKey(key));
+    if (technical.length === 0) return;
+
+    // A thin separator above the first technical row.
+    const sep = buildPropertyRow(_('Technical details'), '', device.category);
+    sep.add_style_class_name('usbee-detail-separator');
+    detailBox.add_child(sep);
+    for (const [key, value] of technical) {
+        detailBox.add_child(buildPropertyRow(
+            labelForKey(key), formatValueForKey(key, value), device.category));
+    }
+}
+
+/**
+ * The trust row for a cable, from `trust.flags` and `trust.state` (design spec
+ * tables 4.29-4.31).
+ *
+ * Reasons are joined in a fixed order (zero VID → unknown VID → reserved
+ * bits) so the row is deterministic across renders; a flag code this build
+ * cannot name is omitted, and no row renders when none is left. The key is
+ * amber only for a warning: `trust.state` `warned`, or an included flag of
+ * severity `warning`. A `note` flag (a zero VID on a clean VDO, say) is
+ * shown, but never as a fault.
+ *
+ * @param {St.BoxLayout} detailBox
+ * @param {object} device
+ */
+function buildTrustRow(detailBox, device) {
+    const trust = device.sections?.trust;
+    const flags = Array.isArray(trust?.flags) ? trust.flags : [];
+
+    const included = [];
+    for (const code of TRUST_FLAG_ORDER) {
+        const flag = flags.find(f => f !== null && typeof f === 'object'
+            && f.code === code);
+        const text = flag ? trustFlagText(flag.code) : null;
+        if (text !== null)
+            included.push({flag, text});
+    }
+    if (included.length === 0) return;
+
+    const trustValue = _('This cable looks unusual: %s')
+        .format(included.map(i => i.text).join(_(', ')));
+    const trustRow = buildPropertyRow(
+        _('Cable trust'), trustValue, device.category);
+    const isWarning = trust?.state === 'warned'
+        || included.some(i => i.flag.severity === 'warning');
+    if (isWarning)
+        trustRow.get_children()[0].add_style_class_name('usbee-detail-warning');
+    detailBox.add_child(trustRow);
+}
+
+/**
+ * Render the Link block: the negotiated rate, the device's own capability
+ * and, for a link below capability, the daemon's finding about who limits
+ * it — one fact per row, and no instruction.
+ *
+ * The prose is composed HERE and in src/verdict-text.js from the verdict's
+ * code and facts, never read out of the daemon's `summary` / `detail`, which
+ * are advisory English while these go through gettext.
  *
  * The verdict rules are not negotiable (BOS spec §6). Each names the colour
  * the Link row's VALUE label carries as of quick task 260917-i43 — an
  * ADDITIONAL channel over the prose, which is never removed or shortened to
  * make room for it, because colour must never be the only cue:
- *   AtCapability    — neutral confirmation. Value label GREEN.
- *   BelowCapability — informational: the bare rate on the Link row and the
- *                     device's own rating on the Capability row, with no
- *                     verdict prose joining them. On the daemon's reference
- *                     machine 2 of 2 BOS-bearing devices land here and both
- *                     are working exactly as intended, so this must never
- *                     look like a fault — and must never suggest a fix.
- *                     Value label ORANGE; being coloured does NOT
- *                     make it a fault, and `hasLinkIssue()` still excludes
- *                     it, so no border, no sort change, no tile badge.
- *   Degraded        — the only warning. Amber Link row, and the Detail row
- *                     when the SuperSpeed shape applies. No Fix row: USBee
- *                     can see THAT the link fell short, never WHERE, so it
- *                     has no remedy to give (quick task 260910-o99).
- *                     Value label RED. The hex values live only in
- *                     stylesheet.css — a test asserts none appears here.
- *   absent/unknown  — say nothing beyond the rate itself, and carry NO
- *                     colour class: the common case (10 of 13 live entries).
+ *   at_capability    — neutral confirmation. Value label GREEN.
+ *   below_capability — informational: the bare rate on the Link row and the
+ *                      device's own rating on the Capability row. On the
+ *                      daemon's reference machine 2 of 2 BOS-bearing devices
+ *                      land here and both work exactly as intended, so this
+ *                      must never look like a fault and never suggest a fix.
+ *                      Value label ORANGE; `hasLinkIssue()` still excludes
+ *                      it, so no border, no sort change, no tile badge.
+ *   degraded         — the only warning. Amber Link row and amber Detail
+ *                      row. Value label RED. The hex values live only in
+ *                      stylesheet.css — a test asserts none appears here.
+ *   absent/unknown   — say nothing beyond the rate itself, and carry NO
+ *                      colour class: the common case.
  *
  * @param {St.BoxLayout} detailBox
  * @param {object} device
  * @param {object} link  deriveLinkInfo() result.
+ * @param {object} ctx  buildRenderContext() result.
  */
-function buildLinkBlock(detailBox, device, link) {
+function buildLinkBlock(detailBox, device, link, ctx) {
     if (link.rateText === '') return;
 
-    // The MEASURED fact, alone. `usb_version` is deliberately NOT appended:
-    // it is the daemon's canonicalised `bcdUSB`, and its commonest value here
-    // — "2.1", from `bcdUSB 2.10` — names a USB specification that does not
-    // exist. All 2.10 declares is that the device carries a BOS descriptor,
-    // yet beside a rate it reads like an actionable version number. The rate
-    // already says the same thing, more precisely. The field is still on the
-    // wire, but as of quick task 260917-hkf it renders NOWHERE in the UI: the
-    // tile title was its last render site and now names the best attached
-    // link capability instead (src/device-store.js Tier 2).
+    // The MEASURED fact, alone. `link.usb_version` is deliberately NOT
+    // appended: it is the daemon's canonicalised `bcdUSB`, and its commonest
+    // value — "2.1", from `bcdUSB 2.10` — names a USB specification that does
+    // not exist. As of quick task 260917-hkf it renders NOWHERE in the UI.
     const base = link.rateText;
 
     let valueText = base;
-    if (link.verdict === 'AtCapability') {
+    if (link.verdict === 'at_capability') {
         // Translators: %s is a link rate ("10 Gb/s"). The device is running
         // as fast as it is able to. The Capability row below is suppressed
         // in this case, so this is where "as fast as it gets" is said.
@@ -986,10 +1125,9 @@ function buildLinkBlock(detailBox, device, link) {
         linkRow.get_children()[0].add_style_class_name('usbee-detail-warning');
     // The verdict colour takes the VALUE column, leaving the key label's
     // amber above exactly as it was (quick task 260917-i43). The key is the
-    // panel-wide "this row is a warning" convention, shared with four other
-    // rows; the verdict is a different scale, so the two compose across
-    // COLUMNS instead of competing in one — the same principle the two PDO
-    // markers follow (stylesheet.css, .usbee-pdo-active / .usbee-pdo-max).
+    // panel-wide "this row is a warning" convention; the verdict is a
+    // different scale, so the two compose across COLUMNS instead of
+    // competing in one.
     //
     // buildPropertyRow returns [keyLbl, valLbl], but the index is guarded
     // the way the collapsed caption guards _triangleBin: on an unexpected
@@ -1002,18 +1140,9 @@ function buildLinkBlock(detailBox, device, link) {
     detailBox.add_child(linkRow);
 
     // What the DEVICE can do, as its own BOS descriptor declares it — a fact
-    // about the silicon, needing no knowledge of ports, cables or hubs.
-    //
-    // It states the capability and stops. It deliberately does NOT say where
-    // that speed could be reached: the reference device is an RTL8153 behind
-    // a USB-2.0-only GL850 hub inside a monitor, so the remedy the old copy
-    // recommended could not have worked and could not have been checked.
-    // Suppressed entirely when it would only repeat the Link row — see
-    // deriveShowCapability() in src/link-verdict.js.
-    //
-    // The label is the same one usb_bos_suppressed uses (src/label-table.js)
-    // for the complementary "capability unknown" case; the two never both
-    // appear, so the panel keeps one word for one concept.
+    // about the silicon. It states the capability and stops, and is
+    // suppressed when it would only repeat the Link row (deriveShowCapability
+    // in src/link-verdict.js).
     if (link.showCapability) {
         detailBox.add_child(buildPropertyRow(
             // Translators: row label for the speed the device's own
@@ -1022,64 +1151,41 @@ function buildLinkBlock(detailBox, device, link) {
             _('Capability'), link.capableText, device.category));
     }
 
-    // The connector explanation. Reuses the existing 'Detail' key so the
-    // panel keeps one vocabulary for "here is why".
-    const hintText = connectorHintText(link.connectorHint);
-    if (hintText !== '') {
-        detailBox.add_child(buildPropertyRow(
-            _('Detail'), hintText, device.category));
-    }
-
-    // No verdict earns an instruction — not even Degraded. The Fix row that
-    // used to sit here told the user to change the port or the cable; quick
-    // task 260910-n10 left it in place only because that task was scoped to
-    // BelowCapability (260910-o99 withdrew it). The evidence is no better
-    // for Degraded either: the verdict says the link fell below what the
-    // device's own descriptor needs, which is a measurement, and says
-    // nothing at all about where the shortfall happened. The reference
-    // device is an RTL8153 capped by a USB-2.0-only GL850 hub inside a
-    // monitor, where relocating it is exactly the wrong advice — no port on
-    // the machine is upstream of that hub. The amber Link row states the
-    // shortfall and the Detail row
-    // lists the candidates; naming a culprit — and only then a fix — needs
-    // the daemon's upstream-chain verdict (link.culprit / link.action).
-}
-
-/**
- * Translate a connector-hint token into prose. Unknown tokens (and null)
- * render nothing — "say nothing" is a first-class outcome here.
- *
- * @param {?string} hint  deriveLinkInfo().connectorHint
- * @returns {string}
- */
-function connectorHintText(hint) {
-    switch (hint) {
-    case 'ss-cause-unknown':
-        // Translators: shown for a device that advertises SuperSpeed but
-        // linked at USB 2 speed. USBee can see THAT SuperSpeed did not come
-        // up, never WHERE it was lost, so this must stay a list of
-        // candidates — never "this cable is the problem".
-        return _('SuperSpeed did not come up on this link — the cause could be the cable, the port, or a hub in between');
-    default:
-        return '';
+    // Who limits the link, as the daemon found it (consumer spec section 6).
+    // The sentence names the limiting hub's headline from the store even
+    // when the hub row itself is hidden. Reuses the existing 'Detail' key so
+    // the panel keeps one vocabulary for "here is why".
+    //
+    // No verdict earns an instruction — not even degraded. The culprit is
+    // a finding about WHERE the link fell short; USBee renders it and stops
+    // (quick task 260910-o99 withdrew the old Fix row).
+    if (link.verdict === 'below_capability' || link.verdict === 'degraded') {
+        const culprit = dataRateCulpritText(link.dataRate, headlineResolver(ctx));
+        if (culprit) {
+            const culpritRow = buildPropertyRow(
+                _('Detail'), culprit, device.category);
+            if (link.isWarning)
+                culpritRow.get_children()[0].add_style_class_name('usbee-detail-warning');
+            detailBox.add_child(culpritRow);
+        }
     }
 }
 
 /**
- * Hub occupancy and bus-power budget rows (TRIM spec §3.1/§3.2).
+ * Hub occupancy and bus-power budget rows (TRIM spec §3.1/§3.2), from the
+ * typed `topology.hub_*` keys.
  *
- * Wording matters: `bMaxPower` is a *declared* maximum, not a measured
- * draw (TRIM spec §8.2). Never say "draws" or "using".
+ * Wording matters: the committed figure is the sum of *declared* maxima,
+ * not a measured draw (TRIM spec §8.2). Never say "draws" or "using".
  *
  * A self-powered hub publishes no budget — there is no bus-derived ceiling
  * worth quoting — so the committed figure renders alone in that case.
  *
  * @param {St.BoxLayout} detailBox
  * @param {object} device
- * @param {Map<string,string>} props
  */
-function buildHubBlock(detailBox, device, props) {
-    const hub = deriveHubInfo(device, props);
+function buildHubBlock(detailBox, device) {
+    const hub = deriveHubInfo(device);
 
     // `0` is a real answer ("this hub has ports and none are occupied"),
     // which is why deriveHubInfo distinguishes it from null.
@@ -1100,6 +1206,7 @@ function buildHubBlock(detailBox, device, props) {
             : _('%d mA committed').format(hub.committedMa);
         const powerRow = buildPropertyRow(
             _('Bus power'), valueText, device.category);
+        // The daemon's `hub_power` verdict is `over_budget` (a notice).
         if (hub.overBudget)
             powerRow.get_children()[0].add_style_class_name('usbee-detail-warning');
         detailBox.add_child(powerRow);
@@ -1107,43 +1214,43 @@ function buildHubBlock(detailBox, device, props) {
 }
 
 /**
+ * The key-column name of a Billboard alt mode's numeric SVID: DisplayPort
+ * and Thunderbolt by name (the strings the transport pills already use),
+ * anything else as bare 4-digit lowercase hex (BOS spec §3.3).
+ *
+ * @param {number[]} svids  deriveAltMode().svids
+ * @returns {string}
+ */
+function altModeKeyText(svids) {
+    if (svids.includes(0xff01)) return _('DisplayPort');
+    if (svids.includes(0x8087)) return _('Thunderbolt');
+    if (svids.length > 0) return svids[0].toString(16).padStart(4, '0');
+    return _('Alt mode');
+}
+
+/**
  * Billboard alt-mode row (BOS spec §7.4).
  *
- * Facts only — there is no warning flag and no signal for alt mode, and a
- * Billboard device reporting NotAttempted is very often simply not
- * connected through a Type-C port at all. The single combination worth an
- * always-visible row is Unsuccessful + `no_usb_pd`: the daemon has NAMED
- * the cause, so USBee can state it without inferring anything. Every other
- * state is left to the technical tier via the usb_altmode_state property
- * row.
+ * Facts only — there is no warning for alt mode, and a Billboard device
+ * reporting `not_attempted` is very often simply not connected through a
+ * Type-C port at all. The single combination worth an always-visible row is
+ * `unsuccessful` + `no_usb_pd`: the daemon has NAMED the cause, so USBee can
+ * state it without inferring anything. Every other state is left to the
+ * technical tier via the `typec.billboard_state` property row.
  *
  * The row states a condition and stops — it does not tell the user to go
- * get a PD-capable port and cable. Quick task 260910-p91: the information
- * is sound (unlike the claims 260910-n10 and 260910-o99 withdrew — there
- * `no_usb_pd` has no counterpart, the cause was never named), but the
- * imperative is not. This machine has no PD controller at all
- * (`/sys/class/typec` is absent), so "use a port and cable that support
- * Power Delivery" resolves to "buy a different motherboard": an
- * instruction to do something the reader may have no path to, phrased as
- * though they do. Saying PD is absent, and what PD needs, carries the same
- * information without the promise that a fix is within reach.
+ * get a PD-capable port and cable. Quick task 260910-p91: a machine with no
+ * PD controller cannot act on that instruction at all.
  *
  * @param {St.BoxLayout} detailBox
  * @param {object} device
- * @param {Map<string,string>} props
  */
-function buildAltModeBlock(detailBox, device, props) {
-    const alt = deriveAltMode(device, props);
+function buildAltModeBlock(detailBox, device) {
+    const alt = deriveAltMode(device);
     if (!alt.actionable) return;
 
-    // Name the SVID through the strings the transport pills already use;
-    // anything else stays bare hex (BOS spec §3.3).
-    let keyText = _('Alt mode');
-    if (alt.svids.includes('ff01')) keyText = _('DisplayPort');
-    else if (alt.svids.includes('8087')) keyText = _('Thunderbolt');
-
     const altRow = buildPropertyRow(
-        keyText,
+        altModeKeyText(alt.svids),
         // Translators: shown when a Billboard device reports that alt mode
         // did not come up because USB Power Delivery is missing. State the
         // condition only — PD needs a capable port AND a capable cable, and
@@ -1158,28 +1265,32 @@ function buildAltModeBlock(detailBox, device, props) {
 /**
  * Build the transport pill strip menu item (CONTEXT 260526-dmj §C).
  *
- * "Interesting" predicate: a DisplayPort alt-mode, Thunderbolt, or USB4
- * flag fires unconditionally; the USB 2 flag only fires for Type-C ports
- * (a Type-C port that only negotiated USB 2 is the surprise; USB 2 on a
- * USB-A device is the expected baseline and would be noise).
+ * "Interesting" predicate: an active DisplayPort or Thunderbolt alt mode, or
+ * USB4, from `typec.dp_active`, `typec.tb_active` and `typec.usb4_active`
+ * tested `=== true` (an absent flag is unknown, never false-as-shown). The
+ * USB 2 and USB 3 pills are derived from `link.speed_mbps` and join the
+ * strip only when it renders at all: USB 2 or 3 on its own is the expected
+ * baseline and would be noise. Port entries carry no link speed, so the old
+ * "Type-C port negotiated USB 2 only" trigger cannot fire on Devices6 and is
+ * gone (consumer spec section 8, closing note).
  *
  * Pills render in a fixed order — USB → DisplayPort → Thunderbolt — so
- * grouping reads predictably across devices. USB4 joins the USB group
- * after USB 3 (added in v2.2.0 alongside usbeehive 0.8.0).
+ * grouping reads predictably across devices.
  *
- * @param {object} device  Unpacked DeviceEntry.
- * @param {Map<string,string>} props  device.properties as a Map.
+ * @param {object} device  Unpacked store entry.
  * @returns {PopupMenu.PopupBaseMenuItem|null}  null when no pill should render.
  */
-function buildTransportPillStrip(device, props) {
-    const usb2 = props.get('transport.usb2') === 'true';
-    const usb3 = props.get('transport.usb3') === 'true';
-    const usb4 = props.get('transport.usb4') === 'true';
-    const dp   = props.get('transport.dp_altmode') === 'true';
-    const tb   = props.get('transport.tb') === 'true';
+function buildTransportPillStrip(device) {
+    const typec = device.sections?.typec ?? {};
+    const speed = device.sections?.link?.speed_mbps;
+    const hasSpeed = typeof speed === 'number' && Number.isFinite(speed);
+    const usb2 = hasSpeed && speed >= 1 && speed <= 480;
+    const usb3 = hasSpeed && speed >= 5000;
+    const usb4 = typec.usb4_active === true;
+    const dp   = typec.dp_active === true;
+    const tb   = typec.tb_active === true;
 
-    const interesting = dp || tb || usb4
-        || (usb2 && device.category === 'TypeCPort');
+    const interesting = dp || tb || usb4;
     if (!interesting) return null;
 
     const pills = [];
@@ -1188,7 +1299,6 @@ function buildTransportPillStrip(device, props) {
     if (usb4) pills.push(_('USB 4'));
     if (dp)   pills.push(_('DisplayPort'));
     if (tb)   pills.push(_('Thunderbolt'));
-    if (pills.length === 0) return null;
 
     const item = new PopupMenu.PopupBaseMenuItem({
         reactive:  false,
@@ -1210,13 +1320,12 @@ function buildTransportPillStrip(device, props) {
 }
 
 /**
- * Render the structured Charger PDOs block (CONTEXT 260526-dmj §D).
+ * Render the structured Charger PDOs block (CONTEXT 260526-dmj §D), from
+ * `power.pdos`.
  *
- * No-op when the device has no PDO list (the daemon emits an empty array
- * for entries without a companion PowerDeliveryPort). When non-empty,
- * renders a header row followed by one row per advertised PDO. The active
- * PDO is marked with a leading ◀ and a bolder key label (belt-and-braces:
- * either `is_active` true or `index === active_pdo_index` flips it).
+ * No-op when the list is absent or empty. When non-empty, renders a header
+ * row followed by one row per advertised PDO. The active PDO (`active ===
+ * true`, the daemon's only marker) gets a leading ◀ and a bolder key label.
  *
  * The CEILING PDO — the highest power this charger and cable advertise — is
  * marked too (quick task 260915-ikd), because "what it is using versus the
@@ -1224,40 +1333,41 @@ function buildTransportPillStrip(device, props) {
  * The two markers compose across COLUMNS rather than competing in one: the
  * active marker owns the key (◀ plus bold), the ceiling appends "(max)" to
  * the key and bolds the VALUE, whose numbers are what the reader came for.
- * A PDO that is both therefore renders as one coherent row.
  *
- * Voltage rendering:
- *   - PPS PDOs (kind === 'PPS') and PDOs that advertise a max_voltage
- *     greater than voltage render as a range "5–11 V".
- *   - Fixed PDOs (and anything with a flat voltage) render as "5 V".
+ * Voltage rendering: a PDO with a `max_voltage_mv` (PPS and variable
+ * supplies; the key is absent for fixed ones) renders as a range "5–11 V",
+ * anything else as "5 V". The kind annotation comes from pdoKindSuffix().
+ * Voltages and currents are millivolts and milliamps on the wire and go
+ * straight to formatVolts / formatAmps.
  *
- * Kind annotation: anything other than 'Fixed' is appended as " (Kind)".
- * The kind string is passed through raw — forward-compat with new PD
- * revisions adding kinds USBee doesn't yet recognise.
- *
- * @param {St.BoxLayout} detailBox  Parent vertical box from buildDeviceRow.
- * @param {object} device           Unpacked DeviceEntry from the store.
+ * @param {St.BoxLayout} detailBox  Parent vertical box.
+ * @param {object} device           Unpacked store entry.
  */
 function buildPdoListBlock(detailBox, device) {
-    const pdos = device.pdo_list || [];
+    const list = device.sections?.power?.pdos;
+    const pdos = Array.isArray(list)
+        ? list.filter(p => p !== null && typeof p === 'object') : [];
     if (pdos.length === 0) return;
 
     detailBox.add_child(buildPropertyRow(
         _('Charger PDOs'), '', device.category));
 
-    // Derived client-side from `pdo_list[].power_mw`, which is already on the
-    // wire — no daemon change. null when the list has one entry (the ceiling
-    // would be itself), when the maximum is tied, or when nothing advertises
-    // real power; the marker is then simply not rendered.
+    // Derived client-side from `power.pdos[].power_mw`. null when the list
+    // has one entry (the ceiling would be itself), when the maximum is tied,
+    // or when nothing advertises real power; the marker is then simply not
+    // rendered.
     const maxIdx = maxPdoIndex(pdos);
 
     for (const pdo of pdos) {
-        const isActive = pdo.is_active === true
-            || pdo.index === device.active_pdo_index;
+        const isActive = pdo.active === true;
         const isMax = maxIdx !== null && pdo.index === maxIdx;
 
-        const isRange = pdo.kind === 'PPS'
-            || (pdo.max_voltage_mv > pdo.voltage_mv);
+        // A range needs a maximum to print. A PPS PDO always carries one; a
+        // present maximum equal to the minimum would read "5–5 V", so it
+        // prints flat.
+        const hasMax = typeof pdo.max_voltage_mv === 'number';
+        const isRange = hasMax
+            && (pdo.kind === 'pps' || pdo.max_voltage_mv !== pdo.voltage_mv);
         const voltsText = isRange
             // Strip the trailing " V" from the min side so the unit only
             // appears once after the en-dash (e.g. "5–11 V", not "5 V–11 V").
@@ -1266,9 +1376,8 @@ function buildPdoListBlock(detailBox, device) {
         const ampsText = formatAmps(pdo.current_ma);
         const wattsText = formatWatts(pdo.power_mw / 1000);
 
-        let valueText = `${voltsText} — ${ampsText} — ${wattsText}`;
-        if (pdo.kind && pdo.kind !== 'Fixed')
-            valueText += ` (${pdo.kind})`;
+        const valueText = `${voltsText} — ${ampsText} — ${wattsText}`
+            + pdoKindSuffix(pdo.kind);
 
         let keyText = isActive
             ? `${_('◀')} ${pdo.index}`

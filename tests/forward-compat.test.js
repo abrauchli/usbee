@@ -326,7 +326,7 @@ print('# popover.js renders the USB ID row above the link block');
     const src = readSource('usbee@bitcreed.us/src/popover.js');
     check('popover.js renders a USB ID row', src.includes("_('USB ID')"));
     check('popover.js delegates every suppression rule to link-verdict.js',
-        src.includes('usbIdRowText(device, props)'));
+        src.includes('usbIdRowText(device)'));
     check('popover.js imports both new helpers',
         src.includes('maxPdoIndex') && src.includes('usbIdRowText'));
     // D-2 ordering — what it is → its exact ID → how it is connected. Assert
@@ -347,6 +347,10 @@ print('# popover.js marks the ceiling PDO without disturbing the active one');
     const src = readSource('usbee@bitcreed.us/src/popover.js');
     check('popover.js delegates the ceiling to link-verdict.js',
         src.includes('maxPdoIndex(pdos)'));
+    check('the PDO list is read from power.pdos',
+        src.includes('device.sections?.power?.pdos'));
+    check('the active PDO is the daemon active flag, tested === true',
+        src.includes('pdo.active === true'));
     // D-12 — a format string, never concatenation, so a translator can move
     // the marker relative to the index.
     check('the marker is composed with a format string, not concatenated',
@@ -498,7 +502,23 @@ print('# popover.js contains the property dump');
     const src = readSource('usbee@bitcreed.us/src/popover.js');
     check('popover.js source is readable', src.length > 0);
     check('popover.js routes the property loop through property-policy.js',
-        src.includes('shouldRenderProperty(key, showTech)'));
+        src.includes('shouldRenderProperty(key, ctx.showTech)'));
+    // Plan 05-06 — the loop iterates the flattened Devices6 sections; the
+    // verdicts and sources sections are left out by flattenSections itself.
+    check('the property loop iterates the flattened sections',
+        src.includes('flattenSections(device.sections)')
+        && /import\s*\{[^}]*flattenSections[^}]*\}\s*from\s*'\.\/wire-unpack\.js'/s
+            .test(src));
+    check('the charger maximum is skipped only beside a non-empty PDO list',
+        src.includes("key === 'power.charger_max_mw' && hasPdos"));
+    // The previous interface's props-map helper and the connector-hint prose
+    // helper are gone. Built from two pieces so this file holds neither name.
+    const propsHelper = 'props' + 'Of';
+    const hintHelper = 'connectorHint' + 'Text';
+    check('popover.js no longer calls the props-map helper',
+        !src.includes(propsHelper));
+    check('popover.js no longer defines the connector-hint text helper',
+        !src.includes(`function ${hintHelper}`));
     check('popover.js no longer keeps its own GATED_KEYS set',
         !src.includes('const GATED_KEYS'));
     check('popover.js no longer keeps its own HANDLED_BY_DEDICATED_UI set',
@@ -560,12 +580,11 @@ print('# popover.js contains the property dump');
     for (const hex of ['#2ec27e', '#e5a50a', '#e01b24']) {
         check(`popover.js hardcodes no ${hex}`, !src.includes(hex));
     }
-    // The new colour must not have arrived by widening the charging-warning
-    // class's blast radius. `grep -o | wc -l` counts MATCHES (7 at the time
-    // of writing); `grep -c` counts lines and would read differently the
-    // moment two land together, so count matches here too.
-    check('.usbee-detail-warning still has exactly 7 uses in popover.js',
-        (src.match(/usbee-detail-warning/g) || []).length === 7);
+    // Plan 05-06 replaced the exact use count (7 under the previous
+    // interface) with a presence check: the warning rows are now selected by
+    // verdict severity, and the count moves with the rows that carry one.
+    check('.usbee-detail-warning is still used in popover.js',
+        (src.match(/usbee-detail-warning/g) || []).length >= 1);
     // ID-03 — on the collapsed caption the verdict class and the amber are
     // ALTERNATIVES. Additive would put two equally-specific `color` rules on
     // one label and let the stylesheet's source order silently decide.
@@ -577,6 +596,36 @@ print('# popover.js contains the property dump');
     check('the Link row colours the VALUE column, guarded by child count',
         src.includes('linkCells.length === 2')
         && src.includes('linkCells[1].add_style_class_name(linkVerdictClass)'));
+}
+
+print('# popover.js renders the Devices6 verdict and section rows');
+{
+    const src = readSource('usbee@bitcreed.us/src/popover.js');
+    check('popover.js imports the verdict vocabulary',
+        src.includes("from './verdict-text.js'"));
+    check('the charging rows come from chargingRowText',
+        src.includes("chargingRowText(verdictOf(device, 'charging'))"));
+    check('the trust row names flags through trustFlagText',
+        src.includes('trustFlagText(flag.code)'));
+    check('the trust row reads trust.flags',
+        src.includes('trust?.flags'));
+    check('the Type-C data limit row comes from dataLinkForPort',
+        src.includes('dataLinkRowText(dataLinkForPort(device, ctx.byId))'));
+    check('the link culprit sentence comes from dataRateCulpritText',
+        src.includes('dataRateCulpritText(link.dataRate'));
+    // RESEARCH Pitfall 3 — ports and displays never carry identity.driver.
+    check("the Driver row is limited to 'usb_device' and 'hub'",
+        src.includes("device.category === 'usb_device' || device.category === 'hub'")
+        && src.includes('identity.driver === undefined'));
+    check('the pills read typec.*_active flags',
+        src.includes('typec.dp_active === true')
+        && src.includes('typec.tb_active === true')
+        && src.includes('typec.usb4_active === true'));
+    check('the PD contract row is one composite row',
+        src.includes("labelForKey('power.contract_mv')")
+        && src.includes("_('%s @ %s')"));
+    check('the collapsed row header is one reusable helper',
+        src.includes('function applyRowHeader(row, device)'));
 }
 
 // --- Wrapping labels must clear St.Label's default ellipsize ----------------
