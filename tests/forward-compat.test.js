@@ -619,8 +619,20 @@ print('# device-store.js has a Tier-0 issue tier');
 {
     const src = readSource('usbee@bitcreed.us/src/device-store.js');
     check('device-store.js source is readable', src.length > 0);
-    check('device-store.js widens hasIssue with hasLinkIssue',
-        src.includes('return hasLinkIssue(device)'));
+    // Plan 05-02 — the Tier 0 / Tier 1 token decisions moved to the
+    // bare-gjs tile-policy.js (unit-tested in tests/device-readers.test.js);
+    // this module only maps them to gettext strings.
+    check("device-store.js imports deriveChargingTier from './tile-policy.js'",
+        /import\s*\{[^}]*\bderiveChargingTier\b[^}]*\}\s*from\s*'\.\/tile-policy\.js'/
+            .test(src));
+    check('hasIssue is the row-attention predicate over verdicts',
+        /export function hasIssue\(device\)\s*\{\s*return hasWarningVerdict\(device\) \|\| hasLinkIssue\(device\);\s*\}/
+            .test(src));
+    // The previous interface generation's charging-diagnostic struct. The
+    // name is built from two pieces so this file holds no literal of it.
+    const oldDiag = 'charging' + '_diag';
+    check('device-store.js reads no charging-diagnostic struct',
+        !src.includes(oldDiag));
     check('device-store.js has a limited-charging tile subtitle',
         src.includes("_('%s — limited')"));
     check('device-store.js has a slow-link tile title',

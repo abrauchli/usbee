@@ -11,12 +11,11 @@
 // icon) plus a plain-JS `sections` object. A key or section that is absent
 // means unknown, and is never defaulted to 0, false or ''.
 //
-// Intermediate state (Phase 05, Plan 05-01): Tier 3 of deriveTileText reads
-// the Devices6 status token; Tiers 0-2, hasIssue and the readers in
-// link-verdict.js still expect the previous interface generation's fields
-// and move over in Plan 05-02. `formatWatts`, `formatVolts` and `formatAmps`
-// are pure UI formatting (mW / mV / mA to human display) the daemon does not
-// perform on its side.
+// Tiers 0 and 1 of deriveTileText read typed power.* and typec.* keys and the
+// charging / data_rate verdicts through tile-policy.js; Tier 2 delegates to
+// link-verdict.js; Tier 3 reads the status token. `formatWatts`,
+// `formatVolts` and `formatAmps` are pure UI formatting (mW / mV / mA to
+// human display) the daemon does not perform on its side.
 
 import GObject from 'gi://GObject';
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
@@ -24,7 +23,8 @@ import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js'
 import {DaemonState, isAwaitingFirstSnapshot} from './daemon-status.js';
 import {deriveCapabilityTile, formatRate, hasLinkIssue,
     verdictTileStyleClass} from './link-verdict.js';
-import {unpackDeviceEntry} from './wire-unpack.js';
+import {deriveChargingTier} from './tile-policy.js';
+import {hasWarningVerdict, unpackDeviceEntry} from './wire-unpack.js';
 
 /**
  * Format a wattage for display.
@@ -95,94 +95,55 @@ export function deriveTileText(devices) {
     // they open the popover. The tile is the only always-visible surface.
     //
     // Charging outranks data rate because it is the more common laptop pain
-    // and was already Tier 1. Only a Degraded data rate qualifies — never
-    // BelowCapability, which is informational (BOS spec §6).
-    const chargingIssue = devices.find(d => d.charging_diag?.present === true
-        && d.charging_diag?.is_warning === true);
-    if (chargingIssue) {
-        const watts = Math.max(
-            chargingIssue.power?.power_in_mw  || 0,
-            chargingIssue.power?.power_out_mw || 0) / 1000;
-        return watts > 0
+    // and was already Tier 1. Only a warning verdict qualifies — never a
+    // notice or info one, which is informational (BOS spec section 6).
+    //
+    // --- Tier 1: Active USB-C charging-or-sourcing port ---
+    // DISP-03 / UX-3: Sourcing widens the Tier-1 filter but does NOT
+    // trigger issue-first sort (hasIssue keys off warning verdicts only).
+    //
+    // Every token decision for both tiers (verdict severities, category and
+    // status tokens, the power role, which power key to read, the ranking)
+    // lives in tile-policy.js, which loads under bare gjs and is unit-tested
+    // in tests/device-readers.test.js. This block only maps its result to
+    // gettext strings. A null wattage means the daemon published no figure;
+    // formatWatts renders it as the em-dash placeholder, never as 0 W.
+    const tier = deriveChargingTier(devices);
+    if (tier?.tier === 'charging_issue') {
+        return tier.watts > 0
             ? {
                 title: _('Charging'),
                 // Translators: Tile subtitle when a port is charging but
                 // something (cable, charger, port) is capping it. %s is a
                 // formatted wattage like "30 W".
-                subtitle: _('%s — limited').format(formatWatts(watts)),
+                subtitle: _('%s — limited').format(formatWatts(tier.watts)),
             }
             : {title: _('USB'), subtitle: _('Charging issue')};
     }
-    const linkIssue = devices.find(hasLinkIssue);
-    if (linkIssue) {
+    if (tier?.tier === 'slow_link') {
         return {
             title: _('Slow USB link'),
-            subtitle: linkIssue.headline || linkIssue.id || '',
+            subtitle: tier.device.headline || tier.device.id || '',
         };
     }
-
-    // --- Tier 1: Active USB-C charging-or-sourcing port ---
-    // DISP-03 / UX-3: Sourcing widens the Tier-1 filter but does NOT
-    // trigger issue-first sort (hasIssue stays keyed off charging_diag).
-    // Field sources (CONTEXT D-2.0-02): power.power_in_mw > 0 iff actively
-    // sinking; power.power_out_mw > 0 iff actively sourcing.
-    const ports = devices.filter(d =>
-        d.category === 'TypeCPort' &&
-        (d.status === 'Charging' || d.status === 'Sourcing'));
-    if (ports.length > 0) {
-        const ranked = ports
-            .map(p => {
-                const role = p.power?.power_role;
-                const inMw  = p.power?.power_in_mw  || 0;
-                const outMw = p.power?.power_out_mw || 0;
-                // Direction: forward-compat — unknown power_role values
-                // (WIRE-04 / D-2.0-06) collapse to null, falling through
-                // to the unknown-direction branch below.
-                let direction = null;
-                if (role === 'Sink')   direction = 'sink';
-                if (role === 'Source') direction = 'source';
-                // Wattage: prefer the side that matches the role; if the
-                // role itself is unknown, take whichever leg of the (uuus)
-                // tuple is non-zero (the daemon's invariant guarantees at
-                // most one of in/out is non-zero at a time).
-                const wattsMw = direction === 'source'
-                    ? outMw
-                    : direction === 'sink'
-                        ? inMw
-                        : Math.max(inMw, outMw);
-                return {
-                    port:      p,
-                    watts:     wattsMw / 1000,
-                    direction,
-                    // Previous interface generation: contract_mw >
-                    // power_in_mw means the sink is requesting less than
-                    // the negotiated contract allows
-                    // (e.g. a battery charge limit) — the wattage is then a
-                    // self-imposed ceiling worth flagging as "up to".
-                    sinkLimited: direction === 'sink'
-                        && (p.power?.contract_mw || 0) > inMw,
-                };
-            })
-            .sort((a, b) => b.watts - a.watts
-                         || a.port.port_number - b.port.port_number);
-        const top = ranked[0];
-        if (top.direction === 'sink') {
+    if (tier?.tier === 'power') {
+        if (tier.direction === 'sink') {
             return {
                 title: _('Charging'),
-                subtitle: top.sinkLimited
+                subtitle: tier.sinkLimited
                     // Translators: Tile subtitle when the sink requests less
                     // than its PD contract allows (e.g. a battery charge
                     // limit); %s is a formatted wattage like "15 W".
-                    ? _('up to %s').format(formatWatts(top.watts))
-                    : formatWatts(top.watts),
+                    ? _('up to %s').format(formatWatts(tier.watts))
+                    : formatWatts(tier.watts),
             };
         }
-        if (top.direction === 'source')
-            return {title: _('Powering'), subtitle: formatWatts(top.watts)};
+        if (tier.direction === 'source')
+            return {title: _('Powering'), subtitle: formatWatts(tier.watts)};
         // Unknown direction — still Tier 1 (charging port is user's focus)
         return {
             title: _('USB-C'),
-            subtitle: top.watts > 0 ? formatWatts(top.watts) : _('charging'),
+            subtitle: tier.watts > 0 ? formatWatts(tier.watts) : _('charging'),
         };
     }
 
@@ -268,27 +229,25 @@ export function deriveSubtitle(devices) {
 }
 
 /**
- * UI-03 predicate: true iff this device should sort to the top of the popover.
+ * UI-03 row-attention predicate: true iff this device should sort to the top
+ * of the popover and carry the attention badge (RESEARCH Pitfall 8).
  *
- * Two independent sources, both daemon-asserted:
+ * Two daemon-asserted sources, nothing derived here:
  *
- *   - the structured `charging_diag` field (Plan 04-02 / CLEAN-02 / UX-3;
- *     see `.planning/phases/04-…/04-01-UX-DECISIONS.md` §UX-3). Sourcing
- *     entries fall through naturally because `charging_diag.present` is
- *     false for a healthy sourcing port (CONTEXT D-2.0-03);
- *   - the data-rate verdict and hub power budget (quick task 260905-b0s),
- *     via hasLinkIssue(). ONLY `usb_link_verdict == "Degraded"` qualifies —
- *     `BelowCapability` is informational and must never sort up or draw a
- *     badge (BOS spec §6).
+ *   - any verdict of severity warning, of any family (hasWarningVerdict in
+ *     wire-unpack.js). A healthy sourcing port carries no charging warning
+ *     and falls through naturally;
+ *   - the cases link-verdict.js owns through hasLinkIssue(): a data_rate
+ *     warning, and the hub_power over_budget notice, which flags a row
+ *     without ever reaching the tile's Tier 0 or a notification. A
+ *     below_capability data rate is informational and never qualifies
+ *     (BOS spec section 6).
  *
- * @param {object} device  Unpacked DeviceEntry from the store.
+ * @param {object} device  Unpacked store entry.
  * @returns {boolean}
  */
 export function hasIssue(device) {
-    if (device.charging_diag?.present === true
-        && device.charging_diag?.is_warning === true)
-        return true;
-    return hasLinkIssue(device);
+    return hasWarningVerdict(device) || hasLinkIssue(device);
 }
 
 export const DeviceStore = GObject.registerClass({

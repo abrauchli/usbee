@@ -6,17 +6,17 @@
 // Implementation Scope: "src/device-icon.js — class → symbolic-icon
 // mapping helper; keeps popover.js free of the icon switch").
 //
-// As of Plan 04-02 (v2.0) this module consumes the `device_class` field
-// from the org.usbeehive.Devices5 wire (CONTEXT D-2.0-02; field carried
-// across the Devices4 and Devices5 cuts). The v1.x
-// keyword/headline-scan heuristic is deleted; daemon-side classification
-// is the source of truth and forward-compat is owned by Map.get() ?? null
-// (WIRE-04: unknown variants fall through to the generic USB icon).
+// The class token comes from the daemon's `identity.device_class` key
+// (design spec table 4.3), read from the entry's `sections`. There is no
+// keyword or headline scan: daemon-side classification is the source of
+// truth, and forward-compat is owned by Map.get(): an unknown token, or an
+// entry without an identity section, falls through to the generic USB icon
+// (WIRE-04).
 //
 // Resolution chain (04-01-ICON-AUDIT.md):
 //   1. Daemon-supplied device.icon — trusted only if it passes T-03-01.
-//   2. TypeCPort shortcut — device_class is 'Unknown' for ports.
-//   3. device_class enum lookup (DEVICE_CLASS_ICON).
+//   2. Type-C port shortcut — a port entry carries no device class.
+//   3. identity.device_class token lookup (DEVICE_CLASS_ICON).
 //   4. Default fallback: drive-removable-media-symbolic.
 
 import Gio from 'gi://Gio';
@@ -46,35 +46,34 @@ const BUNDLED_ICONS = new Set(['network-proxy-symbolic']);
 // glyph: St.Icon.icon_name is a theme name lookup, not a filesystem path.
 const SYMBOLIC_ICON_RE = /^[a-z0-9][a-z0-9-]*-symbolic$/;
 
-// DEVICE_CLASS_ICON covers all 19 daemon-side device_class variants
-// (CONTEXT D-2.0-02). Icon names verified against
-// /usr/share/icons/Adwaita/symbolic/ in 04-01-ICON-AUDIT.md.
+// DEVICE_CLASS_ICON covers all 19 device class tokens of design spec table
+// 4.3. Icon names verified against /usr/share/icons/Adwaita/symbolic/ in
+// 04-01-ICON-AUDIT.md.
 //
-// Order roughly follows CONTEXT D-2.0-02 — input devices first, storage/
-// display next, then specialty categories. Unknown is last; it's the
-// daemon's explicit 'cannot classify' sentinel as well as the value the
-// daemon emits for every TypeCPort entry (TypeC ports are handled by the
-// category shortcut path in iconForDevice, not by this table).
+// Order follows table 4.3: input devices first, storage/display next, then
+// specialty categories. 'unknown' is last; it is the daemon's explicit
+// "cannot classify" token. Type-C port entries omit the key entirely and are
+// handled by the category shortcut in iconForDevice, not by this table.
 const DEVICE_CLASS_ICON = new Map([
-    ['Keyboard',         'input-keyboard-symbolic'],
-    ['Mouse',            'input-mouse-symbolic'],
-    ['Storage',          'media-removable-symbolic'],
-    ['Display',          'video-display-symbolic'],
-    ['Audio',            'audio-card-symbolic'],
-    ['Camera',           'camera-web-symbolic'],
-    ['Printer',          'printer-symbolic'],
-    ['Phone',            'phone-symbolic'],
-    ['Hub',              'network-proxy-symbolic'],
-    ['NetworkWired',     'network-wired-symbolic'],
-    ['NetworkWireless',  'network-wireless-symbolic'],
-    ['InputTablet',      'input-tablet-symbolic'],
-    ['Gamepad',          'input-gaming-symbolic'],
-    ['SecurityKey',      'auth-fingerprint-symbolic'],
-    ['SmartcardReader',  'auth-smartcard-symbolic'],
-    ['Bluetooth',        'bluetooth-symbolic'],
-    ['Serial',           'utilities-terminal-symbolic'],
-    ['VideoCapture',     'camera-video-symbolic'],
-    ['Unknown',          'drive-removable-media-symbolic'],
+    ['keyboard',          'input-keyboard-symbolic'],
+    ['mouse',             'input-mouse-symbolic'],
+    ['input_tablet',      'input-tablet-symbolic'],
+    ['gamepad',           'input-gaming-symbolic'],
+    ['storage',           'media-removable-symbolic'],
+    ['display',           'video-display-symbolic'],
+    ['audio',             'audio-card-symbolic'],
+    ['camera',            'camera-web-symbolic'],
+    ['video_capture',     'camera-video-symbolic'],
+    ['printer',           'printer-symbolic'],
+    ['phone',             'phone-symbolic'],
+    ['hub',               'network-proxy-symbolic'],
+    ['network_wired',     'network-wired-symbolic'],
+    ['network_wireless',  'network-wireless-symbolic'],
+    ['security_key',      'auth-fingerprint-symbolic'],
+    ['smartcard_reader',  'auth-smartcard-symbolic'],
+    ['bluetooth',         'bluetooth-symbolic'],
+    ['serial',            'utilities-terminal-symbolic'],
+    ['unknown',           'drive-removable-media-symbolic'],
 ]);
 
 /**
@@ -82,27 +81,30 @@ const DEVICE_CLASS_ICON = new Map([
  *
  * Resolution chain (04-01-ICON-AUDIT.md):
  *   1. Daemon-supplied device.icon — trusted only if it passes T-03-01.
- *   2. TypeCPort shortcut — device_class is 'Unknown' for ports.
- *   3. device_class enum lookup (WIRE-04: unknown values fall through).
+ *   2. Type-C port shortcut — a port entry carries no device class.
+ *   3. identity.device_class token lookup (WIRE-04: unknown tokens fall
+ *      through).
  *   4. Default fallback: drive-removable-media-symbolic.
  *
- * @param {object} device              Unpacked DeviceEntry from the store.
- * @param {string} device.icon         Daemon-supplied icon name (may be empty).
- * @param {string} device.category     'Hub' | 'TypeCPort' | 'UsbDevice'.
- * @param {string} device.device_class One of the 19 CONTEXT D-2.0-02 variants.
- * @returns {string}                   A GNOME symbolic icon theme name.
+ * @param {object} device           Unpacked store entry (src/wire-unpack.js).
+ * @param {string} device.icon      Daemon-supplied icon name (may be empty).
+ * @param {string} device.category  Category token, design spec table 4.1.
+ * @param {object} device.sections  Keyed sections; the class token is
+ *   `sections.identity.device_class` (table 4.3) and may be absent.
+ * @returns {string|Gio.Icon}       A GNOME symbolic icon theme name, or a
+ *   Gio.Icon for an icon bundled in icons/ once initIcons() has run.
  */
 export function iconForDevice(device) {
     // 1. Daemon-supplied icon — trust only if it passes T-03-01.
     if (device.icon && SYMBOLIC_ICON_RE.test(device.icon))
         return device.icon;
 
-    // 2. TypeC port shortcut — device_class is 'Unknown' for ports.
-    if (device.category === 'TypeCPort')
+    // 2. Type-C port shortcut — a port entry carries no device class.
+    if (device.category === 'typec_port')
         return 'drive-removable-media-symbolic';
 
-    // 3. device_class enum lookup (WIRE-04: unknown values fall through).
-    const fromClass = DEVICE_CLASS_ICON.get(device.device_class);
+    // 3. Class token lookup (WIRE-04: unknown tokens fall through).
+    const fromClass = DEVICE_CLASS_ICON.get(device.sections?.identity?.device_class);
     if (fromClass) {
         // Bundled icons ship as SVGs in icons/; return Gio.FileIcon so
         // St.Icon renders them via .gicon without a system theme lookup.
