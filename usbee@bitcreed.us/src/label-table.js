@@ -1,89 +1,94 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // src/label-table.js
 //
-// Machine-key → gettext-wrapped display-label resolver for the daemon's
-// property bag (`properties: a(ss)` of `(machine_key, value)` pairs per
-// CONTEXT D-2.0-04). This module is staged by Plan 04-01 and consumed by
-// Plan 04-02 Task 9 (popover.js::buildDeviceRow detail-panel rendering).
+// Devices6 `section.key` → gettext-wrapped display label, plus the typed
+// value formatter, for the popover's generic property loop over a device
+// entry's flattened sections (consumer spec section 8). The tiers that
+// decide whether a key renders at all live in src/property-policy.js.
 //
-// Why a table rather than the v1 regex-driven label-inference helper:
-// the daemon emits stable machine keys (`serial`, `mount`, `drivers`, …)
-// that USBee maps 1:1 to translated labels. The v1 regex layer for parsing
-// prose bullets is deleted in Plan 04-02 — this table replaces it (DISP-01).
+// The daemon publishes stable `section.key` strings and typed values
+// (strings, numbers, booleans, arrays, dicts). USBee maps each key 1:1 to a
+// translated label and each value to a display string here, so no caller
+// ever parses a string or hands a non-string to `St.Label.text`.
 //
-// Forward-compat contract (WIRE-04): unknown keys MUST NOT throw and
-// MUST NOT log an error — they fall through to the raw key string so a
-// future daemon variant Just Works visually until USBee ships a label
-// update. Plan 04-02 adds a regression test asserting this fallthrough.
+// Forward-compat contract (WIRE-04, MIG-04): unknown keys MUST NOT throw and
+// MUST NOT log an error — the label falls through to the raw key string and
+// the value to its verbatim text, so a newer daemon Just Works visually
+// until USBee ships a label update.
 
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 
-// LABEL_TABLE is built lazily on first labelForKey() call. Module-load-time
+import {formatWatts} from './device-store.js';
+import {formatRate} from './link-verdict.js';
+import {formatTypedValue} from './property-policy.js';
+
+// The label map is built lazily on first labelForKey() call. Module-load-time
 // gettext evaluation throws "gettext can only be called from extensions"
 // because GJS's #lookupExtension() walks the call stack and finds no
 // Extension scope until enable() has executed. By the time popover.js
 // reaches buildDeviceRow(), the Extension instance is live and gettext
 // resolves correctly.
-//
-// Covers every machine key declared in CONTEXT D-2.0-04. Adding or removing
-// keys here without a matching daemon-side change is USBee's call to make —
-// those changes belong upstream in usbeehive.
 let _labelTable = null;
 
 // Key → label thunk. The thunks defer every gettext call to first use (see
 // the note above); deriving LABELLED_KEYS from the same array is what keeps
 // the label set and src/property-policy.js's KNOWN_KEYS in step — a key
 // labelled here but missing there would be tech-gated by accident.
+//
+// Each msgid is the v2.11.0 one for the same fact, so translators see no
+// churn from the re-key. tests/property-policy.test.js parses each entry's
+// quoted key followed by an arrow thunk with `[a-z0-9_.]+`, so keep every
+// entry in that pair shape (and keep that shape out of comments).
 const LABEL_SPECS = [
-    ['serial',            () => _('Serial')],
-    ['mount',             () => _('Mount')],
-    ['drivers',           () => _('Drivers')],
-    ['data_role',         () => _('Data role')],
-    ['power_mode',        () => _('Power mode')],
-    ['pd_revision',       () => _('PD revision')],
-    ['plug_orientation',  () => _('Plug orientation')],
-    ['pd_contract',       () => _('PD contract')],
-    ['cable_speed',       () => _('Cable speed')],
-    ['cable_max_current', () => _('Cable max current')],
-    ['cable_max_power',   () => _('Cable max power')],
-    ['cable_type',        () => _('Cable type')],
-    ['cable_vendor',      () => _('Cable vendor')],
-    // usbeehive 0.10.0 capability hints (additive Devices5 keys).
-    ['cable.no_emarker',  () => _('Cable e-marker')],
-    ['cable.data_speed_limit', () => _('Cable data limit')],
-    ['usb_device',        () => _('USB device')],
-    ['charger_max',       () => _('Charger max')],
-    ['usb_max_power_ma',  () => _('Max bus power')],
-
-    // ── BOS wave (quick task 260905-b0s) ─────────────────────────────
-    // usb_capable_speed / usb_link_verdict have no labels: they are
-    // DEDICATED_KEYS, consumed by the Link row rather than rendered raw.
-    // Translators: USB SuperSpeed generation, e.g. "Gen 2x1". The only
-    // key that distinguishes Gen 1x2 from Gen 2x1 — both aggregate to
-    // 10 Gbps, so it cannot be computed from the link speed.
-    ['usb_capable_gen',   () => _('Generation')],
-    // Translators: the slowest link rate at which the device's own vendor
-    // declares it fully functional.
-    ['usb_functional_floor_mbps', () => _('Needs at least')],
-    ['usb_bos_suppressed', () => _('Capability')],
-    ['usb_altmode_state',  () => _('Alt mode')],
-    ['usb_altmode_failure', () => _('Alt mode failure')],
-
-    // ── Connector / power / kernel / hwdb wave ───────────────────────
-    ['port.id',           () => _('Port')],
-    ['port.connect_type', () => _('Connector')],
-    ['power.source',      () => _('Powered by')],
-    // Translators: a workaround the Linux kernel applies to this specific
-    // device. The values are kernel identifiers and are NOT translated.
-    ['kernel.quirks',     () => _('Kernel workaround')],
+    ['identity.serial',          () => _('Serial')],
+    ['identity.mount',           () => _('Mount')],
+    ['identity.drivers',         () => _('Drivers')],
     // Translators: the model name from the system's USB hardware database,
     // shown when it names the actual silicon (e.g. "RTS5411 Hub") more
     // usefully than the device's own product string.
-    ['product_db',        () => _('Identified as')],
+    ['identity.product_db',      () => _('Identified as')],
+
+    ['typec.data_role',          () => _('Data role')],
+    ['typec.power_op_mode',      () => _('Power mode')],
+    ['typec.pd_revision',        () => _('PD revision')],
+    ['typec.orientation',        () => _('Plug orientation')],
+    ['typec.billboard_state',    () => _('Alt mode')],
+    ['typec.billboard_failures', () => _('Alt mode failure')],
+
+    ['cable.speed',              () => _('Cable speed')],
+    ['cable.current',            () => _('Cable max current')],
+    ['cable.max_power_mw',       () => _('Cable max power')],
+    ['cable.type',               () => _('Cable type')],
+    ['cable.vendor',             () => _('Cable vendor')],
+
+    ['topology.usb_device_id',   () => _('USB device')],
+    ['topology.port_id',         () => _('Port')],
+    ['topology.connect_type',    () => _('Connector')],
+
+    ['power.charger_max_mw',     () => _('Charger max')],
+    ['power.declared_max_ma',    () => _('Max bus power')],
+    ['power.source',             () => _('Powered by')],
+    // The composite PD contract row's label: power.contract_mv and
+    // power.requested_ma make up one row (Plan 05-06), so only one carries
+    // the label.
+    ['power.contract_mv',        () => _('PD contract')],
+
+    // Translators: USB SuperSpeed generation, e.g. "Gen 2x1". The only
+    // key that distinguishes Gen 1x2 from Gen 2x1 — both aggregate to
+    // 10 Gbps, so it cannot be computed from the link speed.
+    ['link.capable_gen',         () => _('Generation')],
+    // Translators: the slowest link rate at which the device's own vendor
+    // declares it fully functional.
+    ['link.functional_floor_mbps', () => _('Needs at least')],
+    ['link.bos_suppressed',      () => _('Capability')],
+
+    // Translators: a workaround the Linux kernel applies to this specific
+    // device. The values are kernel identifiers and are NOT translated.
+    ['kernel.quirks',            () => _('Kernel workaround')],
 ];
 
 // Every key this build can label. Compared against property-policy.js's
-// KNOWN_KEYS by tests/forward-compat.test.js.
+// KNOWN_KEYS by tests/property-policy.test.js.
 export const LABELLED_KEYS = new Set(LABEL_SPECS.map(([key]) => key));
 
 function buildLabelTable() {
@@ -91,15 +96,14 @@ function buildLabelTable() {
 }
 
 /**
- * Resolve a property-bag machine-key to a translated display label.
+ * Resolve a `section.key` to a translated display label.
  *
- * Unknown keys fall through to the raw key string — this is intentional
- * forward-compat behaviour (CONTEXT D-2.0-04 acceptance: "unknown keys
- * render the raw key as the row label without crashing"). The daemon
- * may add new machine keys in patch releases; USBee will render them
- * legibly (if a little technically) until a string-table update lands.
+ * Unknown keys fall through to the raw key string — intentional
+ * forward-compat behavior: the daemon may add keys in any release, and
+ * USBee renders them legibly (if a little technically) in the technical
+ * tier until a string-table update lands.
  *
- * @param {string} key  The machine key from `properties: a(ss)`.
+ * @param {string} key  A Devices6 `section.key` string.
  * @returns {string}    The translated label, or `key` verbatim on miss.
  */
 export function labelForKey(key) {
@@ -108,74 +112,134 @@ export function labelForKey(key) {
     return _labelTable.get(key) ?? key;
 }
 
-// Some daemon-emitted machine keys carry numeric values whose unit is
-// implicit in the key name (e.g. usb_max_power_ma → milliamps). USBee owns
-// user-facing presentation (CONTEXT D-2.0-04) — append the unit at the
-// renderer so the daemon does not encode it in the value string. Keys
-// absent from this table render verbatim (forward-compat fallthrough).
+// Number-valued keys whose unit is implicit in the key name. USBee owns
+// user-facing presentation — the unit is appended here, not by the daemon.
 const UNIT_BY_KEY = new Map([
-    ['usb_max_power_ma', 'mA'],
-    // Mbit/s — the daemon's raw unit for the BOS functional floor. Left as
-    // a bare unit suffix rather than run through formatRate() so the
-    // technical row shows exactly the number the daemon emitted; the
-    // human-rounded form appears in the Link row instead.
-    ['usb_functional_floor_mbps', 'Mb/s'],
+    ['power.declared_max_ma', 'mA'],
 ]);
 
-// Enum-valued keys whose wire vocabulary is a machine token that reads
-// badly in a UI. Unknown values fall through verbatim — the interface's
-// standing enum-extensibility convention (BOS spec §3.2, TRIM spec §3.5)
-// means new tokens may appear without an interface bump.
+// Milliwatt keys, rendered through formatWatts(value / 1000).
+const WATT_KEYS = new Set([
+    'power.charger_max_mw',
+    'cable.max_power_mw',
+]);
+
+// Mbit/s keys, rendered through formatRate. A zero rate formats as '' and
+// falls through to the generic path, so the row never renders blank.
+const RATE_KEYS = new Set([
+    'link.functional_floor_mbps',
+    'link.capable_speed_mbps',
+]);
+
+// Token-valued keys: every token comes from the design spec table named in
+// the comment. Unknown tokens fall through verbatim — the interface's
+// standing enum-extensibility convention means new tokens (including
+// `unknown` and `reserved`) may appear without an interface bump.
 //
-// Deliberately NOT mapped: `port.peer_state` and `kernel.quirks`. Those are
-// kernel vocabulary — TRIM spec §9.3 says translate the label, never the
-// value.
+// Deliberately NOT mapped: `kernel.quirks`. Those are kernel identifiers —
+// translate the label, never the value.
 let _valueTable = null;
 
 function valueTable() {
     if (_valueTable === null) {
         _valueTable = new Map([
-            ['port.connect_type', new Map([
+            // Design spec table 4.12.
+            ['topology.connect_type', new Map([
                 // Translators: a user-pluggable USB receptacle.
                 ['hotplug',   _('hot-pluggable')],
                 // Translators: a device soldered to the board — there is no
                 // connector for the user to unplug.
                 ['hardwired', _('built-in')],
-                ['not used',  _('not in use')],
+                ['not_used',  _('not in use')],
             ])],
+            // Design spec table 4.14.
             ['power.source', new Map([
                 ['bus',  _('USB bus')],
                 ['self', _('own supply')],
             ])],
-            ['usb_altmode_state', new Map([
-                ['NotAttempted',     _('not attempted')],
-                ['Successful',       _('active')],
-                ['Unsuccessful',     _('failed')],
-                ['UnspecifiedError', _('error')],
+            // Design spec table 4.19.
+            ['typec.billboard_state', new Map([
+                ['not_attempted',     _('not attempted')],
+                ['successful',        _('active')],
+                ['unsuccessful',      _('failed')],
+                ['unspecified_error', _('error')],
+            ])],
+            // Design spec table 4.20.
+            ['typec.billboard_failures', new Map([
+                ['no_usb_pd',  _('no USB PD')],
+                ['no_battery', _('not enough battery power')],
+            ])],
+            // Design spec table 4.15.
+            ['typec.data_role', new Map([
+                // Translators: this computer is the USB host on the port.
+                ['host',   _('host')],
+                // Translators: this computer is the USB device on the port.
+                ['device', _('device')],
+            ])],
+            // Design spec table 4.17.
+            ['typec.power_op_mode', new Map([
+                ['default',            _('USB default')],
+                ['typec_1_5a',         _('1.5 A')],
+                ['typec_3_0a',         _('3.0 A')],
+                ['usb_power_delivery', _('USB Power Delivery')],
+            ])],
+            // Design spec table 4.18.
+            ['typec.orientation', new Map([
+                // Translators: USB-C plug orientation, CC1.
+                ['normal',  _('normal')],
+                // Translators: USB-C plug orientation, CC2 (flipped plug).
+                ['reverse', _('reversed')],
+            ])],
+            // Design spec table 4.9.
+            ['cable.type', new Map([
+                // Translators: an active cable, with a re-driver or re-timer.
+                ['active',  _('active')],
+                ['passive', _('passive')],
+            ])],
+            // Design spec table 4.11.
+            ['cable.current', new Map([
+                ['usb_default', _('USB default')],
+                ['three_amp',   _('3 A')],
+                ['five_amp',    _('5 A')],
+            ])],
+            // Design spec table 4.10. Translators: USB-IF speed names,
+            // normally left as they are.
+            ['cable.speed', new Map([
+                ['usb2_0',      _('USB 2.0')],
+                ['usb3_2_gen1', _('USB 3.2 Gen 1')],
+                ['usb3_2_gen2', _('USB 3.2 Gen 2')],
+                ['usb4_gen3',   _('USB4 Gen 3')],
+                ['usb4_gen4',   _('USB4 Gen 4')],
+            ])],
+            // Design spec table 4.22. Translators: USB SuperSpeed generation
+            // and lane count, normally left as they are.
+            ['link.capable_gen', new Map([
+                ['gen1x1', _('Gen 1x1')],
+                ['gen1x2', _('Gen 1x2')],
+                ['gen2x1', _('Gen 2x1')],
+                ['gen2x2', _('Gen 2x2')],
+                ['gen3x1', _('Gen 3x1')],
+                ['gen3x2', _('Gen 3x2')],
             ])],
         ]);
     }
     return _valueTable;
 }
 
-// Flag keys whose wire value is the literal string "true" but whose row
-// should read as prose, not a bare boolean. Lazy for the same gettext
-// reason as LABEL_TABLE. Wording matches the daemon's CLI: "not visible",
-// never "missing" — some UCSI firmwares simply don't populate cable nodes.
+// Boolean keys whose `true` should read as prose, not a bare boolean. Lazy
+// for the same gettext reason as the label map. A `false` renders through
+// the generic path (every USB entry carries link.bos_suppressed; the row
+// itself renders only for `true`, Plan 05-06).
 let _flagValueTable = null;
 
 function flagValueTable() {
     if (_flagValueTable === null) {
         _flagValueTable = new Map([
-            // Translators: Row value for cable.no_emarker=true — the charger
-            // offers >3A but no cable e-marker is visible (non-e-marked
-            // cables are limited to 3A).
-            ['cable.no_emarker', _('not visible (3 A limit may apply)')],
             // Translators: Row value for usb_bos_suppressed=true. The kernel
             // deliberately never reads this device's capability descriptor,
             // so what it can do is UNKNOWN — this must never be read as
             // "the device is slow" (BOS spec §5.2).
-            ['usb_bos_suppressed',
+            ['link.bos_suppressed',
                 _('unknown — the kernel skips this device\'s capability descriptor')],
         ]);
     }
@@ -183,25 +247,46 @@ function flagValueTable() {
 }
 
 /**
- * Format a property value with its key-implied unit, if any. Empty
- * values pass through unchanged so the row renders nothing rather than
- * a dangling unit (e.g. "mA" alone).
+ * Format a typed section value for display. Always returns a string, for
+ * every value type a section can carry (RESEARCH Pitfall 4), in this order:
  *
- * @param {string} key    The machine key from `properties: a(ss)`.
- * @param {string} value  The raw value string from the daemon.
- * @returns {string}      Value with unit suffix where applicable.
+ *   1. boolean `true` with flag prose
+ *   2. a string through the key's token table (unknown tokens verbatim)
+ *   3. an array of strings, each element through the token table, joined
+ *   4. a number for a milliwatt key (formatWatts) or Mbit/s key (formatRate)
+ *   5. otherwise formatTypedValue, with the key's unit for numbers
+ *
+ * @param {string} key  A Devices6 `section.key` string.
+ * @param {*} value     The typed value from the section.
+ * @returns {string}
  */
 export function formatValueForKey(key, value) {
-    if (value === 'true') {
+    if (value === true) {
         const prose = flagValueTable().get(key);
         if (prose !== undefined)
             return prose;
     }
-    const mapped = valueTable().get(key)?.get(value);
-    if (mapped !== undefined)
-        return mapped;
-    const unit = UNIT_BY_KEY.get(key);
-    if (!unit || value === '' || value === null || value === undefined)
-        return value;
-    return `${value} ${unit}`;
+
+    const tokens = valueTable().get(key);
+    if (typeof value === 'string')
+        return tokens?.get(value) ?? value;
+
+    // Translators: separator between the items of a list value, e.g. two
+    // driver names.
+    const separator = _(', ');
+    if (Array.isArray(value) && value.length > 0
+        && value.every(v => typeof v === 'string'))
+        return value.map(v => tokens?.get(v) ?? v).join(separator);
+
+    if (typeof value === 'number' && Number.isFinite(value)) {
+        if (WATT_KEYS.has(key) && value >= 0)
+            return formatWatts(value / 1000);
+        if (RATE_KEYS.has(key)) {
+            const rate = formatRate(value);
+            if (rate !== '')
+                return rate;
+        }
+    }
+
+    return formatTypedValue(value, UNIT_BY_KEY.get(key) ?? null, separator);
 }

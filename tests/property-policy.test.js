@@ -206,6 +206,35 @@ print('# property-policy and label-table stay in step');
     const stray = [...labelled].filter(k => !KNOWN_KEYS.has(k));
     check(`every labelled key is known to property-policy (stray: ${stray.join(', ') || 'none'})`,
         stray.length === 0);
+    check('every labelled key is a section.key string',
+        labelled.size > 0 && [...labelled].every(k => k.includes('.')));
+
+    // Structural checks on the typed formatter: label-table.js imports
+    // gettext, so it cannot load under bare gjs; its wiring is checked on
+    // the source instead, and the type dispatch it delegates to is tested
+    // directly above (formatTypedValue).
+    check('label-table.js imports formatTypedValue from property-policy.js',
+        /import\s*\{[^}]*\bformatTypedValue\b[^}]*\}\s*from\s*'\.\/property-policy\.js'/
+            .test(src));
+    check('formatValueForKey falls back to formatTypedValue',
+        /formatTypedValue\(value,/.test(src));
+    check('milliwatt keys render through formatWatts(', src.includes('formatWatts('));
+    check('Mbit/s keys render through formatRate(', src.includes('formatRate('));
+    const valueTableSrc = src.slice(src.indexOf('function valueTable()'),
+        src.indexOf('function flagValueTable()'));
+    const block = key => {
+        const at = valueTableSrc.indexOf(`['${key}', new Map([`);
+        return at < 0 ? '' : valueTableSrc.slice(at, valueTableSrc.indexOf('])]', at));
+    };
+    check("valueTable maps topology.connect_type token 'not_used'",
+        block('topology.connect_type').includes("['not_used',"));
+    check("valueTable maps typec.billboard_state token 'unsuccessful'",
+        block('typec.billboard_state').includes("['unsuccessful',"));
+    check('the old space-separated and CamelCase tokens are gone',
+        !src.includes("'not used'") && !src.includes("'NotAttempted'")
+        && !src.includes("'Unsuccessful'"));
+    check('the dropped cable e-marker and data-limit labels are gone',
+        !src.includes('cable.no_emarker') && !src.includes('cable.data_speed_limit'));
 }
 
 // --- Summary ----------------------------------------------------------------
