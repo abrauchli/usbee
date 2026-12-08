@@ -426,6 +426,12 @@ export const DBusClient = GObject.registerClass({
     _onVerdictChanged(id, family, change, verdict) {
         this._store.applyVerdict(id, family, change, verdict);
         const dev = this._store?.devices?.find(d => d.id === id);
+        // Design 8.1: a change of facts alone fires nothing, so the verdict
+        // event is the moment to refresh the entry's other sections too
+        // (MIG-09). Only for an entry the store holds; an unknown one
+        // arrives with the next snapshot.
+        if (dev && (change === 'raised' || change === 'updated'))
+            this._refreshEntry(id);
         const port = dev?.sections?.typec?.port_number;
         const context = {
             headline: this._headlineOf(id) ?? id,
@@ -436,10 +442,61 @@ export const DBusClient = GObject.registerClass({
     }
 
     /**
+     * Fetch one entry with GetDevice and replace it in the store. An unknown
+     * id (org.usbeehive.Error.NoSuchDevice) means the entry is gone and is
+     * not news (consumer spec section 2 item 4). A reply that arrives after
+     * a newer ListDevices was issued is dropped, like a stale snapshot.
+     *
+     * @param {string} id
+     */
+    _refreshEntry(id) {
+        if (!this._proxy) return;
+        const seq = this._snapshotSeq;
+        this._proxy.GetDeviceRemote(id, (result, error) => {
+            if (error) {
+                if (String(error?.message ?? error).includes('org.usbeehive.Error.NoSuchDevice'))
+                    return;
+                logError(error, 'USBee: GetDevice failed');
+                return;
+            }
+            if (seq !== this._snapshotSeq) return;
+            this._store.replaceDevice(result?.[0]);
+        });
+    }
+
+    /**
+     * The root's classification for the notifier's scope filter, from the
+     * store as it stands now, or null when the root is not stored. The
+     * `?? null` only normalizes a missing token for the policy, which
+     * default-allows on a miss; it is never displayed.
+     *
+     * @param {string} rootId
+     * @returns {?{category: string, deviceClass: ?string}}
+     */
+    _rootInfo(rootId) {
+        const dev = this._store?.devices?.find(d => d.id === rootId);
+        if (!dev) return null;
+        return {
+            category: dev.category,
+            deviceClass: dev.sections?.identity?.device_class ?? null,
+        };
+    }
+
+    /**
      * DevicesChanged (design 8.2). Remembers the member headlines, then
      * refetches when the generation is newer than the one held. The held
      * value is raised BEFORE the refetch starts, so every other event of the
      * same refresh shares that one ListDevices.
+     *
+     * Only `added` and `removed` with detail.notable === true reach the
+     * notifier, as one call carrying the event's members, root first
+     * (consumer spec section 2 item 6). The daemon decides what is notable
+     * (hardwired roots, resume re-enumeration). The root's classification
+     * comes from the store snapshot that holds the root: the pre-refetch one
+     * for `removed`, read synchronously before the refetch starts, and the
+     * post-refetch one for `added`. `reconnected` moves per-id state and
+     * never toasts. Nothing here runs at daemon appearance, so a daemon
+     * restart replays nothing (MIG-08).
      *
      * @param {number} generation
      * @param {string} kind  'added' | 'removed' | 'changed' | 'reconnected'.
@@ -447,12 +504,46 @@ export const DBusClient = GObject.registerClass({
      * @param {Array<[string, string]>} members  (id, headline), root first.
      * @param {object} detail  Plain JS, already through unpackDict.
      */
-    _onDevicesChanged(generation, kind, rootId, members, detail) { // eslint-disable-line no-unused-vars
-        this._rememberHeadlines(members);
+    _onDevicesChanged(generation, kind, rootId, members, detail) {
+        const list = Array.isArray(members) ? members : [];
+        const pairs = list.filter(m => Array.isArray(m)
+            && typeof m[0] === 'string' && typeof m[1] === 'string');
+        this._rememberHeadlines(pairs);
+        const notable = detail?.notable === true;
+
+        const removedRoot = kind === 'removed' && notable ? this._rootInfo(rootId) : null;
+
+        if (kind === 'reconnected' && Array.isArray(detail?.previous_ids)) {
+            // previous_ids is parallel to members (same length and order),
+            // so map every member, malformed ones included, to keep indexes.
+            const previousIds = detail.previous_ids;
+            const ids = list.map(m => (Array.isArray(m) ? m[0] : undefined));
+            this._store.moveIds(previousIds, ids);
+            this._notifier?.onDevicesReconnected(previousIds, ids);
+        }
+
         if (typeof generation === 'number' && generation > this._heldGeneration) {
             this._heldGeneration = generation;
             this._pendingSnapshot = this._snapshotImmediate();
         }
+
+        // A toast is titled from members[0]; without one there is nothing
+        // to say.
+        if (!notable || pairs.length === 0) return;
+        if (kind === 'removed')
+            this._notifier?.onDeviceChange('removed', pairs, removedRoot);
+        else if (kind === 'added')
+            this._toastAdded(rootId, pairs).catch(e => logError(e, 'USBee: added toast failed'));
+    }
+
+    // Wait for the refetch that brings the added entries, then toast with
+    // the root's post-refetch classification. Bails when the daemon left
+    // meanwhile.
+    async _toastAdded(rootId, pairs) {
+        const lifecycle = this._lifecycle;
+        await this._pendingSnapshot;
+        if (this._proxy === null || lifecycle !== this._lifecycle) return;
+        this._notifier?.onDeviceChange('added', pairs, this._rootInfo(rootId));
     }
 
     // Record each well-formed (id, headline) member, oldest dropped first.

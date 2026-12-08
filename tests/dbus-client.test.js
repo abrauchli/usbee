@@ -31,6 +31,7 @@ import GLib from 'gi://GLib';
 import {DBusClient} from '../usbee@bitcreed.us/src/dbus-client.js';
 import {DaemonState, IFACE_GENERATION, isAwaitingFirstSnapshot}
     from '../usbee@bitcreed.us/src/daemon-status.js';
+import {unpackDeviceEntry} from '../usbee@bitcreed.us/src/wire-unpack.js';
 
 let failures = 0;
 function check(name, cond) {
@@ -116,7 +117,9 @@ function makeStore() {
             this.calls.push(['noteSnapshotFailed']);
         },
         setDevices(d) {
-            this.devices = d;
+            // Unpacks wire tuples like the real store, so a post-refetch
+            // lookup of category / identity.device_class is realistic.
+            this.devices = d.map(e => (Array.isArray(e) ? unpackDeviceEntry(e) : e));
             this.snapshotReceived = true;
             this.calls.push(['setDevices', d.length]);
         },
@@ -510,6 +513,191 @@ print('# recent headlines are capped');
     check('at most 64 entries', client._recentHeadlines.size === 64);
     check('the oldest went first', !client._recentHeadlines.has('usb:0')
         && client._recentHeadlines.get('usb:79') === 'Dev 79');
+}
+
+print('# DevicesChanged removed: one toast, root classified before the refetch');
+{
+    const store = makeStore();
+    const proxy = makeProxy(':1.3', '0.13.0'); // refetch returns no entries
+    const {notifier} = await appeared(proxy, {store});
+    store.devices = [{id: 'usb:5', category: 'usb_device', status: 'connected',
+        headline: 'Phone', subtitle: '', icon: '',
+        sections: {identity: {device_class: 'phone'}}}];
+    const members = [['usb:5', 'Phone'], ['usb:5.1', 'Phone storage']];
+    proxy._emit('DevicesChanged', devicesChanged(4, 'removed', 'usb:5', members,
+        {notable: ['b', true], reason: ['s', 'hotplug']}));
+    await flush();
+    check('onDeviceChange called once', notifier.deviceChangeCalls.length === 1);
+    const [kind, gotMembers, rootInfo] = notifier.deviceChangeCalls[0] ?? [];
+    check("kind is 'removed'", kind === 'removed');
+    check('members carried root first',
+        JSON.stringify(gotMembers) === JSON.stringify(members));
+    check('rootInfo read from the pre-refetch store',
+        rootInfo?.category === 'usb_device' && rootInfo?.deviceClass === 'phone');
+    check('the refetch did replace the list', store.devices.length === 0);
+
+    proxy._emit('DevicesChanged', devicesChanged(5, 'removed', 'usb:6',
+        [['usb:6', 'Mystery']], {notable: ['b', true]}));
+    await flush();
+    check('an unstored root gives rootInfo null',
+        notifier.deviceChangeCalls[1]?.[2] === null);
+}
+
+print('# DevicesChanged added: toast after the refetch settles');
+{
+    const store = makeStore();
+    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true});
+    const {notifier} = await appeared(proxy, {store});
+    proxy.pendingLists.shift()([[]], null); // the appearance snapshot
+    await flush();
+    const base = proxy.listCalls;
+
+    const kbd = ['usb:7', 'usb_device', 'connected', 'Keyboard', '', '',
+        {identity: v('a{sv}', {device_class: v('s', 'keyboard')})}];
+    proxy._emit('DevicesChanged', devicesChanged(3, 'added', 'usb:7',
+        [['usb:7', 'Keyboard']], {notable: ['b', true], reason: ['s', 'hotplug']}));
+    proxy._emit('DevicesChanged', devicesChanged(3, 'added', 'usb:8',
+        [['usb:8', 'Mouse']], {notable: ['b', true], reason: ['s', 'hotplug']}));
+    await flush();
+    check('two added events in one generation share one ListDevices',
+        proxy.listCalls - base === 1);
+    check('no toast before the refetch settles', notifier.deviceChangeCalls.length === 0);
+
+    proxy.pendingLists.shift()([[kbd]], null);
+    await flush();
+    check('one toast per added event', notifier.deviceChangeCalls.length === 2);
+    const [kind, members, rootInfo] = notifier.deviceChangeCalls[0] ?? [];
+    check("kind is 'added'", kind === 'added');
+    check('members carried', JSON.stringify(members) === JSON.stringify([['usb:7', 'Keyboard']]));
+    check('rootInfo read from the post-refetch store',
+        rootInfo?.category === 'usb_device' && rootInfo?.deviceClass === 'keyboard');
+    check('a root missing after the refetch gives rootInfo null',
+        notifier.deviceChangeCalls[1]?.[2] === null);
+}
+
+print('# non-notable events never toast');
+{
+    const proxy = makeProxy(':1.3', '0.13.0');
+    const {notifier} = await appeared(proxy);
+    let g = 10;
+    const cases = [
+        ['added', {notable: ['b', false]}],
+        ['removed', {notable: ['b', false]}],
+        ['added', {}],
+        ['removed', {reason: ['s', 'hotplug']}],
+        ['changed', {notable: ['b', true]}],
+        ['unknown', {notable: ['b', true]}],
+    ];
+    for (const [kind, detail] of cases) {
+        proxy._emit('DevicesChanged', devicesChanged(g++, kind, 'usb:1',
+            [['usb:1', 'Disk']], detail));
+        await flush();
+    }
+    check('no onDeviceChange call', notifier.deviceChangeCalls.length === 0);
+}
+
+print('# DevicesChanged reconnected moves ids, never toasts');
+{
+    const store = makeStore();
+    const proxy = makeProxy(':1.3', '0.13.0');
+    const {notifier} = await appeared(proxy, {store});
+    store.calls.length = 0;
+    proxy._emit('DevicesChanged', devicesChanged(9, 'reconnected', 'usb:4',
+        [['usb:4', 'Dock'], ['usb:4.2', 'Dock NIC']],
+        {notable: ['b', true], reason: ['s', 'hotplug'],
+            previous_ids: ['as', ['usb:3', 'usb:3.2']]}));
+    await flush();
+    const moves = store.callsOf('moveIds');
+    check('store.moveIds called once', moves.length === 1);
+    check('with previous_ids and the member ids',
+        JSON.stringify(moves[0]?.slice(1)) === JSON.stringify(
+            [['usb:3', 'usb:3.2'], ['usb:4', 'usb:4.2']]));
+    check('notifier.onDevicesReconnected called once with the same arrays',
+        notifier.reconnectedCalls.length === 1
+        && JSON.stringify(notifier.reconnectedCalls[0]) === JSON.stringify(
+            [['usb:3', 'usb:3.2'], ['usb:4', 'usb:4.2']]));
+    check('reconnected never toasts', notifier.deviceChangeCalls.length === 0);
+
+    proxy._emit('DevicesChanged', devicesChanged(10, 'reconnected', 'usb:4',
+        [['usb:4', 'Dock']], {notable: ['b', false]}));
+    proxy._emit('DevicesChanged', devicesChanged(11, 'reconnected', 'usb:4',
+        [['usb:4', 'Dock']], {notable: ['b', false], previous_ids: ['s', 'usb:3']}));
+    await flush();
+    check('missing or non-array previous_ids moves nothing',
+        store.callsOf('moveIds').length === 1 && notifier.reconnectedCalls.length === 1);
+}
+
+print('# VerdictChanged refreshes the entry through GetDevice');
+{
+    const store = makeStore();
+    const proxy = makeProxy(':1.3', '0.13.0');
+    const {client} = await appeared(proxy, {store});
+    store.devices = [{id: 'usb:1', category: 'usb_device', status: 'connected',
+        headline: 'Disk', subtitle: '', icon: '', sections: {}}];
+    const verdict = {family: v('s', 'data_rate'), severity: v('s', 'warning')};
+
+    proxy._emit('VerdictChanged', ['usb:1', 'data_rate', 'raised', verdict]);
+    check('GetDeviceRemote called once for the id',
+        proxy.getDeviceCalls.length === 1 && proxy.getDeviceCalls[0][0] === 'usb:1');
+    const fresh = ['usb:1', 'usb_device', 'connected', 'Disk', '', '',
+        {link: v('a{sv}', {speed_mbps: v('u', 480)})}];
+    proxy.getDeviceCalls[0][1]([fresh], null);
+    const replaced = store.callsOf('replaceDevice');
+    check('the reply goes to store.replaceDevice',
+        replaced.length === 1 && replaced[0][1] === fresh);
+
+    proxy._emit('VerdictChanged', ['usb:1', 'data_rate', 'updated', verdict]);
+    check('updated refreshes too', proxy.getDeviceCalls.length === 2);
+    let threw = false;
+    try {
+        proxy.getDeviceCalls[1][1](null,
+            new Error('GDBus.Error:org.usbeehive.Error.NoSuchDevice: usb:9-9'));
+    } catch (_e) { threw = true; }
+    check('NoSuchDevice: no throw', threw === false);
+    check('NoSuchDevice: no replaceDevice', store.callsOf('replaceDevice').length === 1);
+
+    proxy._emit('VerdictChanged', ['usb:1', 'data_rate', 'cleared', verdict]);
+    proxy._emit('VerdictChanged', ['usb:nope', 'data_rate', 'raised', verdict]);
+    check('cleared and unstored ids fetch nothing', proxy.getDeviceCalls.length === 2);
+
+    proxy._emit('VerdictChanged', ['usb:1', 'data_rate', 'raised', verdict]);
+    client._snapshotImmediate();     // a newer snapshot is issued meanwhile
+    proxy.getDeviceCalls[2][1]([fresh], null);
+    check('a reply after a newer snapshot is dropped',
+        store.callsOf('replaceDevice').length === 1);
+    await flush();
+}
+
+print('# an added toast whose refetch settles after the daemon vanished');
+{
+    const store = makeStore();
+    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true});
+    const {client, notifier} = await appeared(proxy, {store});
+    proxy.pendingLists.shift()([[]], null);
+    await flush();
+    proxy._emit('DevicesChanged', devicesChanged(2, 'added', 'usb:7',
+        [['usb:7', 'Keyboard']], {notable: ['b', true]}));
+    await flush();
+    client._onVanished();
+    proxy.pendingLists.shift()([[['usb:7', 'usb_device', 'connected', 'Keyboard', '', '', {}]]], null);
+    await flush();
+    check('no toast after the daemon left', notifier.deviceChangeCalls.length === 0);
+    check('the stale snapshot was dropped too', store.devices.length === 0);
+}
+
+print('# a daemon restart replays nothing');
+{
+    // Devices6 never replays on start (D-11): appearance only snapshots.
+    const store = makeStore();
+    const proxy = makeProxy(':1.3', '0.13.0', {entries: [
+        ['usb:1', 'usb_device', 'connected', 'Disk', '', '', {}]]});
+    const {client, notifier} = await appeared(proxy, {store});
+    client._onVanished();
+    client._onProxyOwnerAcquired();
+    await flush();
+    check('no toast from appearance or restart',
+        notifier.deviceChangeCalls.length === 0 && notifier.verdictCalls.length === 0);
+    check('the restart snapshot landed', store.devices.length === 1);
 }
 
 print('# dbus-client.js structure: the old event path is gone');
