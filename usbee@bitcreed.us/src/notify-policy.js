@@ -17,7 +17,7 @@
 // notification. The headline is stored so the preferences row can name the
 // entry without a daemon lookup (usbeehive DBUS-V6-CONSUMER-SPEC.md 9.2).
 //
-// The two Devices5-era keys, `port-mutes` (`as`, stringified Type-C port
+// The two keys usbee 2.11.0 wrote, `port-mutes` (`as`, stringified Type-C port
 // numbers) and `data-rate-mutes` (`a(ss)`, id and headline), are read once
 // by runVerdictMuteMigration() and never written: they stay in the schema
 // for one release so a downgrade to usbee 2.11.0 still finds its mutes.
@@ -33,10 +33,11 @@
 
 /**
  * Normalise a raw `data-rate-mutes` GSettings value into `[id, headline]`
- * pairs. Tolerates poisoned entries written out-of-band with `gsettings`
- * (a malformed list must never break the notifier or the prefs window).
+ * pairs. Tolerates poisoned entries written out-of-band with `gsettings`.
+ * The only reader left is migratedVerdictMutes(): the key is deprecated and
+ * read once by the migration.
  *
- * @param {*} raw  Result of settings.get_value('data-rate-mutes').deep_unpack().
+ * @param {*} raw  Result of settings.get_value('data-rate-mutes').deepUnpack().
  * @returns {Array<[string, string]>}
  */
 export function dataRateMuteEntries(raw) {
@@ -49,40 +50,6 @@ export function dataRateMuteEntries(raw) {
         out.push([id, typeof headline === 'string' ? headline : '']);
     }
     return out;
-}
-
-/**
- * @param {Array<[string, string]>} entries  From dataRateMuteEntries().
- * @param {string} id                        Daemon device id.
- * @returns {boolean}
- */
-export function isDataRateMuted(entries, id) {
-    return entries.some(([mutedId]) => mutedId === id);
-}
-
-/**
- * Add a mute, idempotently. Returns a NEW array — the caller writes it
- * back to GSettings, which is what makes the prefs list refresh.
- *
- * @param {Array<[string, string]>} entries
- * @param {string} id
- * @param {string} headline  Display name; falls back to the id.
- * @returns {Array<[string, string]>}
- */
-export function withDataRateMute(entries, id, headline) {
-    if (isDataRateMuted(entries, id)) return entries.slice();
-    return [...entries, [id, headline || id]];
-}
-
-/**
- * Remove a mute by id.
- *
- * @param {Array<[string, string]>} entries
- * @param {string} id
- * @returns {Array<[string, string]>}
- */
-export function withoutDataRateMute(entries, id) {
-    return entries.filter(([mutedId]) => mutedId !== id);
 }
 
 // --- verdict-mutes ----------------------------------------------------------
@@ -152,13 +119,13 @@ export function withoutVerdictMute(entries, id, family) {
 }
 
 /**
- * The one-time migration of the Devices5-era mute keys into
+ * The one-time migration of the usbee 2.11.0 mute keys into
  * `verdict-mutes` (usbeehive DBUS-V6-CONSUMER-SPEC.md 9.2 steps 1-4):
  *
  *  1. Start from the current `verdict-mutes`, normalized.
  *  2. Each `port-mutes` string that is a non-negative integer N becomes
  *     (`typec:port<N>`, `charging`, portLabel(N)). The kernel names the
- *     port `port<N>` with the same N Devices5 sent as `port_number`.
+ *     port `port<N>` with the same N usbee 2.11.0 stored as the port number.
  *     Anything else ('abc', '-1', '1.5', '') is skipped.
  *  3. Each `data-rate-mutes` pair (id, headline) becomes (id, `data_rate`,
  *     headline || id); data-rate ids are `usb:` ids on both interfaces.
@@ -285,38 +252,57 @@ export function isNotifiableVerdict(change, verdict) {
         && verdict?.severity === 'warning';
 }
 
+// --- device-change toasts ---------------------------------------------------
+
 /**
- * Should a DeviceAdded / DeviceRemoved signal raise a transient toast?
+ * Should a notable `DevicesChanged` `added` or `removed` event raise a
+ * transient toast?
  *
- * Three gates, in order:
+ * The daemon already decided the event is worth telling: only events with
+ * `detail.notable` true reach the notifier, and usbeehive leaves out
+ * soldered-down roots and resume re-enumeration itself (MIG-08). What is left
+ * here is the user's `device-change-notify-scope`:
  *
- *  1. `device-change-notify-scope`. 'off' suppresses everything; 'power'
- *     keeps only charging-relevant devices; anything else (including a
- *     value this build does not know) default-allows, matching the schema
- *     <choices> guard and the forward-compat intent of CONTEXT 260526-c6p.
- *  2. `port.connect_type == 'hardwired'` — a soldered-down device the user
- *     cannot unplug. These re-enumerate on suspend/resume and under
- *     RESET_RESUME quirks, producing "Disconnected: … / Connected: …" pairs
- *     nobody can act on. Suppressed under every scope.
- *  3. `kind === undefined` — the store had no entry for this id yet, which
- *     is normal for DeviceAdded (the signal races ahead of ListDevices).
- *     Default-allow rather than silently dropping the toast; the hardwired
- *     filter is therefore reliable for Removed (pre-removal lookup) and
- *     only best-effort for Added, where it still catches re-enumeration of
- *     a device the store already knows.
+ *  - 'off' suppresses everything.
+ *  - A null or undefined rootInfo default-allows: the root is not in the
+ *    store snapshot (an added root racing its refetch), and dropping a toast
+ *    for want of a classification would be the worse error.
+ *  - 'power' keeps charging-relevant roots: category `typec_port` (design
+ *    table 4.1), or device class `phone` or `storage` (table 4.3).
+ *  - 'all', and any value this build does not know, default-allow, matching
+ *    the schema <choices> guard.
  *
  * @param {string} scope  Live `device-change-notify-scope` value.
- * @param {?{category: string, deviceClass: string, connectType: string}} kind
+ * @param {?{category: string, deviceClass: ?string}} rootInfo  The root's
+ *   classification from the store, or null.
  * @returns {boolean}
  */
-export function shouldToastDeviceChange(scope, kind) {
+export function shouldToastDeviceChange(scope, rootInfo) {
     if (scope === 'off') return false;
-    if (kind === undefined || kind === null) return true;
-    if (kind.connectType === 'hardwired') return false;
+    if (rootInfo === undefined || rootInfo === null) return true;
     if (scope === 'power') {
-        return kind.category === 'TypeCPort'
-            || kind.deviceClass === 'Phone'
-            || kind.deviceClass === 'Storage';
+        return rootInfo.category === 'typec_port'
+            || rootInfo.deviceClass === 'phone'
+            || rootInfo.deviceClass === 'storage';
     }
     return true;
+}
+
+/**
+ * Who a device-change toast is about: the root member's headline (else its
+ * id) and how many further members the event carried. The caller turns it
+ * into "Connected: X" or "Connected: X and 2 more" under gettext.
+ *
+ * @param {Array<[string, string]>} members  (id, headline), root first.
+ * @returns {?{name: string, more: number}}  null when there is no
+ *   well-formed root to name, and then no toast is raised.
+ */
+export function deviceChangeSubject(members) {
+    if (!Array.isArray(members) || members.length === 0) return null;
+    const root = members[0];
+    if (!Array.isArray(root)) return null;
+    const [id, headline] = root;
+    if (typeof id !== 'string' || id === '') return null;
+    const name = typeof headline === 'string' && headline !== '' ? headline : id;
+    return {name, more: members.length - 1};
 }

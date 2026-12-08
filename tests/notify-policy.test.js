@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // tests/notify-policy.test.js
 //
-// Unit tests of src/notify-policy.js (the data-rate mute list and the
-// connect/disconnect toast discipline), plus the source guard that
-// src/notifier.js tiers the signals through it.
+// Unit tests of src/notify-policy.js (the deprecated data-rate mute list the
+// migration reads, the warning-only verdict gate, and the device-change toast
+// scope and subject), plus source guards that src/notifier.js has one verdict
+// path and one device-change path, and that src/verdict-text.js composes
+// every parity code. The verdict-mutes helpers and the migration have their
+// own suite, tests/verdict-mutes.test.js.
 //
 // Moved verbatim out of tests/forward-compat.test.js in Plan 05-01 so each
 // zero-import policy module has its own suite and the wave-2 plans of Phase
@@ -21,8 +24,8 @@ import System from 'system';
 import GLib from 'gi://GLib';
 
 import {
-    dataRateMuteEntries, isDataRateMuted, isNotifiableVerdict,
-    shouldToastDeviceChange, withDataRateMute, withoutDataRateMute,
+    dataRateMuteEntries, deviceChangeSubject, isNotifiableVerdict,
+    shouldToastDeviceChange,
 } from '../usbee@bitcreed.us/src/notify-policy.js';
 
 let failures = 0;
@@ -43,24 +46,14 @@ function readSource(relPath) {
 
 // --- Notification discipline ------------------------------------------------
 
-print('# notify-policy — data-rate mute list');
+print('# notify-policy — data-rate mute list (read once by the migration)');
 {
     const entries = dataRateMuteEntries([['usb:5-2.1.1', 'USB LAN']]);
     check('entries parse', entries.length === 1);
-    check('muted id is recognised', isDataRateMuted(entries, 'usb:5-2.1.1'));
-    check('another id is not muted', !isDataRateMuted(entries, 'usb:1-4'));
-
-    const added = withDataRateMute(entries, 'usb:1-4', 'Intel AX200 Bluetooth');
-    check('adding a mute grows the list', added.length === 2);
-    check('adding does not mutate the input', entries.length === 1);
-    check('adding twice is idempotent',
-        withDataRateMute(added, 'usb:1-4', 'x').length === 2);
-    check('an empty headline falls back to the id',
-        withDataRateMute([], 'usb:9-9', '')[0][1] === 'usb:9-9');
-    check('removing works', withoutDataRateMute(added, 'usb:1-4').length === 1);
+    check('the pair survives', entries[0][0] === 'usb:5-2.1.1' && entries[0][1] === 'USB LAN');
 
     // Poisoned lists (written out-of-band with `gsettings`) must not throw
-    // and must not blank the preferences window.
+    // and must not break the migration.
     check('a non-array collapses to empty', dataRateMuteEntries('nope').length === 0);
     check('null collapses to empty', dataRateMuteEntries(null).length === 0);
     check('malformed rows are dropped',
@@ -69,33 +62,53 @@ print('# notify-policy — data-rate mute list');
         dataRateMuteEntries([['id-only']])[0][1] === '');
 }
 
-print('# notify-policy — connect/disconnect toast discipline');
+print('# notify-policy — device-change toast scope');
 {
-    const usb = {category: 'UsbDevice', deviceClass: 'Storage', connectType: 'hotplug'};
-    const builtin = {category: 'UsbDevice', deviceClass: 'Bluetooth', connectType: 'hardwired'};
-    check("scope 'off' suppresses everything",
-        shouldToastDeviceChange('off', usb) === false);
-    check("scope 'all' allows a hot-pluggable device",
-        shouldToastDeviceChange('all', usb) === true);
-    // The hardwired filter: a soldered-down device the user cannot unplug,
-    // re-enumerating on suspend/resume, is pure noise.
-    check('hardwired devices never toast, even under scope all',
-        shouldToastDeviceChange('all', builtin) === false);
-    check('hardwired devices never toast under scope power',
-        shouldToastDeviceChange('power', builtin) === false);
-    check("scope 'power' keeps Type-C ports",
-        shouldToastDeviceChange('power',
-            {category: 'TypeCPort', deviceClass: '', connectType: ''}) === true);
-    check("scope 'power' drops a plain HID",
-        shouldToastDeviceChange('power',
-            {category: 'UsbDevice', deviceClass: 'Input', connectType: 'hotplug'}) === false);
-    // DeviceAdded routinely races ahead of ListDevices — default-allow.
-    check('unknown kind default-allows', shouldToastDeviceChange('all', undefined) === true);
-    check('unknown kind still respects off',
-        shouldToastDeviceChange('off', undefined) === false);
+    // rootInfo is {category, deviceClass} from the store snapshot that holds
+    // the root, with Devices6 tokens (design tables 4.1 and 4.3).
+    const disk = {category: 'usb_device', deviceClass: 'storage'};
+    const phone = {category: 'usb_device', deviceClass: 'phone'};
+    const port = {category: 'typec_port', deviceClass: null};
+    const keyboard = {category: 'usb_device', deviceClass: 'keyboard'};
+    const builtinCam = {category: 'usb_device', deviceClass: 'camera'};
+
+    check("scope 'off' suppresses everything", shouldToastDeviceChange('off', disk) === false);
+    check("scope 'off' suppresses an unknown root too",
+        shouldToastDeviceChange('off', null) === false);
+    check("scope 'all' allows any root", shouldToastDeviceChange('all', keyboard) === true);
+    check("scope 'power' keeps typec_port entries", shouldToastDeviceChange('power', port) === true);
+    check("scope 'power' keeps the phone class", shouldToastDeviceChange('power', phone) === true);
+    check("scope 'power' keeps the storage class", shouldToastDeviceChange('power', disk) === true);
+    check("scope 'power' drops a keyboard", shouldToastDeviceChange('power', keyboard) === false);
+    check("scope 'power' drops a hub entry",
+        shouldToastDeviceChange('power', {category: 'hub', deviceClass: 'hub'}) === false);
+    // The root is not in the store (an added root racing its refetch):
+    // default-allow rather than drop the toast.
+    check('a null rootInfo default-allows', shouldToastDeviceChange('all', null) === true);
+    check('an undefined rootInfo default-allows under power',
+        shouldToastDeviceChange('power', undefined) === true);
     // Forward-compat: an unrecognised scope value default-allows, matching
     // the GSettings <choices> guard.
-    check('unknown scope default-allows', shouldToastDeviceChange('someday', usb) === true);
+    check('an unknown scope default-allows', shouldToastDeviceChange('someday', keyboard) === true);
+    // The daemon's `notable` flag decides what is worth a toast (hardwired
+    // roots, resume re-enumeration); the policy has no connect-type rule.
+    check('a connectType field changes nothing',
+        shouldToastDeviceChange('all', {...builtinCam, connectType: 'hardwired'}) === true);
+}
+
+print('# notify-policy — device-change toast subject');
+{
+    check('an empty members array gives no subject', deviceChangeSubject([]) === null);
+    check('a non-array gives no subject', deviceChangeSubject(undefined) === null);
+    const one = deviceChangeSubject([['usb:1-2', 'SanDisk Extreme']]);
+    check('one member names its headline', one?.name === 'SanDisk Extreme' && one?.more === 0);
+    check('an empty headline falls back to the id',
+        deviceChangeSubject([['usb:1-2', '']])?.name === 'usb:1-2');
+    const dock = deviceChangeSubject([['usb:3-1', 'CalDigit TS4'], ['usb:3-1.1', 'Hub'],
+        ['usb:3-1.2', 'NIC']]);
+    check('the root names the toast', dock?.name === 'CalDigit TS4');
+    check('further members are counted', dock?.more === 2);
+    check('a malformed root gives no subject', deviceChangeSubject([[42, 'x']]) === null);
 }
 
 print('# notify-policy — isNotifiableVerdict (warning only)');
@@ -152,6 +165,47 @@ print('# notifier.js has one verdict path');
     // when (an unknown code) and how (plain text) it may be shown.
     check('notifier.js never reads verdict.summary or verdict.detail',
         !/verdict\??\.(summary|detail)\b/.test(src));
+}
+
+print('# notifier.js has two event entry points and no old path');
+{
+    const src = readSource('usbee@bitcreed.us/src/notifier.js');
+    check('notifier.js defines onDeviceChange(kind, members, rootInfo)',
+        src.includes('onDeviceChange(kind, members, rootInfo) {'));
+    check('notifier.js defines onDevicesReconnected(previousIds, ids)',
+        src.includes('onDevicesReconnected(previousIds, ids) {'));
+    check('notifier.js keeps onDaemonVanished', src.includes('onDaemonVanished() {'));
+    for (const msgid of ['Connected: %s', 'Disconnected: %s',
+        'Connected: %s and 1 more', 'Connected: %s and %d more',
+        'Disconnected: %s and 1 more', 'Disconnected: %s and %d more'])
+        check(`notifier.js carries the msgid '${msgid}'`, src.includes(`_('${msgid}')`));
+    const changeBody = methodBody(src, 'onDeviceChange(kind, members, rootInfo) {');
+    check("onDeviceChange reads 'device-change-notify-scope' live",
+        changeBody.includes("get_string('device-change-notify-scope')"));
+    check('onDeviceChange delegates to shouldToastDeviceChange',
+        changeBody.includes('shouldToastDeviceChange(scope, rootInfo)'));
+    check('device-change toasts stay out of the persistent map',
+        !changeBody.includes('this._notifications.set('));
+    const movedBody = methodBody(src, 'onDevicesReconnected(previousIds, ids) {');
+    check('onDevicesReconnected moves the mutes through withMovedVerdictMuteIds',
+        movedBody.includes('withMovedVerdictMuteIds('));
+
+    // The deleted names are assembled from pieces, so this file holds no
+    // literal of them for a later grep to trip on.
+    const gone = [
+        ['onDaemon', 'Appeared'], ['SUPPRESSION', '_WINDOW_US'], ['_suppress', 'Until'],
+        ['onCapability', 'Degraded'], ['onCapability', 'Restored'],
+        ['onDataRate', 'Degraded'], ['onDataRate', 'Restored'],
+        ['onDevice', 'Added'], ['onDevice', 'Removed'], ['_emitDevice', 'Change'],
+        ['_emit', 'Degraded'], ['_emitDataRate', 'Degraded'],
+        ['_muteBy', 'Port'], ['_muteBy', 'Id'], ['_add', 'Actions'],
+    ].map(([a, b]) => a + b);
+    for (const name of gone)
+        check(`notifier.js no longer contains ${name}`, !src.includes(name));
+    check('notifier.js reads neither old mute key',
+        !src.includes("'port-" + "mutes'") && !src.includes("'data-rate-" + "mutes'"));
+    check('the old per-port and per-device mute msgids are gone',
+        !src.includes('for this ' + 'port again') && !src.includes('for this ' + 'device again'));
 }
 
 print('# verdict-text.js covers every parity code');
