@@ -5,16 +5,16 @@ milestone_name: Devices6 (in progress)
 current_phase: 05
 current_phase_name: Migration core
 status: executing
-stopped_at: Completed 05-02-PLAN.md
-last_updated: "2026-12-08T23:04:39.926Z"
+stopped_at: Completed 05-03-PLAN.md
+last_updated: "2026-12-08T23:10:41.020Z"
 last_activity: 2026-12-08
 last_activity_desc: Phase 05 execution started
-state_head: b848b5a65ca6653fae1b74d6a295249a7c2ed15c
+state_head: b6a70ea987f28aba55b88be1b3a6194405e2c51a
 progress:
   total_phases: 4
   completed_phases: 0
   total_plans: 7
-  completed_plans: 2
+  completed_plans: 3
   percent: 0
 ---
 
@@ -33,7 +33,7 @@ progress:
 ## Current Position
 
 Phase: 05 (Migration core) — EXECUTING
-Plan: 3 of 7
+Plan: 4 of 7
 Status: Ready to execute
 Last activity: 2026-12-08 — Phase 05 execution started
 
@@ -56,6 +56,7 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 | Phase 260910-r46 P01 | 1m 33s | 3 tasks | 2 files |
 | Phase 05 P01 | 6min | 3 tasks | 14 files |
 | Phase 05 P02 | 7min | 3 tasks | 10 files |
+| Phase 05 P03 | 6min | 2 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -105,8 +106,8 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 
 ## Session Continuity
 
-**Last session:** 2026-12-08T23:04:39.853Z
-**Stopped at:** Completed 05-02-PLAN.md
+**Last session:** 2026-12-08T23:10:40.939Z
+**Stopped at:** Completed 05-03-PLAN.md
 **Resume file:** None
 
 ### Latest Session
@@ -205,3 +206,6 @@ Consumer spec section 10 steps 1-10 give the dependency order for the plans insi
 - [Phase 05]: 05-02: store list logic split into bare-gjs src/store-mutations.js; DeviceStore.applyVerdict/moveIds/replaceDevice delegate (inferred)
 - [Phase 05]: 05-02: _onVanished bumps _snapshotSeq and a _lifecycle counter, since the proxy is reused across restarts (D-07)
 - [Phase 05]: 05-02: dbus-client.js may import gi:// plus zero-import modules (daemon-status.js, wire-unpack.js)
+- [Phase 05]: 05-03: topology.parent_id and topology.hub_depth_raw HIDDEN (planner choice, inferred)
+- [Phase 05]: 05-03: formatTypedValue appends units to finite numbers only; objects and object arrays render as never-throwing JSON
+- [Phase 05]: 05-03: brand/spec token labels (USB 3.2 Gen 1, Gen 2x1, 1.5 A) go through gettext with a leave-as-is Translators note

@@ -20,7 +20,7 @@ here; the coordinator cuts it after the phases.
 - [x] **MIG-01**: `dbus-iface.xml`, the `IFACE_XML` literal and `INTERFACE_NAME` in `src/dbus-client.js`, and the proxy in `prefs.js` target `org.usbeehive.Devices6`; no Devices5 path or dual-interface logic remains anywhere
 - [x] **MIG-02**: `MIN_USBEEHIVE_VERSION` is `'0.13.0'` and `IFACE_GENERATION` is `6`; an older daemon lands in the existing "Daemon out of date" state with an `UPDATE_CMD` that installs a Devices6 daemon
 - [x] **MIG-03**: `unpackDeviceEntry` destructures the six core strings and unpacks `a{sv}` sections once through a zero-import `recursiveUnpack()` helper; no consumer indexes tuple positions or parses stringified numbers; `deriveTileText`, `deriveSubtitle`, `hasIssue` and `device-icon.js` read typed `power.*`, `typec.*`, `identity.device_class` and the `charging` verdict
-- [ ] **MIG-04**: `property-policy.js` tier sets and `label-table.js` (`LABEL_SPECS`, `UNIT_BY_KEY`, value tables, `formatValueForKey`) are keyed by `section.key` with typed values; the popover property loop iterates flattened sections; unknown keys still render verbatim
+- [x] **MIG-04**: `property-policy.js` tier sets and `label-table.js` (`LABEL_SPECS`, `UNIT_BY_KEY`, value tables, `formatValueForKey`) are keyed by `section.key` with typed values; the popover property loop iterates flattened sections; unknown keys still render verbatim
 - [ ] **MIG-05**: `link-verdict.js` reads the daemon's `data_rate`, `data_link` and `hub_power` verdicts (`code`, `severity`, `culprit`, `facts`) and typed `link` / `topology` keys; `deriveConnectorHint`, `PEER_STATES_KNOWN`, speed constants, the `usb_link_degraded` check, hub over-budget derivation, `propsOf`/`intProp` and comma splitting are deleted
 - [ ] **MIG-06**: GSettings gains `verdict-mutes` (`a(sss)`: id, family, headline) and `verdict-mutes-migrated`; `port-mutes` and `data-rate-mutes` are deprecated; a one-time migration (consumer spec 9.2) fills `verdict-mutes` in `extension.js` or the notifier and in `prefs.js`, and `prefs.js` lists the muted verdicts
 - [ ] **MIG-07**: `notifier.js` has one verdict entry point keyed and muted on (`id`, `family`), notifies on severity `warning` only, with gettext text built from the verdict `code` and `facts` (never the daemon's English); the two old notification paths and their mute helpers are deleted
@@ -291,7 +291,7 @@ All v1.0, v1.1, v2.0 and v3.0 requirements are mapped to exactly one phase by th
 | MIG-01 | Phase 5 | Complete |
 | MIG-02 | Phase 5 | Complete |
 | MIG-03 | Phase 5 | Complete |
-| MIG-04 | Phase 5 | Pending |
+| MIG-04 | Phase 5 | Complete |
 | MIG-05 | Phase 5 | Pending |
 | MIG-06 | Phase 5 | Pending |
 | MIG-07 | Phase 5 | Pending |
