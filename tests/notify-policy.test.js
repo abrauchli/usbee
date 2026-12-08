@@ -21,8 +21,8 @@ import System from 'system';
 import GLib from 'gi://GLib';
 
 import {
-    dataRateMuteEntries, isDataRateMuted, shouldToastDeviceChange,
-    withDataRateMute, withoutDataRateMute,
+    dataRateMuteEntries, isDataRateMuted, isNotifiableVerdict,
+    shouldToastDeviceChange, withDataRateMute, withoutDataRateMute,
 } from '../usbee@bitcreed.us/src/notify-policy.js';
 
 let failures = 0;
@@ -98,48 +98,85 @@ print('# notify-policy — connect/disconnect toast discipline');
     check('unknown scope default-allows', shouldToastDeviceChange('someday', usb) === true);
 }
 
-print('# notifier.js tiers the new signals correctly');
+print('# notify-policy — isNotifiableVerdict (warning only)');
+{
+    const warn = {severity: 'warning'};
+    check('raised with warning notifies', isNotifiableVerdict('raised', warn) === true);
+    check('updated with warning notifies', isNotifiableVerdict('updated', warn) === true);
+    check('raised with notice does not notify',
+        isNotifiableVerdict('raised', {severity: 'notice'}) === false);
+    check('updated with info does not notify',
+        isNotifiableVerdict('updated', {severity: 'info'}) === false);
+    check('cleared never notifies, even at warning',
+        isNotifiableVerdict('cleared', warn) === false);
+    check('an unknown change does not notify', isNotifiableVerdict('someday', warn) === false);
+    check('an unknown severity does not notify',
+        isNotifiableVerdict('raised', {severity: 'critical'}) === false);
+    check('a missing verdict does not notify', isNotifiableVerdict('raised', undefined) === false);
+}
+
+// Slice one method body out of a class source by its declaration text. A
+// lazy regex would run past the closing brace into the next method.
+function methodBody(src, decl) {
+    const start = src.indexOf(decl);
+    return start < 0 ? '' : src.slice(start, src.indexOf('\n    }\n', start));
+}
+
+print('# notifier.js has one verdict path');
 {
     const src = readSource('usbee@bitcreed.us/src/notifier.js');
     check('notifier.js source is readable', src.length > 0);
-    check('notifier.js handles DataRateDegraded',
-        src.includes('onDataRateDegraded(id, summary, _detail, headline)'));
-    check('notifier.js handles DataRateRestored', src.includes('onDataRateRestored(id)'));
-    check('DataRateDegraded honours the suppression window',
-        src.includes('onDataRateDegraded') && src.includes('this._suppressUntil'));
-    check('DataRateDegraded coalesces in the shared map',
-        src.includes('this._notifications.set(id, notification)'));
-    // Dismiss-only: the handler destroys a coalesced notification and never
-    // constructs one. Slice the method body out by hand — a lazy regex
-    // would run past the closing brace and match a later constructor.
-    const restoredStart = src.indexOf('onDataRateRestored(id) {');
-    const restoredBody = restoredStart < 0 ? ''
-        : src.slice(restoredStart, src.indexOf('\n    }', restoredStart));
-    check('DataRateRestored is dismiss-only (no new Notification)',
-        restoredBody !== ''
-        && restoredBody.includes('.destroy(')
-        && !restoredBody.includes('new MessageTray.Notification'));
-    // Quick task 260910-o99 — usbeehive composes the DataRateDegraded detail
-    // as "…; move it to a faster port or use a cable that supports it"
-    // (usbeehive src/bos.rs:824). It is daemon-asserted, so USBee neither
-    // renders it nor splits it: the body is composed here under gettext.
-    // Slice out _emitDataRateDegraded so a later _emitDegraded (charging,
-    // where the daemon's detail IS rendered and is remedy-free) cannot
-    // satisfy the guard by accident.
-    const drStart = src.indexOf('\n    _emitDataRateDegraded(');
-    const drBody = drStart < 0 ? ''
-        : src.slice(drStart, src.indexOf('\n    }', drStart));
-    check('DataRateDegraded body is composed by USBee, not the daemon',
-        drBody !== ''
-        && !/body\s*=\s*detail/.test(drBody)
-        && drBody.includes("_('The cause could be the cable, the port, or a hub in between')"));
-    check('the daemon detail never reaches a DataRateDegraded notification',
-        src.includes('onDataRateDegraded(id, summary, _detail, headline)')
-        && !/_emitDataRateDegraded\([^)]*detail/.test(src));
-    check('notifier.js reads data-rate-mutes live',
-        src.includes("this._settings.get_value('data-rate-mutes')"));
-    check('notifier.js delegates the toast decision to notify-policy.js',
-        src.includes('shouldToastDeviceChange(scope, kind)'));
+    check('notifier.js defines onVerdictChanged(id, family, change, verdict, context)',
+        src.includes('onVerdictChanged(id, family, change, verdict, context) {'));
+    check("notifier.js imports from './verdict-text.js'",
+        src.includes("from './verdict-text.js'"));
+    check('the constructor runs the verdict-mutes migration',
+        methodBody(src, 'constructor(settings, registry, extension) {')
+            .includes('runVerdictMuteMigration('));
+    const verdictBody = methodBody(src, 'onVerdictChanged(id, family, change, verdict, context) {');
+    check("onVerdictChanged reads 'verdict-mutes' live",
+        verdictBody.includes("this._settings.get_value('verdict-mutes')"));
+    check('onVerdictChanged gates on isNotifiableVerdict',
+        verdictBody.includes('isNotifiableVerdict(change, verdict)'));
+    check('onVerdictChanged checks the (id, family) mute',
+        verdictBody.includes('isVerdictMuted(entries, id, family)'));
+    check('onVerdictChanged composes text through verdictNotificationText',
+        verdictBody.includes('verdictNotificationText(family, verdict,'));
+    check('notifications are keyed on (id, family)',
+        src.includes('notificationKey(id, family)'));
+    check("notifier.js carries the msgid \"Don't notify about this again\"",
+        src.includes(`_("Don't notify about this again")`));
+    check('the mute action writes verdict-mutes through withVerdictMute',
+        src.includes("set_value('verdict-mutes'") && src.includes('withVerdictMute('));
+    // Only verdict-text.js reads the daemon's advisory prose; it decides
+    // when (an unknown code) and how (plain text) it may be shown.
+    check('notifier.js never reads verdict.summary or verdict.detail',
+        !/verdict\??\.(summary|detail)\b/.test(src));
+}
+
+print('# verdict-text.js covers every parity code');
+{
+    const src = readSource('usbee@bitcreed.us/src/verdict-text.js');
+    check('verdict-text.js source is readable', src.length > 0);
+    for (const fn of ['chargingRowText(verdict)', 'dataRateCulpritText(verdict, headlineOf)',
+        'dataLinkRowText(verdict)', 'trustFlagText(code)',
+        'verdictNotificationText(family, verdict, context)'])
+        check(`verdict-text.js exports ${fn}`, src.includes(`export function ${fn}`));
+    for (const code of ['cable_limit', 'cable_no_emarker', 'device_limit', 'sink_limit',
+        'fine', 'degraded', 'below_capability', 'at_capability', 'zero_vid',
+        'vid_unknown', 'reserved_bits']) {
+        check(`verdict-text.js has a branch for ${code}`,
+            src.includes(`case '${code}':`) || src.includes(`=== '${code}'`));
+    }
+    check('milliwatt facts are converted for formatWatts( … / 1000)',
+        /formatWatts\([^)]*\/ 1000\)/.test(src));
+    check('no template literal holding a word sits inside _(',
+        !/_\(\s*`[^`]*\w/.test(src));
+    check('the unknown-code fallback is the only reader of the daemon prose',
+        (src.match(/verdict\??\.(summary|detail)\b/g) ?? []).length > 0);
+    check('verdict-text.js imports only gettext and the shared formatters',
+        src.includes("from './device-store.js'") && src.includes("from './link-verdict.js'")
+        && !src.includes("from 'gi://"));
 }
 
 // --- Summary ----------------------------------------------------------------

@@ -270,6 +270,22 @@ export function runVerdictMuteMigration(settings, toVariant, portLabel) {
 }
 
 /**
+ * Does a VerdictChanged event deserve a notification? Only a verdict raised
+ * or updated at severity `warning` does (design 7.1; consumer spec section 2
+ * item 6). Everything else — `cleared`, or an update to `notice` or `info` —
+ * means any live notification for the pair should go away. `info` and
+ * `notice` reach the tile and popover only.
+ *
+ * @param {string} change  'raised' | 'updated' | 'cleared'.
+ * @param {?object} verdict  Plain JS verdict.
+ * @returns {boolean}
+ */
+export function isNotifiableVerdict(change, verdict) {
+    return (change === 'raised' || change === 'updated')
+        && verdict?.severity === 'warning';
+}
+
+/**
  * Should a DeviceAdded / DeviceRemoved signal raise a transient toast?
  *
  * Three gates, in order:

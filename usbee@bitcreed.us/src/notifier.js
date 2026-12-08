@@ -55,8 +55,18 @@ import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js'
 
 // The mute-list and scope decisions live in a zero-import module so bare-gjs
 // CI can unit-test them; this file cannot be loaded outside gnome-shell.
-import {dataRateMuteEntries, isDataRateMuted, shouldToastDeviceChange,
-    withDataRateMute} from './notify-policy.js';
+import {dataRateMuteEntries, isDataRateMuted, isNotifiableVerdict,
+    isVerdictMuted, runVerdictMuteMigration, shouldToastDeviceChange,
+    verdictMuteEntries, withDataRateMute, withVerdictMute} from './notify-policy.js';
+// Every verdict title and body is composed there, under gettext, from the
+// verdict's code and facts. This file never reads the verdict's summary or
+// detail prose itself.
+import {verdictNotificationText} from './verdict-text.js';
+
+// Persistent notifications are keyed on the (id, family) pair. NUL cannot
+// occur in a D-Bus string, so the joined key is unambiguous.
+const KEY_SEPARATOR = '\u0000';
+const notificationKey = (id, family) => id + KEY_SEPARATOR + family;
 
 // 2.5 s in microseconds (GLib.get_monotonic_time units). Drops the burst
 // of CapabilityDegraded events that the daemon may replay immediately
@@ -86,6 +96,125 @@ export class Notifier {
         this._source = null;
         // Monotonic deadline; events with now < _suppressUntil are dropped.
         this._suppressUntil = 0;
+
+        // One-time move of port-mutes / data-rate-mutes into verdict-mutes
+        // (consumer spec 9.2), before the client subscribes. prefs.js runs
+        // it too; verdict-mutes-migrated makes the second run a no-op. A
+        // failure leaves the old keys untouched and retries next enable.
+        try {
+            runVerdictMuteMigration(this._settings,
+                list => new GLib.Variant('a(sss)', list),
+                n => _('USB-C Port %d').format(n));
+        } catch (e) {
+            logError(e, 'USBee: verdict-mutes migration failed');
+        }
+    }
+
+    /**
+     * VerdictChanged, forwarded by DBusClient (design 8.1). The single path
+     * for every verdict family: one persistent notification per (id,
+     * family), raised or updated in place for a `warning`, dismissed on
+     * `cleared` or a downgrade below `warning` (consumer spec section 2
+     * item 6). `info` and `notice` never notify.
+     *
+     * @param {string} id       Daemon entry id.
+     * @param {string} family   Verdict family token.
+     * @param {string} change   'raised' | 'updated' | 'cleared'.
+     * @param {object} verdict  Plain JS {family, code, severity, culprit,
+     *   summary, detail?, facts, since_generation}.
+     * @param {{headline: string, portNumber: ?number,
+     *   headlineOf: function(string): ?string}} context
+     */
+    onVerdictChanged(id, family, change, verdict, context) {
+        if (typeof id !== 'string' || typeof family !== 'string') return;
+        const key = notificationKey(id, family);
+
+        if (!isNotifiableVerdict(change, verdict)) {
+            // The notification's own 'destroy' handler drops the map entry.
+            this._notifications.get(key)?.destroy(
+                MessageTray.NotificationDestroyedReason.SOURCE_CLOSED);
+            return;
+        }
+
+        // LIVE read — never cache (RESEARCH §Pitfall G / §Pattern 2).
+        const entries = verdictMuteEntries(
+            this._settings.get_value('verdict-mutes').deepUnpack());
+        if (isVerdictMuted(entries, id, family)) {
+            this._notifications.get(key)?.destroy(
+                MessageTray.NotificationDestroyedReason.SOURCE_CLOSED);
+            return;
+        }
+
+        // Plain text only: the title and body go into GObject properties
+        // with body markup left off (the default), never Pango markup
+        // (threat T-05-12).
+        const {title, body} = verdictNotificationText(family, verdict, context ?? {});
+
+        const existing = this._notifications.get(key);
+        if (existing) {
+            // GNOME 46 removed Notification.update(); set the GObject
+            // properties and notify::title / notify::body re-render the tray
+            // item. The actions persist from construction.
+            existing.title = title;
+            existing.body = body;
+            return;
+        }
+
+        const source = this._ensureSource();
+        // NORMAL: a warning verdict is informational, not safety-critical.
+        // HIGH would override Do Not Disturb; LOW would suppress the banner.
+        const notification = new MessageTray.Notification({
+            source,
+            title,
+            body,
+            iconName: 'drive-harddisk-usb-symbolic',
+            urgency: MessageTray.Urgency.NORMAL,
+        });
+
+        const headline = typeof context?.headline === 'string' && context.headline !== ''
+            ? context.headline : id;
+        // UI-SPEC §Focal-Point — primary mute first, secondary prefs second.
+        notification.addAction(_("Don't notify about this again"), () => {
+            this._muteVerdict(id, family, headline);
+        });
+        // When the screen is locked the Shell silently refuses to open the
+        // prefs window; this action surface is outside our gating reach
+        // (RESEARCH §Pitfall K).
+        notification.addAction(_('Open Preferences'), () => {
+            this._extension.openPreferences();
+        });
+
+        // Identity check — a stale destroy callback must not clobber a newer
+        // entry that already replaced this one (RESEARCH §Pitfall C).
+        notification.connect('destroy', () => {
+            if (this._notifications.get(key) === notification)
+                this._notifications.delete(key);
+        });
+
+        this._notifications.set(key, notification);
+        source.addNotification(notification);
+    }
+
+    /**
+     * Mute one (id, family) pair: write it to verdict-mutes with the
+     * headline the preferences row will show, then dismiss the notification.
+     *
+     * @param {string} id
+     * @param {string} family
+     * @param {string} headline
+     */
+    _muteVerdict(id, family, headline) {
+        const entries = verdictMuteEntries(
+            this._settings.get_value('verdict-mutes').deepUnpack());
+        // Defensive — the user could double-click the action button.
+        if (!isVerdictMuted(entries, id, family)) {
+            this._settings.set_value('verdict-mutes',
+                new GLib.Variant('a(sss)', withVerdictMute(entries, id, family, headline)));
+        }
+        // The user's intent is "make this go away now". The map entry is
+        // cleared by the destroy handler.
+        this._notifications.get(notificationKey(id, family))?.destroy(
+            MessageTray.NotificationDestroyedReason.SOURCE_CLOSED);
     }
 
     onDaemonAppeared() {
