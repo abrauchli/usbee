@@ -26,7 +26,7 @@ here; the coordinator cuts it after the phases.
 - [x] **MIG-07**: `notifier.js` has one verdict entry point keyed and muted on (`id`, `family`), notifies on severity `warning` only, with gettext text built from the verdict `code` and `facts` (never the daemon's English); the two old notification paths and their mute helpers are deleted
 - [x] **MIG-08**: Device-change toasts come from `DevicesChanged` `added` / `removed` events with `detail.notable` true, titled from `members`; `SUPPRESSION_WINDOW_US`, the daemon-appeared window and the hardwired-connect gate (`kindOf`) are deleted; the `device-change-notify-scope` preference still applies
 - [x] **MIG-09**: `dbus-client.js` subscribes `VerdictChanged` and `DevicesChanged`, applies verdicts to the store in place, refetches via `_snapshotImmediate()` only on a newer `generation` (reset to 0 on daemon appearance), moves per-id state and `verdict-mutes` ids on `reconnected`, and adds `GetDevice`; the client debounce and the seven Devices5 subscriptions are deleted
-- [ ] **MIG-10**: The popover and tile render with feature parity on Devices6: charging rows from the `charging` verdict, the trust row from `trust.state` / `trust.flags`, the USB ID row and "Driver: not bound" by key absence, link / hub / alt-mode blocks, transport pills from `typec.*_active` and `link.speed_mbps`, the PDO list from `power.pdos`, the hub-depth caption, `topology.via` grouping, and verdict-token tile classes
+- [x] **MIG-10**: The popover and tile render with feature parity on Devices6: charging rows from the `charging` verdict, the trust row from `trust.state` / `trust.flags`, the USB ID row and "Driver: not bound" by key absence, link / hub / alt-mode blocks, transport pills from `typec.*_active` and `link.speed_mbps`, the PDO list from `power.pdos`, the hub-depth caption, `topology.via` grouping, and verdict-token tile classes
 - [x] **MIG-11**: The full usbee test suites pass against the Devices6 shape with no Devices5 fixture left, including mute-migration, unpack, forward-compat (unknown tokens and missing keys) and gate cases
 
 ### Charging (CHG)
@@ -297,7 +297,7 @@ All v1.0, v1.1, v2.0 and v3.0 requirements are mapped to exactly one phase by th
 | MIG-07 | Phase 5 | Complete |
 | MIG-08 | Phase 5 | Complete |
 | MIG-09 | Phase 5 | Complete |
-| MIG-10 | Phase 5 | Pending |
+| MIG-10 | Phase 5 | Complete |
 | MIG-11 | Phase 5 | Complete |
 | CHG-01 | Phase 6 | Pending |
 | CHG-02 | Phase 6 | Pending |
