@@ -483,6 +483,11 @@ export function resolveHeadline(device) {
  * malformed wire, and a 5-digit ID would be an invention). A wrong ID is
  * worse than no ID (WR-05 discipline).
  *
+ * Absence, not zero, is the sentinel. The previous interface hardcoded the
+ * pair to 0 on Type-C port entries, so 0000:0000 used to mean "no ID";
+ * Devices6 leaves the keys out instead (consumer spec section 2 item 11),
+ * so a present 0 is a real descriptor value and is shown.
+ *
  * Total by construction: `undefined` in, '' out, never a throw. This runs
  * inside gnome-shell's own process (quick task 260915-ikd).
  *
@@ -495,7 +500,6 @@ export function formatUsbId(device) {
     const pid = identity.product_id;
     if (!Number.isInteger(vid) || !Number.isInteger(pid)) return '';
     if (vid < 0 || pid < 0 || vid > 0xffff || pid > 0xffff) return '';
-    if (vid === 0 && pid === 0) return '';
     const hex = n => n.toString(16).padStart(4, '0');
     return `${hex(vid)}:${hex(pid)}`;
 }
@@ -678,4 +682,113 @@ export function deriveCapabilityTile(devices) {
  */
 function rankNegotiated(entry) {
     return entry.negotiatedMbps === null ? -1 : entry.negotiatedMbps;
+}
+
+// Upper bound on the parent_id walk in deriveTopologyInfo(). USB allows at
+// most 5 tiers of hubs below a root port, so 16 is far past any real tree;
+// a longer chain is a malformed wire, and the walk gives up rather than
+// keep the Shell's main loop busy (threat T-05-08).
+const MAX_TREE_WALK = 16;
+
+/**
+ * Look an entry up in the store's id map, tolerating a missing map.
+ *
+ * @param {?Map<string, object>} byId
+ * @param {string} id
+ * @returns {object|undefined}
+ */
+function lookup(byId, id) {
+    return byId !== null && typeof byId?.get === 'function'
+        ? byId.get(id) : undefined;
+}
+
+/**
+ * Where an entry sits in the USB tree, for the detail panel's captions.
+ *
+ * - `hubDepthExternal` is `topology.hub_depth_external`: the hubs between
+ *   the device and its root port, built-in hubs excluded (consumer spec
+ *   section 6). With hubs hidden, the popover says "Connected through N
+ *   hubs" from it, so hiding the hub rows does not hide that hubs are in the
+ *   path. It is null when the daemon cannot tell built-in hubs apart, and it
+ *   NEVER falls back to `topology.hub_depth_raw`, whose built-in hubs the
+ *   user can neither see nor act on.
+ * - `viaId` is the entry's own `topology.via`, else the `topology.via` of
+ *   its tree top: follow `topology.parent_id` through the store until an
+ *   entry has none (consumer spec section 7). That anchor is the
+ *   Thunderbolt router, or the Type-C port, a separate xHCI tree hangs off.
+ * - `viaHeadline` is the anchor entry's headline from the store, or null
+ *   when the store does not hold it.
+ *
+ * No id string is ever parsed: ids are opaque keys, and the tree is learned
+ * from `topology.parent_id` alone. The walk is bounded by MAX_TREE_WALK and
+ * by a visited set, so a cyclic chain terminates; a cycle, an over-long
+ * chain or a parent the store does not hold all mean "tree top unknown",
+ * and the anchor is null.
+ *
+ * Inferred (05-RESEARCH Open Question 1): only the generic tree-top caption
+ * ships in Phase 05. usbeehive 0.13.0 publishes `topology.via` on
+ * `typec_port` and `display` entries and on no USB entry, so on USB rows
+ * this stays inert until the daemon joins a dock tree to its router;
+ * grouping displays and Thunderbolt trees is Phase 07's (DSP-02, TB-02).
+ *
+ * @param {object} device  Unpacked store entry.
+ * @param {?Map<string, object>} byId  The store's entries by id.
+ * @returns {{hubDepthExternal: ?number, viaId: ?string, viaHeadline: ?string}}
+ */
+export function deriveTopologyInfo(device, byId) {
+    const topology = sectionOf(device, 'topology') ?? {};
+    let viaId = stringOrNull(topology.via);
+
+    if (viaId === null) {
+        const visited = new Set();
+        if (typeof device?.id === 'string')
+            visited.add(device.id);
+        let current = device;
+        for (let step = 0; step < MAX_TREE_WALK; step++) {
+            const currentTopology = sectionOf(current, 'topology') ?? {};
+            const parentId = stringOrNull(currentTopology.parent_id);
+            if (parentId === null) {
+                viaId = stringOrNull(currentTopology.via);
+                break;
+            }
+            if (visited.has(parentId))
+                break;
+            visited.add(parentId);
+            current = lookup(byId, parentId);
+            if (current === undefined)
+                break;
+        }
+    }
+
+    return {
+        hubDepthExternal: numberOrNull(topology.hub_depth_external),
+        viaId,
+        viaHeadline: viaId === null
+            ? null : stringOrNull(lookup(byId, viaId)?.headline),
+    };
+}
+
+/**
+ * The `data_link` verdict that belongs to a Type-C port.
+ *
+ * `data_link` judges the link on a port (host, cable, hub and device
+ * ceilings against the active rate) but lives on the entry directly
+ * attached to that port, which the `typec_port` entry names through
+ * `topology.usb_device_id` (design spec 7.2). This reads that id as an
+ * opaque key, looks the entry up in the store, and returns its verdict.
+ *
+ * Inferred (05-RESEARCH Open Question 3): in Phase 05 the popover renders
+ * the `cable_limit` code from this as the parity replacement for v2.11.0's
+ * "Cable data limit" row, which read a property the daemon no longer
+ * publishes. The rest of the family renders in Phase 07 (TB-03).
+ *
+ * @param {object} port  Unpacked `typec_port` store entry.
+ * @param {?Map<string, object>} byId  The store's entries by id.
+ * @returns {object|undefined}  The verdict, else undefined.
+ */
+export function dataLinkForPort(port, byId) {
+    const usbId = stringOrNull(sectionOf(port, 'topology')?.usb_device_id);
+    if (usbId === null)
+        return undefined;
+    return verdictOf(lookup(byId, usbId), 'data_link');
 }
