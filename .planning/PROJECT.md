@@ -15,48 +15,44 @@ the [`usbeehive`](https://github.com/) daemon (sibling project at
 A GNOME-native, glanceable answer to "is this the fast port?" and
 "why is my laptop charging slowly?" — without opening a terminal.
 
-## Current Milestone: v2.0 Devices2 wire-shape migration
+## Current Milestone: v3.0 Devices6
 
-**Goal:** Cut over to usbeehive's `org.usbeehive.Devices2` interface —
-delete every prose-parsing regex in USBee in favour of the structured
-top-level fields the daemon now emits. Hard cut, no backwards
-compatibility with `Devices1`. Ships as USBee v2.0.0 with a minimum
-usbeehive version constant and the first EGO submission.
+**Goal:** Cut over to usbeehive 0.13's `org.usbeehive.Devices6`
+interface and use what it newly publishes: structured verdicts, a
+battery-aware charging story, new entry kinds and fault reporting.
+Hard cut, no `Devices5` path and no dual-interface logic. Ships as
+USBee 3.0.0 requiring usbeehive 0.13.0 or later (the release itself is
+cut by the coordinator after the phases, not planned as a phase).
+
+**Inputs:** `.planning/MILESTONE-INPUT-usbeehive-0.13-handover.md`
+(primary brief), `../usbeehive/.planning/specs/DBUS-V6-CONSUMER-SPEC.md`
+(section 10 = ordered change list, 3 = deletions, 9 = transition and
+mute migration), `../usbeehive/.planning/specs/DBUS-V6-DESIGN-SPEC.md`
+(interface contract).
 
 **Target features:**
-- Bump `IFACE_XML` / `dbus-iface.xml` to `org.usbeehive.Devices2` and
-  the new 19-field tuple shape; rewrite `unpackDeviceEntry` accordingly
-- Delete the regex layer: `parseWatts` / `parseDirection` /
-  `parseLinkSpeed` / `USB_VERSION_RE` + the WR-03 lookahead patch /
-  `DIAG_PHRASES` substring scan / `keyForBullet` regex / `KEYWORD_MAP`
-  headline scan — every consumer reads structured fields directly
-- New `src/label-table.js` maps the daemon's machine-key vocabulary
-  (`serial`, `mount`, `drivers`, `data_role`, `power_mode`,
-  `pd_revision`, `plug_orientation`, `pd_contract`, `cable_speed`,
-  `cable_current`, `cable_max_power`, `cable_type`, `cable_vendor`,
-  `charger_max`, `usb_power_ma`) to gettext-wrapped display labels;
-  unknown keys render verbatim
-- `device_class` enum → symbolic-icon lookup table replacing the
-  headline substring scan; defensive `SYMBOLIC_ICON_RE` guard retained
-- Daemon-version gate: read `Version` property on proxy-ready and show
-  a dedicated "Daemon out of date — please update usbeehive" empty
-  state (distinct from "Daemon not running") if below the pinned
-  minimum
-- New UX surfaces for fields the v1 wire couldn't carry:
-  `primary_driver == ""` badge, `device_subclass` rendering policy,
-  `Status::Sourcing` (outbound charging) on the Tier-1 subtitle
-- Lockstep release coordination: CHANGELOG entry, min-version constant,
-  version bump to USBee v2.0.0, EGO first-submission
+- Migration core (consumer spec section 10, steps 1-10), feature parity
+  on Devices6: new interface XML and version floor `0.13.0` /
+  `IFACE_GENERATION 6`; `(ssssssa{sv})` unpacking via `recursiveUnpack()`;
+  `section.key` key map; link, hub and charging state read from daemon
+  verdicts; one `VerdictChanged` / `DevicesChanged` path with generation
+  refetch; `verdict-mutes` replacing `port-mutes` / `data-rate-mutes`
+  with a one-time migration; the client debounce, suppression window and
+  hardwired gate deleted
+- Charging: `battery` section, the new `charging` codes, UCSI trust
+  (`power.contract_trusted`, no-PD ports), `on_battery_with_charger`
+  notification
+- New entry kinds, each gated on the daemon's `Features` property:
+  network adapters, displays (`drm:`), Thunderbolt/USB4 (`tb:`) with
+  dock grouping and the `trust.state` row
+- Faults (`over_current` notification) and source labels
+  (`emarker_claim`, `charger_claim`, `negotiated`, ...)
 
 **Out of scope (explicit non-goals):**
-- Any compatibility path with `Devices1` — no dual-shape unpacker, no
-  feature-detect, no fallback parser. Old daemon → out-of-date empty
-  state, full stop.
-- Per-property markup/warnings (plain strings only).
-- Non-USB-C diagnostics or speculative diagnostics ("would charge
-  faster on a PD port").
-- i18n of daemon-supplied prose fields (`headline`, `subtitle`,
-  `vendor`, `product`) — those render verbatim, never wrapped in `_()`.
+- Any `Devices5` path: no dual-interface logic, no feature-detect
+- A daemon-side per-key `tier` hint and a hub-depth over-limit verdict
+  (consumer spec section 11)
+- The release (version bump, CHANGELOG, tag) as a planned phase
 
 ## Requirements
 
@@ -101,32 +97,16 @@ usbeehive version constant and the first EGO submission.
 - [x] Expanded device detail panel is styled coherently with the
       GNOME Wi-Fi/Bluetooth detail UX (not raw text bullets)
 
-### Active (v2.0)
+### Validated (v2.0)
 
-- [ ] USBee reads device data exclusively from
-      `org.usbeehive.Devices2` structured fields (no regex parsing of
-      bullet prose; `bullets` array no longer exists on the wire)
-- [ ] Every regex/heuristic listed in the migration table is removed:
-      `WATT_RE`, `DIRECTION_RE`, `USB_VERSION_RE` (incl. WR-03 patch),
-      `SPEED_RE`, `hasIssue()` substring scan, `keyForBullet()`,
-      `KEYWORD_MAP` headline scan
-- [ ] Property labels in the popover detail panel come from a
-      machine-key → gettext-wrapped display-label table; unknown keys
-      render the raw key without crashing
-- [ ] Device-row icons resolve from `device_class` enum lookup
-      (defensive `SYMBOLIC_ICON_RE` guard on daemon-supplied icon name
-      retained for security)
-- [ ] USBee detects an out-of-date daemon via the `Version` property
-      and displays a distinct "Daemon out of date — please update
-      usbeehive" empty state (different copy from "Daemon not running")
-- [ ] Tier-1 tile subtitle handles `Status::Sourcing` (outbound
-      charging): "Powering: %s out"
-- [ ] Devices without a kernel driver bound (`primary_driver == ""`)
-      are surfaced in the UI (badge or detail-panel note — final
-      treatment decided in Plan 1 UX section)
-- [ ] USBee v2.0.0 is submitted to EGO for the first time; CHANGELOG
-      records the breaking daemon dependency and the minimum required
-      usbeehive version
+- ✓ Devices2 structured-field migration, regex layer deleted, label
+  table, `device_class` icon table, daemon-version gate, Sourcing /
+  driver-less surfaces — shipped v2.0.0; v2.1-v2.11 refinements shipped
+  as quick tasks (inferred: v2.0 Phase 04 closed, all plans summarized)
+
+### Active (v3.0)
+
+See `.planning/REQUIREMENTS.md` (MIG, CHG, KIND, NET, DSP, TB, FLT, SRC).
 
 ### Out of Scope
 
@@ -206,12 +186,15 @@ usbeehive version constant and the first EGO submission.
 | Target GNOME 46+ Quick Settings (not panel/tray) | Modern GNOME pattern, matches Wi-Fi/Bluetooth UX, removes need for legacy AppIndicator | — Pending |
 | GNOME Shell extension as the deliverable, no separate user-service binary unless forced | User directive: "if we can do everything in a gnome-shell extension that's probably for the best"; usbeehive owns all heavy lifting | — Pending |
 | GPL-3.0 license | User directive; matches GNOME ecosystem and EGO norms | — Pending |
-| All USB data via `org.usbeehive.Devices1` D-Bus interface | usbeehive already implements it; avoids duplicate enumeration logic | — Pending |
+| All USB data via the `org.usbeehive.Devices*` D-Bus interface (currently Devices2/5, moving to Devices6) | usbeehive already implements it; avoids duplicate enumeration logic | — Pending |
 | `usbeehive` runs as user-level systemd unit (`systemctl --user`) | Predictable lifecycle, simpler than D-Bus activation, matches user default | — Pending |
 | Notify once per `CapabilityDegraded` event with per-port mute | Loud-enough-to-notice without becoming notification spam | — Pending |
 | GSettings schema `org.gnome.shell.extensions.usbee` for preferences | GNOME-native, visible in `dconf-editor`, integrates with Flatpak; namespace required by EGO `shexli` (renamed from `us.bitcreed.usbee` 2026-05-14) | — Pending |
 | English-only strings + gettext markers in v1 | Defer translation cost without locking it out | — Pending |
 | Pick async runtime / tile-host language during research | User left these open ("evaluate, pick best") — research phase will decide | — Pending |
+| v3.0: hard cut to Devices6, no Devices5 path (mirrors v2.0 for Devices2) | Handover + consumer spec section 9; dual-interface logic costs more than it saves; daemon serves both until 0.14 | — Pending |
+| v3.0: one notification path keyed and muted on (`id`, `family`), warnings only, gettext text from verdict `code` + `facts` | Consumer spec section 2 item 6; never render the daemon's English | — Pending |
+| v3.0: gate new UI on the daemon `Features` property, not on version | Handover; missing key always means unknown | — Pending |
 
 ## Evolution
 
@@ -231,4 +214,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-05-14 — milestone v2.0 (Devices2 wire-shape migration) started after v1.1 shipped*
+*Last updated: 2026-12-08 — milestone v3.0 (Devices6) started after v2.11.0*
