@@ -6,6 +6,41 @@ versions follow semantic versioning for the human-facing
 `version-name`, while the EGO `version` integer is monotonic and
 unrelated.
 
+## [Unreleased]
+
+### Changed
+
+- **USBee now requires usbeehive 0.13.0 or later.** It talks to the
+  daemon's new `org.usbeehive.Devices6` interface and nothing older. With
+  an older daemon running, the popover shows the existing **Daemon out of
+  date** state with the command that updates it.
+- **Existing mutes carry over automatically, into one list.** On first
+  start, every port and data-rate mute you had set is moved into a single
+  list of muted warnings, and the preferences window now shows all of them
+  in one place. The old port and data-rate mute keys are deprecated and
+  kept only so a downgrade still finds them.
+- **Warnings now come from the daemon's own verdicts.** usbeehive decides
+  what is wrong with a device; USBee writes the words. You get at most one
+  notification per device and kind of warning, and muting one silences
+  exactly that pair.
+- **Plug and unplug notifications arrive once per event and name the
+  device.** A dock that brings several devices with it reads as its own
+  name "and N more" rather than a burst of separate toasts, and a daemon
+  restart no longer replays notifications for devices that were already
+  there.
+- **An open popover updates live.** Plugging or unplugging a device, or a
+  change in a device's verdict, repaints the affected rows in place; an
+  expanded device stays expanded.
+- **A device behind hidden hubs says how it is connected.** With hubs
+  hidden, its details show how many hubs it is connected through, and a
+  slow-link explanation still names the hub responsible.
+
+### Removed
+
+- **The client-side link, hub and charging derivations.** USBee no longer
+  works out link speeds, hub limits or charging diagnoses itself; the
+  daemon now supplies all of them.
+
 ## [2.11.0] — 2026-12-07
 
 ### Added
