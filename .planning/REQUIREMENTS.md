@@ -17,9 +17,9 @@ here; the coordinator cuts it after the phases.
 
 ### Migration core (MIG)
 
-- [ ] **MIG-01**: `dbus-iface.xml`, the `IFACE_XML` literal and `INTERFACE_NAME` in `src/dbus-client.js`, and the proxy in `prefs.js` target `org.usbeehive.Devices6`; no Devices5 path or dual-interface logic remains anywhere
-- [ ] **MIG-02**: `MIN_USBEEHIVE_VERSION` is `'0.13.0'` and `IFACE_GENERATION` is `6`; an older daemon lands in the existing "Daemon out of date" state with an `UPDATE_CMD` that installs a Devices6 daemon
-- [ ] **MIG-03**: `unpackDeviceEntry` destructures the six core strings and unpacks `a{sv}` sections once through a zero-import `recursiveUnpack()` helper; no consumer indexes tuple positions or parses stringified numbers; `deriveTileText`, `deriveSubtitle`, `hasIssue` and `device-icon.js` read typed `power.*`, `typec.*`, `identity.device_class` and the `charging` verdict
+- [x] **MIG-01**: `dbus-iface.xml`, the `IFACE_XML` literal and `INTERFACE_NAME` in `src/dbus-client.js`, and the proxy in `prefs.js` target `org.usbeehive.Devices6`; no Devices5 path or dual-interface logic remains anywhere
+- [x] **MIG-02**: `MIN_USBEEHIVE_VERSION` is `'0.13.0'` and `IFACE_GENERATION` is `6`; an older daemon lands in the existing "Daemon out of date" state with an `UPDATE_CMD` that installs a Devices6 daemon
+- [x] **MIG-03**: `unpackDeviceEntry` destructures the six core strings and unpacks `a{sv}` sections once through a zero-import `recursiveUnpack()` helper; no consumer indexes tuple positions or parses stringified numbers; `deriveTileText`, `deriveSubtitle`, `hasIssue` and `device-icon.js` read typed `power.*`, `typec.*`, `identity.device_class` and the `charging` verdict
 - [ ] **MIG-04**: `property-policy.js` tier sets and `label-table.js` (`LABEL_SPECS`, `UNIT_BY_KEY`, value tables, `formatValueForKey`) are keyed by `section.key` with typed values; the popover property loop iterates flattened sections; unknown keys still render verbatim
 - [ ] **MIG-05**: `link-verdict.js` reads the daemon's `data_rate`, `data_link` and `hub_power` verdicts (`code`, `severity`, `culprit`, `facts`) and typed `link` / `topology` keys; `deriveConnectorHint`, `PEER_STATES_KNOWN`, speed constants, the `usb_link_degraded` check, hub over-budget derivation, `propsOf`/`intProp` and comma splitting are deleted
 - [ ] **MIG-06**: GSettings gains `verdict-mutes` (`a(sss)`: id, family, headline) and `verdict-mutes-migrated`; `port-mutes` and `data-rate-mutes` are deprecated; a one-time migration (consumer spec 9.2) fills `verdict-mutes` in `extension.js` or the notifier and in `prefs.js`, and `prefs.js` lists the muted verdicts
@@ -27,7 +27,7 @@ here; the coordinator cuts it after the phases.
 - [ ] **MIG-08**: Device-change toasts come from `DevicesChanged` `added` / `removed` events with `detail.notable` true, titled from `members`; `SUPPRESSION_WINDOW_US`, the daemon-appeared window and the hardwired-connect gate (`kindOf`) are deleted; the `device-change-notify-scope` preference still applies
 - [ ] **MIG-09**: `dbus-client.js` subscribes `VerdictChanged` and `DevicesChanged`, applies verdicts to the store in place, refetches via `_snapshotImmediate()` only on a newer `generation` (reset to 0 on daemon appearance), moves per-id state and `verdict-mutes` ids on `reconnected`, and adds `GetDevice`; the client debounce and the seven Devices5 subscriptions are deleted
 - [ ] **MIG-10**: The popover and tile render with feature parity on Devices6: charging rows from the `charging` verdict, the trust row from `trust.state` / `trust.flags`, the USB ID row and "Driver: not bound" by key absence, link / hub / alt-mode blocks, transport pills from `typec.*_active` and `link.speed_mbps`, the PDO list from `power.pdos`, the hub-depth caption, `topology.via` grouping, and verdict-token tile classes
-- [ ] **MIG-11**: The full usbee test suites pass against the Devices6 shape with no Devices5 fixture left, including mute-migration, unpack, forward-compat (unknown tokens and missing keys) and gate cases
+- [x] **MIG-11**: The full usbee test suites pass against the Devices6 shape with no Devices5 fixture left, including mute-migration, unpack, forward-compat (unknown tokens and missing keys) and gate cases
 
 ### Charging (CHG)
 
@@ -288,9 +288,9 @@ All v1.0, v1.1, v2.0 and v3.0 requirements are mapped to exactly one phase by th
 | REL-01 | Phase 4 | Complete |
 | REL-02 | Phase 4 | Complete |
 | REL-03 | Phase 4 | Complete |
-| MIG-01 | Phase 5 | Pending |
-| MIG-02 | Phase 5 | Pending |
-| MIG-03 | Phase 5 | Pending |
+| MIG-01 | Phase 5 | Complete |
+| MIG-02 | Phase 5 | Complete |
+| MIG-03 | Phase 5 | Complete |
 | MIG-04 | Phase 5 | Pending |
 | MIG-05 | Phase 5 | Pending |
 | MIG-06 | Phase 5 | Pending |
@@ -298,7 +298,7 @@ All v1.0, v1.1, v2.0 and v3.0 requirements are mapped to exactly one phase by th
 | MIG-08 | Phase 5 | Pending |
 | MIG-09 | Phase 5 | Pending |
 | MIG-10 | Phase 5 | Pending |
-| MIG-11 | Phase 5 | Pending |
+| MIG-11 | Phase 5 | Complete |
 | CHG-01 | Phase 6 | Pending |
 | CHG-02 | Phase 6 | Pending |
 | CHG-03 | Phase 6 | Pending |

@@ -5,16 +5,16 @@ milestone_name: Devices6 (in progress)
 current_phase: 05
 current_phase_name: Migration core
 status: executing
-stopped_at: Roadmap created for milestone v3.0 Devices6 (Phases 5-8); no phase planned yet
-last_updated: "2026-12-08T22:46:00.695Z"
+stopped_at: Completed 05-01-PLAN.md
+last_updated: "2026-12-08T22:53:15.244Z"
 last_activity: 2026-12-08
 last_activity_desc: Phase 05 execution started
-state_head: 0cd76cb894612515178faac5660ec0083312090f
+state_head: b163422cb211a72d6f5521182ba5fe74e36feafd
 progress:
   total_phases: 4
   completed_phases: 0
   total_plans: 7
-  completed_plans: 0
+  completed_plans: 1
   percent: 0
 ---
 
@@ -33,8 +33,8 @@ progress:
 ## Current Position
 
 Phase: 05 (Migration core) — EXECUTING
-Plan: 1 of 7
-Status: Executing Phase 05
+Plan: 2 of 7
+Status: Ready to execute
 Last activity: 2026-12-08 — Phase 05 execution started
 
 Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
@@ -54,6 +54,7 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 | Plan | Duration | Tasks | Files |
 |------|----------|-------|-------|
 | Phase 260910-r46 P01 | 1m 33s | 3 tasks | 2 files |
+| Phase 05 P01 | 6min | 3 tasks | 14 files |
 
 ## Accumulated Context
 
@@ -103,8 +104,8 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 
 ## Session Continuity
 
-**Last session:** 2026-12-08
-**Stopped at:** Roadmap created for milestone v3.0 Devices6 (Phases 5-8); no phase planned yet
+**Last session:** 2026-12-08T22:53:15.088Z
+**Stopped at:** Completed 05-01-PLAN.md
 **Resume file:** None
 
 ### Latest Session
@@ -198,3 +199,5 @@ Consumer spec section 10 steps 1-10 give the dependency order for the plans insi
 - [Phase 04]: Quick task 260915-i4w: new GSettings key `hide-builtin-devices` defaults to **false**. Rationale: a default that hides devices silently omits hardware on first run and on upgrade from 2.8.0, and a built-in device is a real device unlike a hub (which is why `show-hubs` defaults to hiding). Filter keys off `mount == 'fixed'`, verified against usbeehive `src/summary.rs:645` / `src/usb.rs:71` rather than inherited from the upstream project's `removable == 'fixed'`; an absent `mount` is never treated as built-in. Built-in devices carrying an issue stay visible, matching the `show-hubs` escape hatch from 260905-b0s, so the header's issue count cannot name an unreachable row.
 - [Phase 04]: Quick task 260915-i4w: the popover/prefs two-way binding carries an explicit re-entrancy latch. GNOME Shell 50.1's `ui/popupMenu.js` is not extractable from any installed gresource on this machine, so the documented "`setToggleState()` does not emit `toggled`" behaviour could not be confirmed locally; the latch makes the binding correct under either semantics rather than leaving a write-loop between two bound surfaces resting on an unverified internal.
 - [Phase 04]: Quick task 260915-ib9: `SnapshotJson` dropped from USBee's interface declaration only. usbeehive is untouched and still exports the method, so the `property-policy.js` tier comments that call wire-only keys "reachable through the daemon's SnapshotJson" remain true. `Refresh` and `Diagnose` are equally uncalled but kept, because both are declared against a planned call site; tests now pin their survival so this removal is not generalised.
+- [Phase 05]: 05-01: Devices6 entries are unpacked once in the zero-import src/wire-unpack.js; no GLib.Variant passes that boundary
+- [Phase 05]: 05-01: Tests compute the previous interface name from IFACE_GENERATION - 1; CI globs tests/*.test.js, so every test file must be CI-safe
