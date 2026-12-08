@@ -77,35 +77,35 @@ USBee v2.0.0.
 
 ### D-Bus Wire (WIRE)
 
-- [ ] **WIRE-01**: USBee proxy targets `org.usbeehive.Devices2`; `dbus-iface.xml` and the embedded `IFACE_XML` in `src/dbus-client.js` match the daemon's published interface verbatim, including the 19-field per-device tuple
-- [ ] **WIRE-02**: `unpackDeviceEntry` exposes every Devices2 field by name (`id`, `category`, `device_class`, `device_subclass`, `status`, `headline`, `subtitle`, `icon`, `vendor`, `product`, `vendor_id`, `product_id`, `primary_driver`, `properties`, `port_number`, `link_speed_mbps`, `usb_version`, `power`, `charging_diag`) so downstream consumers never index by tuple position
-- [ ] **WIRE-03**: Consumers of `Diagnose(port)` read the new `(present, bottleneck, summary, detail, is_warning)` shape and use the `present` bool as the absence sentinel — never the bottleneck string emptiness
-- [ ] **WIRE-04**: Unknown enum values for `device_class`, `device_subclass`, `status`, `power_role`, `bottleneck` fall back to `Unknown` (or sensible per-enum default) without raising; covered by a regression test asserting forward-compatibility with future daemon variants
+- [x] **WIRE-01**: USBee proxy targets `org.usbeehive.Devices2`; `dbus-iface.xml` and the embedded `IFACE_XML` in `src/dbus-client.js` match the daemon's published interface verbatim, including the 19-field per-device tuple
+- [x] **WIRE-02**: `unpackDeviceEntry` exposes every Devices2 field by name (`id`, `category`, `device_class`, `device_subclass`, `status`, `headline`, `subtitle`, `icon`, `vendor`, `product`, `vendor_id`, `product_id`, `primary_driver`, `properties`, `port_number`, `link_speed_mbps`, `usb_version`, `power`, `charging_diag`) so downstream consumers never index by tuple position
+- [x] **WIRE-03**: Consumers of `Diagnose(port)` read the new `(present, bottleneck, summary, detail, is_warning)` shape and use the `present` bool as the absence sentinel — never the bottleneck string emptiness
+- [x] **WIRE-04**: Unknown enum values for `device_class`, `device_subclass`, `status`, `power_role`, `bottleneck` fall back to `Unknown` (or sensible per-enum default) without raising; covered by a regression test asserting forward-compatibility with future daemon variants
 
 ### Cleanup (CLEAN)
 
-- [ ] **CLEAN-01**: All bullet-prose regex helpers in `src/device-store.js` are removed: `WATT_RE`, `DIRECTION_RE`, `USB_VERSION_RE` (including the WR-03 lookahead patch), `SPEED_RE`, `parseWatts`, `parseDirection`, `parseLinkSpeed`
-- [ ] **CLEAN-02**: `hasIssue()` collapses to `device.charging_diag.present && device.charging_diag.is_warning`; the `DIAG_PHRASES` substring scan is removed
-- [ ] **CLEAN-03**: `keyForBullet()` in `src/popover.js` and the `KEYWORD_MAP` + headline substring scan in `src/device-icon.js` are removed; the defensive `SYMBOLIC_ICON_RE` daemon-icon guard remains for security mitigation T-03-01
+- [x] **CLEAN-01**: All bullet-prose regex helpers in `src/device-store.js` are removed: `WATT_RE`, `DIRECTION_RE`, `USB_VERSION_RE` (including the WR-03 lookahead patch), `SPEED_RE`, `parseWatts`, `parseDirection`, `parseLinkSpeed`
+- [x] **CLEAN-02**: `hasIssue()` collapses to `device.charging_diag.present && device.charging_diag.is_warning`; the `DIAG_PHRASES` substring scan is removed
+- [x] **CLEAN-03**: `keyForBullet()` in `src/popover.js` and the `KEYWORD_MAP` + headline substring scan in `src/device-icon.js` are removed; the defensive `SYMBOLIC_ICON_RE` daemon-icon guard remains for security mitigation T-03-01
 
 ### Display (DISP)
 
-- [ ] **DISP-01**: A new `src/label-table.js` maps daemon machine keys (`serial`, `mount`, `drivers`, `data_role`, `power_mode`, `pd_revision`, `plug_orientation`, `pd_contract`, `cable_speed`, `cable_current`, `cable_max_power`, `cable_type`, `cable_vendor`, `charger_max`, `usb_power_ma`) to gettext-wrapped display labels; unknown keys render the raw key without crashing
-- [ ] **DISP-02**: Device-row symbolic icons resolve from a `device_class` enum lookup table covering all 19 daemon variants; the daemon-supplied `icon` field is preferred when it passes `SYMBOLIC_ICON_RE`
-- [ ] **DISP-03**: Tile subtitle Tier-1 surfaces `Status::Sourcing` (outbound charging) as "Powering: %s out"; Sourcing entries do not trigger the issue-first sort
-- [ ] **DISP-04**: Devices with `primary_driver == ""` and non-Empty status are visibly flagged in the popover (badge or detail-panel note — exact treatment decided during planning, must be observable in the UI)
-- [ ] **DISP-05**: `device_subclass` rendering policy is implemented per the planning decision (append to row title, surface in the detail panel only, or ignore for v2.0) and documented
+- [x] **DISP-01**: A new `src/label-table.js` maps daemon machine keys (`serial`, `mount`, `drivers`, `data_role`, `power_mode`, `pd_revision`, `plug_orientation`, `pd_contract`, `cable_speed`, `cable_current`, `cable_max_power`, `cable_type`, `cable_vendor`, `charger_max`, `usb_power_ma`) to gettext-wrapped display labels; unknown keys render the raw key without crashing
+- [x] **DISP-02**: Device-row symbolic icons resolve from a `device_class` enum lookup table covering all 19 daemon variants; the daemon-supplied `icon` field is preferred when it passes `SYMBOLIC_ICON_RE`
+- [x] **DISP-03**: Tile subtitle Tier-1 surfaces `Status::Sourcing` (outbound charging) as "Powering: %s out"; Sourcing entries do not trigger the issue-first sort
+- [x] **DISP-04**: Devices with `primary_driver == ""` and non-Empty status are visibly flagged in the popover (badge or detail-panel note — exact treatment decided during planning, must be observable in the UI)
+- [x] **DISP-05**: `device_subclass` rendering policy is implemented per the planning decision (append to row title, surface in the detail panel only, or ignore for v2.0) and documented
 
 ### Daemon Compatibility (COMPAT)
 
-- [ ] **COMPAT-01**: USBee reads the daemon's `Version` property on proxy-ready and refuses to consume a daemon older than the pinned minimum version constant
-- [ ] **COMPAT-02**: When the daemon is too old, the popover shows a dedicated "Daemon out of date — please update usbeehive" empty state with copy distinct from the existing "Daemon not running" state
+- [x] **COMPAT-01**: USBee reads the daemon's `Version` property on proxy-ready and refuses to consume a daemon older than the pinned minimum version constant
+- [x] **COMPAT-02**: When the daemon is too old, the popover shows a dedicated "Daemon out of date — please update usbeehive" empty state with copy distinct from the existing "Daemon not running" state
 
 ### Release (REL)
 
-- [ ] **REL-01**: `usbee@bitcreed.us/metadata.json` `version-name` bumped to `2.0.0`; `version` integer incremented per the EGO rule
-- [ ] **REL-02**: `CHANGELOG.md` carries a `## [2.0.0]` entry naming the minimum required usbeehive version, listing the breaking daemon dependency, and noting the deletion of the regex layer
-- [ ] **REL-03**: USBee v2.0.0 zip built via `gnome-extensions pack` and uploaded as the first EGO submission; release tag pushed so the GitHub release workflow produces the same zip
+- [x] **REL-01**: `usbee@bitcreed.us/metadata.json` `version-name` bumped to `2.0.0`; `version` integer incremented per the EGO rule
+- [x] **REL-02**: `CHANGELOG.md` carries a `## [2.0.0]` entry naming the minimum required usbeehive version, listing the breaking daemon dependency, and noting the deletion of the regex layer
+- [x] **REL-03**: USBee v2.0.0 zip built via `gnome-extensions pack` and uploaded as the first EGO submission; release tag pushed so the GitHub release workflow produces the same zip
 
 ## v1.1 Requirements (validated — shipped in v1.1)
 
@@ -228,7 +228,7 @@ Deferred to a future release. Tracked but not in the v1 roadmap.
 
 ## Traceability
 
-All v1 requirements mapped to exactly one phase by the roadmapper.
+All v1.0, v1.1, v2.0 and v3.0 requirements are mapped to exactly one phase by the roadmapper.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
@@ -271,33 +271,70 @@ All v1 requirements mapped to exactly one phase by the roadmapper.
 | UI-03 | Phase 3 | Complete |
 | UI-04 | Phase 3 | Complete |
 | UI-05 | Phase 3 | Complete |
-| WIRE-01 | Phase 4 | Pending |
-| WIRE-02 | Phase 4 | Pending |
-| WIRE-03 | Phase 4 | Pending |
-| WIRE-04 | Phase 4 | Pending |
-| CLEAN-01 | Phase 4 | Pending |
-| CLEAN-02 | Phase 4 | Pending |
-| CLEAN-03 | Phase 4 | Pending |
-| DISP-01 | Phase 4 | Pending |
-| DISP-02 | Phase 4 | Pending |
-| DISP-03 | Phase 4 | Pending |
-| DISP-04 | Phase 4 | Pending |
-| DISP-05 | Phase 4 | Pending |
-| COMPAT-01 | Phase 4 | Pending |
-| COMPAT-02 | Phase 4 | Pending |
-| REL-01 | Phase 4 | Pending |
-| REL-02 | Phase 4 | Pending |
-| REL-03 | Phase 4 | Pending |
+| WIRE-01 | Phase 4 | Complete |
+| WIRE-02 | Phase 4 | Complete |
+| WIRE-03 | Phase 4 | Complete |
+| WIRE-04 | Phase 4 | Complete |
+| CLEAN-01 | Phase 4 | Complete |
+| CLEAN-02 | Phase 4 | Complete |
+| CLEAN-03 | Phase 4 | Complete |
+| DISP-01 | Phase 4 | Complete |
+| DISP-02 | Phase 4 | Complete |
+| DISP-03 | Phase 4 | Complete |
+| DISP-04 | Phase 4 | Complete |
+| DISP-05 | Phase 4 | Complete |
+| COMPAT-01 | Phase 4 | Complete |
+| COMPAT-02 | Phase 4 | Complete |
+| REL-01 | Phase 4 | Complete |
+| REL-02 | Phase 4 | Complete |
+| REL-03 | Phase 4 | Complete |
+| MIG-01 | Phase 5 | Pending |
+| MIG-02 | Phase 5 | Pending |
+| MIG-03 | Phase 5 | Pending |
+| MIG-04 | Phase 5 | Pending |
+| MIG-05 | Phase 5 | Pending |
+| MIG-06 | Phase 5 | Pending |
+| MIG-07 | Phase 5 | Pending |
+| MIG-08 | Phase 5 | Pending |
+| MIG-09 | Phase 5 | Pending |
+| MIG-10 | Phase 5 | Pending |
+| MIG-11 | Phase 5 | Pending |
+| CHG-01 | Phase 6 | Pending |
+| CHG-02 | Phase 6 | Pending |
+| CHG-03 | Phase 6 | Pending |
+| CHG-04 | Phase 6 | Pending |
+| CHG-05 | Phase 6 | Pending |
+| KIND-01 | Phase 7 | Pending |
+| KIND-02 | Phase 7 | Pending |
+| NET-01 | Phase 7 | Pending |
+| NET-02 | Phase 7 | Pending |
+| DSP-01 | Phase 7 | Pending |
+| DSP-02 | Phase 7 | Pending |
+| DSP-03 | Phase 7 | Pending |
+| DSP-04 | Phase 7 | Pending |
+| TB-01 | Phase 7 | Pending |
+| TB-02 | Phase 7 | Pending |
+| TB-03 | Phase 7 | Pending |
+| FLT-01 | Phase 8 | Pending |
+| FLT-02 | Phase 8 | Pending |
+| SRC-01 | Phase 8 | Pending |
+| SRC-02 | Phase 8 | Pending |
 
 **Coverage:**
 - v1.0 requirements: 34 total, all Complete (Phase 01 + Phase 02 shipped)
 - v1.1 requirements: 5 total (UI × 5), all Complete (Phase 03 shipped)
-- v2.0 requirements: 16 total (WIRE × 4, CLEAN × 3, DISP × 5, COMPAT × 2, REL × 3), all mapped to Phase 4
+- v2.0 requirements: 17 total (WIRE × 4, CLEAN × 3, DISP × 5, COMPAT × 2, REL × 3), all Complete (Phase 4 shipped as v2.0.0; REL-03's EGO upload was not pursued, the release ended at the GitHub Release). Earlier drafts of this file said 16; the rows and the checklist above are 17.
+- v3.0 requirements: 31 total (MIG × 11, CHG × 5, KIND × 2, NET × 2, DSP × 4, TB × 3, FLT × 2, SRC × 2), all mapped to Phases 5-8, all Pending
+- All milestones: 87 requirements, 56 Complete, 31 Pending, 0 unmapped
 - Phase 1: 21 requirements (TILE × 4, LIST × 6, DIAG × 2, LIVE × 3, STATE-01/02/03/05, PACK-04/05)
 - Phase 2: 13 requirements (NOTIF × 4, PREFS × 4, STATE-04, PACK-01/02/03/06)
 - Phase 3: 5 requirements (UI × 5)
-- Phase 4: 16 requirements (WIRE × 4, CLEAN × 3, DISP × 5, COMPAT × 2, REL × 3)
+- Phase 4: 17 requirements (WIRE × 4, CLEAN × 3, DISP × 5, COMPAT × 2, REL × 3)
+- Phase 5: 11 requirements (MIG × 11)
+- Phase 6: 5 requirements (CHG × 5)
+- Phase 7: 11 requirements (KIND × 2, NET × 2, DSP × 4, TB × 3)
+- Phase 8: 4 requirements (FLT × 2, SRC × 2)
 
 ---
 *Requirements defined: 2026-05-11*
-*Last updated: 2026-05-14 — v2.0 milestone added (Devices2 migration: WIRE × 4, CLEAN × 3, DISP × 5, COMPAT × 2, REL × 3); v1.1 marked Complete*
+*Last updated: 2026-12-08 — v3.0 traceability added (Phases 5-8, 31/31 mapped); v2.0 requirements marked Complete*

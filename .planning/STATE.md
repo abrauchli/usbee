@@ -6,7 +6,7 @@ status: planning
 last_updated: "2026-12-08T21:28:18.354Z"
 last_activity: 2026-12-08
 progress:
-  total_phases: 0
+  total_phases: 4
   completed_phases: 0
   total_plans: 0
   completed_plans: 0
@@ -15,34 +15,35 @@ progress:
 
 # State: USBee
 
-**Last updated:** 2026-05-14 (milestone v2.0 opened — Phase 04 Devices2 migration roadmapped)
+**Last updated:** 2026-12-08 (milestone v3.0 Devices6 roadmapped — Phases 5-8)
 
 ## Project Reference
 
 - **Core value:** A GNOME-native, glanceable answer to "is this the fast port?" and "why is my laptop charging slowly?" — without opening a terminal.
-- **Current focus:** Phase 04 — devices2-wire-shape-migration-v2-0
-- **Mode:** mvp
+- **Current focus:** Phase 5 — Migration core (Devices6 feature parity)
+- **Milestone:** v3.0 Devices6 (ships as USBee 3.0.0, requires usbeehive 0.13.0 or later; the release is cut by the coordinator after Phase 8, not planned as a phase)
 - **Granularity:** coarse
 - **Workflow mode:** yolo (parallelization enabled)
 
 ## Current Position
 
-Phase: Not started (defining requirements)
+Phase: 5 of 8 (Migration core) — not started
 Plan: —
-Status: Defining requirements
-Last activity: 2026-12-08 — Milestone v3.0 started
+Status: Ready to plan
+Last activity: 2026-12-08 — Roadmap created for milestone v3.0 (Phases 5-8, 31/31 requirements mapped)
+
+Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 
 ## Performance Metrics
 
 | Metric | Value |
 |--------|-------|
-| Total requirements | 55 (34 v1.0 + 5 v1.1 + 16 v2.0) |
-| Mapped to phases | 55 (100%) |
+| Total requirements | 87 (34 v1.0 + 5 v1.1 + 17 v2.0 + 31 v3.0); 56 complete |
+| v3.0 requirements | 31 (MIG 11, CHG 5, KIND 2, NET 2, DSP 4, TB 3, FLT 2, SRC 2) |
+| v3.0 mapped to phases | 31 (100%) |
 | Orphaned | 0 |
-| Phases | 4 (3 complete, 1 planned + ready) |
-| v2.0 plans queued | 3 (5 + 14 + 8 = 27 tasks) |
-| v2.0 plans complete | 0 |
-| Plan-checker | PASS (post B-1/B-2 fix, 2026-05-14) |
+| Phases | 8 (4 complete; v3.0: 4 not started) |
+| v3.0 plans | TBD (counted at plan-phase) |
 **Per-Plan Metrics:**
 
 | Plan | Duration | Tasks | Files |
@@ -65,13 +66,17 @@ Last activity: 2026-12-08 — Milestone v3.0 started
 - **Plan 01 stubs handed to Plan 02:** `DeviceStore.subhead` (Plan 02 Task 1 swaps in D-09 derivation), `populateDeviceRows` (Plan 02 Task 3 swaps in full LIST-01..06 + DIAG-01/02), and `DBusClient._onAppeared` lacks `DeviceAdded/Removed` subscriptions + 150 ms debounce (Plan 02 Task 2 adds them). Module interfaces are unchanged.
 - **Devices2 cross-team spec locked (2026-05-13):** Outcome of multi-round negotiation with usbeehive; full wire shape, machine-key vocabulary, enum extensibility convention, and "NO backwards compatibility" hard rule recorded in `.planning/todos/pending/2026-05-14-migrate-to-usbeehive-devices2-wire-shape.md` (commit 724c22a). Daemon implementation matches the spec verbatim (`../usbeehive` commit `5e216cd`).
 - **Devices2 INTERFACE_NAME bump:** `org.usbeehive.Devices1` → `org.usbeehive.Devices2`. `BUS_NAME` and `OBJECT_PATH` unchanged. Hard cut; the previous "supports both" was rejected upstream and downstream.
+- **v3.0 hard cut to Devices6 (2026-12-08):** no `Devices5` path, no dual-interface logic, no feature-detect between interfaces; `MIN_USBEEHIVE_VERSION` `'0.13.0'`, `IFACE_GENERATION` `6`. Mirrors v2.0 for Devices2. The daemon serves Devices5 (frozen, deprecated) until 0.14.0 at the earliest.
+- **v3.0 one notification path (2026-12-08):** keyed and muted on (`id`, `family`), warnings only, gettext text from verdict `code` and `facts`; the daemon's English is never rendered. `verdict-mutes` replaces `port-mutes` / `data-rate-mutes` with a one-time migration.
+- **v3.0 gate on `Features`, not version (2026-12-08):** new surfaces (battery, network, display, Thunderbolt, sources) render only when the daemon's `Features` lists them; a missing key always means "unknown". The read-side gate is first built in Phase 6 (for `battery`) and reused by Phases 7 and 8.
+- **v3.0 release is not a phase (2026-12-08):** consumer spec section 10 step 11 is cut by the coordinator after Phase 8.
 
-### Open Questions (v2.0 — surface during Plan 04-01)
+### Open Questions (v3.0 — resolve during planning)
 
-- ✅ **CONFIRMED 2026-05-14:** `MIN_USBEEHIVE_VERSION = "0.6.0"`. usbeehive cut release 0.6.0 (Cargo.toml `0.6.0`, release commit `1258de4` "Release 0.6.0 — Devices2 wire (breaking)") — no remaining ambiguity for the version pin.
-- `primary_driver == ""` UI treatment: badge on the device row vs. note in the detail panel vs. ignore for v2.0. Decided during Plan 04-01.
-- `device_subclass` rendering: append to row title (`"Storage · SSD"`), surface only in the detail panel, or ignore for v2.0 (subclass-aware icons explicitly out per CHANGELOG). Decided during Plan 04-01.
-- Adwaita symbolic icon picks for the four daemon `device_class` variants without an obvious fit: `SmartcardReader`, `Bluetooth`, `Serial`, `VideoCapture`. Decided during Plan 04-01 icon audit.
+- Where the one-time `verdict-mutes` migration runs: `extension.js` or `notifier.js` at construction, plus `prefs.js` (consumer spec 9.2). Decided in Phase 5 planning.
+- KIND-02 ("does not toast separate unplug/plug where usbee can tell"): the detection rule for a renumbered `tb:` / `drm:` group (Phase 7), since the daemon never pairs them.
+- SRC-01 caption wording and placement (Phase 8); `UI hint` is set on Phases 6-8 so `/gsd-ui-phase` can fix this once.
+- Two-battery threshold pairing (usbeehive phase 9 IN-02) is a daemon-side open item; usbee renders the daemon's facts and does not work around it.
 
 ### Todos
 
@@ -93,11 +98,14 @@ Last activity: 2026-12-08 — Milestone v3.0 started
 
 ## Session Continuity
 
-**Last session:** 2026-09-11T01:41:18.603Z
-**Stopped at:** Completed quick task 260910-r46 (v2.8.0 packed + installed locally; Shell restart outstanding)
+**Last session:** 2026-12-08
+**Stopped at:** Roadmap created for milestone v3.0 Devices6 (Phases 5-8); no phase planned yet
 **Resume file:** None
 
 ### Latest Session
+
+- **2026-12-08 — Milestone v3.0 Devices6 roadmapped:**
+  Started from the usbeehive 0.13 handover (`.planning/MILESTONE-INPUT-usbeehive-0.13-handover.md`) and `../usbeehive/.planning/specs/DBUS-V6-CONSUMER-SPEC.md` section 10. 31 requirements (MIG × 11, CHG × 5, KIND × 2, NET × 2, DSP × 4, TB × 3, FLT × 2, SRC × 2) mapped to four phases: 5 Migration core, 6 Charging, 7 New entry kinds, 8 Faults and source labels. Phase 4 (v2.0) closed as shipped in ROADMAP.md and its 17 requirements marked Complete in the traceability table (earlier files said 16; the rows count 17). No release phase; the coordinator cuts 3.0.0 after Phase 8.
 
 - **2026-05-14 — Milestone v2.0 opened + Phase 04 roadmapped:**
   Cross-team Devices2 wire-shape spec locked through multi-round negotiation with usbeehive (recorded as a pending todo); usbeehive shipped the matching daemon implementation on master (`5e216cd`). Captured the migration intent + locked spec + "NO backwards compatibility" hard rule as a phase seed todo (`724c22a`). Switched PROJECT.md to v2.0, reset STATE.md frontmatter via `state.milestone-switch`, cleared the previous milestone's phase directories, added Phase 04 to ROADMAP.md with 3 plans (prep & UX, wire cutover, release), added 16 v2.0 requirements (WIRE × 4, CLEAN × 3, DISP × 5, COMPAT × 2, REL × 3) to REQUIREMENTS.md with full traceability.
@@ -113,37 +121,20 @@ Last activity: 2026-12-08 — Milestone v3.0 started
 
 ### Next Action
 
-**Release v2.1.0 → first EGO submission.**
+**Plan Phase 5 (Migration core):** `/gsd-discuss-phase 5` then `/gsd-plan-phase 5`, or `/gsd-autonomous` for the whole milestone.
 
-v2.0.0 was tagged and pushed to GitHub but never submitted to EGO. The warning badge feature (commit 1306c09) was added after the tag, so the first EGO submission will be v2.1.0.
-
-Steps:
-
-1. Bump `metadata.json` `version-name` → `"2.1.0"`, `version` → `3`.
-2. Write `## [2.1.0]` CHANGELOG entry (warning badge + charging diag rows).
-3. Regenerate `.pot` (already done in 1306c09 — re-run after any further string churn).
-4. `gnome-extensions pack` + smoke-test + create annotated tag `v2.1.0`.
-5. Push tag → release.yml builds zip + GitHub Release.
-6. Upload zip to https://extensions.gnome.org/upload/ — first ever EGO submission.
-
-**Pending — post-EGO-upload only (do NOT block submission on this):**
-
-- **Update repo `homepageUrl` once the EGO extension ID is assigned.** Set it to a placeholder `https://extensions.gnome.org/extension/` during `gh repo create`, but EGO URLs use `https://extensions.gnome.org/extension/<id>/<slug>/`. After uploading to https://extensions.gnome.org/upload/ and getting the assigned ID, run:
-  ```bash
-  gh repo edit abrauchli/usbee --homepage "https://extensions.gnome.org/extension/<ID>/<slug>/"
-  ```
-  Doesn't affect EGO submission itself — purely cosmetic for the GitHub repo page.
+Consumer spec section 10 steps 1-10 give the dependency order for the plans inside Phase 5. The v3.0 release (consumer spec section 10 step 11: version bump to 3.0.0, CHANGELOG, `README.md` install note, pack) is cut by the coordinator after Phase 8 and is not a phase. USBee is not published on extensions.gnome.org; a release ends at the GitHub Release.
 
 ### Files of Record
 
-- `.planning/PROJECT.md` — project charter (now reflects v2.0 milestone)
-- `.planning/REQUIREMENTS.md` — 55 requirements with traceability table
-- `.planning/ROADMAP.md` — 4 phases, success criteria, coverage map
-- `.planning/todos/pending/2026-05-14-migrate-to-usbeehive-devices2-wire-shape.md` — v2.0 phase seed: locked Devices2 wire spec + "no backcompat" rule
-- `.planning/research/SUMMARY.md` — synthesized v1.0 research (still authoritative for the GJS / GNOME stack; Devices2 migration adds no new stack pieces)
+- `.planning/PROJECT.md` — project charter (reflects the v3.0 milestone)
+- `.planning/REQUIREMENTS.md` — 87 requirements (56 complete + 31 v3.0) with traceability table
+- `.planning/ROADMAP.md` — 8 phases (1-4 shipped, 5-8 v3.0), success criteria, coverage map
+- `.planning/MILESTONE-INPUT-usbeehive-0.13-handover.md` — v3.0 primary brief
+- `../usbeehive/.planning/specs/DBUS-V6-CONSUMER-SPEC.md` — section 10 ordered change list, 3 deletions, 9 transition and mute migration
+- `../usbeehive/.planning/specs/DBUS-V6-DESIGN-SPEC.md` — Devices6 interface contract (key table, verdict families, enum tokens)
+- `.planning/research/SUMMARY.md` — synthesized v1.0 research (still authoritative for the GJS / GNOME stack; Devices6 adds no new stack pieces)
 - `.planning/config.json` — coarse / yolo / parallel
-- `../usbeehive/src/dbus.rs` — authoritative wire shape for Devices2 (consult during Plan 04-02)
-- `../usbeehive/CHANGELOG.md` — `[Unreleased]` section carries the regex → field migration table + property-key vocabulary
 
 ### Quick Tasks Completed
 
@@ -194,6 +185,7 @@ Steps:
 ---
 *State initialized: 2026-05-11 after roadmap creation*
 *v2.0 milestone opened: 2026-05-14*
+*v3.0 milestone opened: 2026-12-08*
 
 ## Decisions
 
