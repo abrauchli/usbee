@@ -4,17 +4,17 @@ milestone: v3.0
 milestone_name: Devices6 (in progress)
 current_phase: 05
 current_phase_name: Migration core
-status: executing
-stopped_at: Completed 05-06-PLAN.md
-last_updated: "2026-12-08T23:47:11.768Z"
+status: verifying
+stopped_at: Completed 05-07-PLAN.md
+last_updated: "2026-12-08T23:53:03.211Z"
 last_activity: 2026-12-08
 last_activity_desc: Phase 05 execution started
-state_head: 492a5cedb898d5a6ea4964e07981149ea660cdf3
+state_head: 19a3d7b5c3ee113bd57973bac8bd2460a531c558
 progress:
   total_phases: 4
   completed_phases: 0
   total_plans: 7
-  completed_plans: 6
+  completed_plans: 7
   percent: 0
 ---
 
@@ -34,7 +34,7 @@ progress:
 
 Phase: 05 (Migration core) — EXECUTING
 Plan: 7 of 7
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-08 — Phase 05 execution started
 
 Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
@@ -60,6 +60,7 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 | Phase 05 P04 | 9min | 2 tasks | 2 files |
 | Phase 05 P05 | 9min | 3 tasks | 8 files |
 | Phase 05 P06 | 9min | 3 tasks | 3 files |
+| Phase 05 P07 | 5min | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -109,8 +110,8 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 
 ## Session Continuity
 
-**Last session:** 2026-12-08T23:47:11.550Z
-**Stopped at:** Completed 05-06-PLAN.md
+**Last session:** 2026-12-08T23:53:03.092Z
+**Stopped at:** Completed 05-07-PLAN.md
 **Resume file:** None
 
 ### Latest Session
@@ -221,3 +222,4 @@ Consumer spec section 10 steps 1-10 give the dependency order for the plans insi
 - [Phase 05]: 05-06: the row fingerprint covers cross-entry inputs (topology anchor, the port's data_link verdict, the limiting hub's headline) so a change elsewhere repaints the dependent row
 - [Phase 05]: 05-06: the via caption ships inert on USB entries with 0.13.0; the data_link cable_limit row stays neutral (inferred)
 - [Phase 05]: 05-06: tile.js repaints an open RUNNING device list in place on every store change; only fingerprint-changed rows are touched
+- [Phase 05]: 05-07: interface-sweep test computes both names from IFACE_GENERATION; the TOO_NEW comment names no generation so the sweep survives the next bump

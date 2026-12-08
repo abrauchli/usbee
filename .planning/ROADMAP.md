@@ -94,7 +94,7 @@ extensions.gnome.org; every release ends at the GitHub Release.
   3. A user upgrading with existing `port-mutes` or `data-rate-mutes` entries stays muted: `verdict-mutes` is filled once from them, the preferences window lists the muted verdicts and can unmute them, and the old keys are marked deprecated.
   4. A warning-severity verdict raises exactly one notification keyed on (`id`, `family`) with gettext text built from the verdict `code` and `facts`, and it can be muted persistently; a notable device plug or unplug raises one toast titled from the event `members`, subject to `device-change-notify-scope`; restarting the daemon does not replay toasts for devices that were already attached.
   5. Hotplug and verdict changes update the open popover and the tile in place, a newer `generation` triggers a full refetch, a reconnected device keeps its per-id state and mute, and the usbee test suites pass against the Devices6 shape (including mute-migration, unpack, forward-compat and gate cases) with no Devices5 fixture left.
-**Plans**: 6/7 plans executed
+**Plans**: 7/7 plans executed
 
 Plans:
 - [x] 05-01-PLAN.md — Tracer: Devices6 interface XML, typed wire unpacking and the 0.13.0 version gate end to end; forward-compat split and CI test glob
@@ -103,7 +103,7 @@ Plans:
 - [x] 05-04-PLAN.md — link-verdict on daemon verdicts and typed keys; topology and data_link helpers
 - [x] 05-05-PLAN.md — verdict-mutes schema and migration, prefs mute list, single verdict notification path, members-titled device-change toasts
 - [x] 05-06-PLAN.md — Popover detail panel on Devices6 sections, hub-depth and via captions, live in-place popover refresh
-- [ ] 05-07-PLAN.md — Last Devices5 mentions removed with a permanent CI sweep, CHANGELOG [Unreleased], .pot regeneration, phase gate
+- [x] 05-07-PLAN.md — Last Devices5 mentions removed with a permanent CI sweep, CHANGELOG [Unreleased], .pot regeneration, phase gate
 
 ### Phase 6: Charging
 **Goal**: Laptop users get an honest answer to "why is my laptop charging slowly?": battery-aware states replace misleading low-wattage diagnoses, the one actionable case (running on battery with a charger attached) is notified, and untrusted or non-PD power data is never presented as a negotiated contract. This phase also introduces the `Features` read-side gate, first used for `battery`, which Phases 7 and 8 reuse.
@@ -153,7 +153,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8
 | 2. Notifications, Preferences, EGO Submission Polish | v1.0 | 2/2 | Complete | 2026-05-12 |
 | 3. Popover UI Rework | v1.1 | 1/1 | Complete | 2026-05-13 |
 | 4. Devices2 wire-shape migration | v2.0 | 3/3 | Complete | 2026-05-14 |
-| 5. Migration core | v3.0 | 6/7 | In Progress | - |
+| 5. Migration core | v3.0 | 7/7 | In Progress | - |
 | 6. Charging | v3.0 | 0/TBD | Not started | - |
 | 7. New entry kinds | v3.0 | 0/TBD | Not started | - |
 | 8. Faults and source labels | v3.0 | 0/TBD | Not started | - |
