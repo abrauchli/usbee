@@ -74,6 +74,14 @@ print('# popover.js composes the built-in filter with the existing ones');
     // one the hub filter carries (260905-b0s).
     check('a built-in device with an issue is still shown',
         src.includes('!isBuiltInDevice(d) || hasIssue(d)'));
+    // Plan 05-06 — the filters compare Devices6 tokens.
+    check('hide-empty-ports drops typec_port entries whose status is empty',
+        src.includes("d.category === 'typec_port' && d.status === 'empty'"));
+    check('hidden hubs keep the issue escape hatch, on the hub token',
+        src.includes("d.category !== 'hub' || hasIssue(d)"));
+    check('no filter compares a previous-interface category token',
+        !/d\.category [!=]== '(TypeCPort|Hub)'/.test(src)
+        && !/d\.status [!=]== 'Empty'/.test(src));
     check('popover.js distinguishes filtered-empty from bus-empty',
         src.includes("_('All devices hidden by the current filters')"));
     check('popover.js keeps the bus-empty string for a genuinely empty bus',
@@ -96,6 +104,30 @@ print('# popover.js composes the built-in filter with the existing ones');
         /export function populateLoadingState\(section\) \{\s*(\/\/[^\n]*\n\s*)*(clearSection\(section\)|section\.removeAll\(\));/.test(src));
     check('the loading row is non-interactive',
         /populateLoadingState[\s\S]*?reactive: false, can_focus: false/.test(src));
+}
+
+print('# popover.js renders the hub-depth and via captions');
+{
+    const src = readSource('usbee@bitcreed.us/src/popover.js');
+    const captions = between(src, 'function buildTopologyCaptions(', '\n}\n');
+    check('popover.js defines the caption builder', captions !== '');
+    check('the captions come from deriveTopologyInfo',
+        captions.includes('deriveTopologyInfo(device, ctx.byId)'));
+    check('the hub-depth caption is gated on hidden hubs',
+        captions.includes('!ctx.showHubs'));
+    check('the hub-depth caption never falls back to the raw depth',
+        !captions.includes('hub_depth_raw'));
+    const literals = [...src.matchAll(/_\('((?:[^'\\]|\\.)*)'\)/g)]
+        .map(m => m[1]);
+    for (const msgid of ['Connected through 1 hub',
+        'Connected through %d hubs', 'Through: %s'])
+        check(`popover.js carries the msgid "${msgid}"`, literals.includes(msgid));
+    // The captions render right under the Summary row.
+    const summaryAt = src.indexOf("_('Summary')");
+    const captionAt = src.indexOf('buildTopologyCaptions(detailBox, device, ctx)');
+    const usbIdAt = src.indexOf("_('USB ID')");
+    check('the captions sit between the Summary and the USB ID rows',
+        summaryAt > 0 && captionAt > summaryAt && usbIdAt > captionAt);
 }
 
 print('# the popover Options section is wired in both directions');
@@ -563,7 +595,7 @@ print('# popover.js contains the property dump');
     check('popover.js no longer prints the bcdUSB version beside the rate',
         !src.includes("_('%s (USB %s)')"));
     check('popover.js shows hubs that have an issue',
-        src.includes("d.category !== 'Hub' || hasIssue(d)"));
+        src.includes("d.category !== 'hub' || hasIssue(d)"));
     check('popover.js returns the issue count for the header',
         src.includes('issues: devices.filter(hasIssue).length'));
 

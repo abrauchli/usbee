@@ -122,8 +122,8 @@ function clearSection(section) {
 function readFilterFlags(settings) {
     return {
         // PREFS-04 consumer — live read on every popover open (D-11 lazy-rebuild).
-        // Filter predicate uses daemon-emitted tokens 'TypeCPort' / 'Empty'
-        // (same strings src/device-store.js Tier-1 filter consumes).
+        // The filter compares the Devices6 category and status tokens
+        // `typec_port` / `empty` (design spec tables 4.1 and 4.2).
         hideEmpty:   settings.get_boolean('hide-empty-ports'),
         showHubs:    settings.get_boolean('show-hubs'),
         // Quick task 260526-c6p — live read parallel to the two above. Gates
@@ -148,16 +148,16 @@ function readFilterFlags(settings) {
 function visibleDevices(store, flags) {
     let devices = store.devices;
     if (flags.hideEmpty)
-        devices = devices.filter(d => !(d.category === 'TypeCPort' && d.status === 'Empty'));
+        devices = devices.filter(d => !(d.category === 'typec_port' && d.status === 'empty'));
     // Quick task 260905-b0s: a hub with an issue is shown even when hubs are
-    // hidden. `port.peer_state` — the key that gates the "SuperSpeed did not
-    // come up" explanation — exists only on root-hub ports, so the
-    // explanation lives on the hub row. Hiding it would leave a
-    // default-config user with a warning and no reachable detail. Only
-    // Degraded / over-budget hubs surface; a BelowCapability hub (the common,
-    // benign case) stays hidden.
+    // hidden (consumer spec section 6). The issue is the daemon's own
+    // finding on the hub: a `data_rate` verdict of severity `warning`, or the
+    // `hub_power` verdict `over_budget` (a notice that still earns the row
+    // treatment). Hiding such a hub would leave a default-config user with
+    // an issue count in the header and no row to open. A `below_capability`
+    // hub (the common, benign case) stays hidden.
     if (!flags.showHubs)
-        devices = devices.filter(d => d.category !== 'Hub' || hasIssue(d));
+        devices = devices.filter(d => d.category !== 'hub' || hasIssue(d));
     // Quick task 260915-i4w — hide hardware soldered into the machine. The
     // test is the daemon's own `mount == 'fixed'` (see isBuiltInDevice); an
     // absent mount is never treated as built-in. The `|| hasIssue(d)` escape
@@ -167,8 +167,8 @@ function visibleDevices(store, flags) {
     //
     // The three filters are independent predicates over the same list, so
     // they compose in any order rather than conflicting — and they do not
-    // overlap: hide-empty-ports only ever matches TypeCPort rows, which
-    // carry no `mount` and so are never built-in.
+    // overlap: hide-empty-ports only ever matches `typec_port` rows, which
+    // carry no `identity.mount` and so are never built-in.
     if (flags.hideBuiltin)
         devices = devices.filter(d => !isBuiltInDevice(d) || hasIssue(d));
 
@@ -681,8 +681,9 @@ export function populateOutOfDateState(section, detectedVersion = '') {
 /**
  * Render the "daemon is NEWER than this extension" empty state (quick task
  * 260905-b0s §D-7). Wired from tile.js when store.daemonState is
- * DaemonState.TOO_NEW — i.e. the bus name is owned, the Devices5 proxy could
- * not read a Version, and introspection found a higher interface generation.
+ * DaemonState.TOO_NEW — i.e. the bus name is owned, the proxy for this
+ * build's interface generation could not read a Version, and introspection
+ * found a higher generation.
  *
  * Distinct from populateOutOfDateState because the actionable component is
  * the opposite one: telling this user to `cargo install usbeehive` would
@@ -866,6 +867,10 @@ function populateDeviceRowMenu(row, device, ctx) {
             _('Summary'), device.subtitle, device.category));
     }
 
+    // Where the entry sits in the tree (consumer spec sections 6 and 7).
+    // Rendered right under the Summary, before the identity and link rows.
+    buildTopologyCaptions(detailBox, device, ctx);
+
     // Exact vendor:product ID (quick task 260915-ikd). Placed between the
     // Summary and the Link block so the panel reads what it is → its exact
     // ID → how it is connected; identity belongs beside identity.
@@ -972,6 +977,51 @@ function populateDeviceRowMenu(row, device, ctx) {
     buildPropertyLoop(detailBox, device, ctx);
 
     row.menu.addMenuItem(detailItem);
+}
+
+/**
+ * The path captions: how many hubs sit between the entry and its root port
+ * when the hub rows are hidden, and the anchor its tree hangs off.
+ *
+ * - With `show-hubs` off, `topology.hub_depth_external` of 1 or more reads
+ *   "Connected through N hubs", so hiding the hub rows does not hide that
+ *   hubs are in the path. An absent depth says nothing: the raw depth,
+ *   whose built-in hubs the user can neither see nor act on, is never a
+ *   fallback (consumer spec section 6). A singular / plural msgid pair, not
+ *   ngettext (RESEARCH A2).
+ * - When the entry, or the top of its tree, carries `topology.via` and the
+ *   store holds that anchor, "Through: <anchor headline>". A missing anchor
+ *   says nothing, and no id is ever parsed (consumer spec section 7).
+ *   usbeehive 0.13.0 publishes `topology.via` on no USB entry, so this stays
+ *   inert on USB rows until the daemon joins a dock tree to its router
+ *   (Plan 05-06 inferred decision).
+ *
+ * @param {St.BoxLayout} detailBox
+ * @param {object} device
+ * @param {object} ctx  buildRenderContext() result.
+ */
+function buildTopologyCaptions(detailBox, device, ctx) {
+    const topo = deriveTopologyInfo(device, ctx.byId);
+
+    if (!ctx.showHubs && topo.hubDepthExternal !== null
+        && topo.hubDepthExternal >= 1) {
+        const depthText = topo.hubDepthExternal === 1
+            ? _('Connected through 1 hub')
+            // Translators: %d is a number of USB hubs, 2 or more.
+            : _('Connected through %d hubs').format(topo.hubDepthExternal);
+        detailBox.add_child(buildPropertyRow(
+            // Translators: row label for where a device sits in the USB tree.
+            _('Path'), depthText, device.category));
+    }
+
+    if (typeof topo.viaHeadline === 'string' && topo.viaHeadline !== '') {
+        detailBox.add_child(buildPropertyRow(
+            _('Path'),
+            // Translators: %s is the name of the dock, Thunderbolt router or
+            // USB-C port this device's USB tree is connected through.
+            _('Through: %s').format(topo.viaHeadline),
+            device.category));
+    }
 }
 
 /**
