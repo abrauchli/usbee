@@ -5,19 +5,18 @@
 // D-Bus, no UI here. The DBusClient mutates this store; the USBeeToggle
 // binds its subtitle to store.subhead via 'changed'.
 //
-// As of v2.4 this module consumes the org.usbeehive.Devices5 wire — a
-// 21-field structured DeviceEntry tuple whose nested power tuple is
-// (uuus): (power_in_mw, power_out_mw, contract_mw, power_role). All PD
-// wattages on the wire are negotiated ceilings, never measured flow —
-// power_in_mw is what the sink *requested* (RDO operating power),
-// contract_mw what the active contract *allows* (0 = unknown). The
-// bullet-prose parsing helpers the v1.x device-store maintained (wattage
-// scan, direction scan, link-speed scan, diagnostic-phrase scan) are deleted:
-// every fact the daemon used to encode in bullet strings is now a named
-// field on the DeviceEntry. `formatWatts` is preserved because it is pure
-// UI formatting (mW → human display) the daemon does not perform on its
-// side; `formatVolts` and `formatAmps` join it for the structured PDO
-// renderer (quick task 260526-dmj Task 3).
+// The store consumes the org.usbeehive.Devices6 wire through the single
+// unpack boundary in src/wire-unpack.js (consumer spec section 5): each
+// entry becomes six core strings (id, category, status, headline, subtitle,
+// icon) plus a plain-JS `sections` object. A key or section that is absent
+// means unknown, and is never defaulted to 0, false or ''.
+//
+// Intermediate state (Phase 05, Plan 05-01): Tier 3 of deriveTileText reads
+// the Devices6 status token; Tiers 0-2, hasIssue and the readers in
+// link-verdict.js still expect the previous interface generation's fields
+// and move over in Plan 05-02. `formatWatts`, `formatVolts` and `formatAmps`
+// are pure UI formatting (mW / mV / mA to human display) the daemon does not
+// perform on its side.
 
 import GObject from 'gi://GObject';
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
@@ -25,62 +24,7 @@ import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js'
 import {DaemonState, isAwaitingFirstSnapshot} from './daemon-status.js';
 import {deriveCapabilityTile, formatRate, hasLinkIssue,
     verdictTileStyleClass} from './link-verdict.js';
-
-// DeviceEntry tuple from ListDevices on org.usbeehive.Devices5:
-//   a(ssssssssssqqsa(ss)ius(uuus)(bsssb)a(usuuuub)i)
-// 21 fields in declaration order — see ../usbeehive/src/dbus.rs module
-// docs ("ListDevices element shape" table).
-//
-// The nested (uuus), (bsssb), and per-PDO (usuuuub) tuples are unpacked
-// into named inner objects so every consumer reads structured fields
-// (WIRE-02 acceptance: no downstream consumer indexes by tuple position).
-function unpackDeviceEntry(tuple) {
-    const power = tuple[17] || [0, 0, 0, ''];
-    const diag  = tuple[18] || [false, '', '', '', false];
-    const rawPdos = tuple[19] || [];
-    return {
-        id:              tuple[0],
-        category:        tuple[1],
-        device_class:    tuple[2],
-        device_subclass: tuple[3],
-        status:          tuple[4],
-        headline:        tuple[5],
-        subtitle:        tuple[6],
-        icon:            tuple[7],
-        vendor:          tuple[8],
-        product:         tuple[9],
-        vendor_id:       tuple[10],
-        product_id:      tuple[11],
-        primary_driver:  tuple[12],
-        properties:      tuple[13] || [],
-        port_number:     tuple[14],
-        link_speed_mbps: tuple[15],
-        usb_version:     tuple[16],
-        power: {
-            power_in_mw:  power[0],
-            power_out_mw: power[1],
-            contract_mw:  power[2],
-            power_role:   power[3],
-        },
-        charging_diag: {
-            present:    diag[0],
-            bottleneck: diag[1],
-            summary:    diag[2],
-            detail:     diag[3],
-            is_warning: diag[4],
-        },
-        pdo_list: rawPdos.map(p => ({
-            index:          p[0],
-            kind:           p[1],
-            voltage_mv:     p[2],
-            max_voltage_mv: p[3],
-            current_ma:     p[4],
-            power_mw:       p[5],
-            is_active:      p[6],
-        })),
-        active_pdo_index: tuple[20] ?? -1,
-    };
-}
+import {unpackDeviceEntry} from './wire-unpack.js';
 
 /**
  * Format a wattage for display.
@@ -210,8 +154,9 @@ export function deriveTileText(devices) {
                     port:      p,
                     watts:     wattsMw / 1000,
                     direction,
-                    // Devices5: contract_mw > power_in_mw means the sink is
-                    // requesting less than the negotiated contract allows
+                    // Previous interface generation: contract_mw >
+                    // power_in_mw means the sink is requesting less than
+                    // the negotiated contract allows
                     // (e.g. a battery charge limit) — the wattage is then a
                     // self-imposed ceiling worth flagging as "up to".
                     sinkLimited: direction === 'sink'
@@ -294,7 +239,9 @@ export function deriveTileText(devices) {
     }
 
     // --- Tier 3: Any attached device (no parseable speed) ---
-    const attached = devices.filter(d => d.status !== 'Empty');
+    // Devices6 status token (design spec table 4.2): an empty Type-C port
+    // publishes status 'empty' and is not a device, so it is not counted.
+    const attached = devices.filter(d => d.status !== 'empty');
     if (attached.length > 0) {
         return {
             title:    _('USB'),
@@ -425,9 +372,10 @@ export const DeviceStore = GObject.registerClass({
 
     /**
      * Replace the device list wholesale (D-08 full re-snapshot strategy).
-     * @param {Array} rawEntries  21-field DeviceEntry tuples from
-     *   ListDevicesRemote on org.usbeehive.Devices5 (signature
-     *   a(ssssssssssqqsa(ss)ius(uuus)(bsssb)a(usuuuub)i)).
+     * @param {Array} rawEntries  Entries from ListDevicesRemote on
+     *   org.usbeehive.Devices6 (signature a(ssssssa{sv})), as deepUnpack()
+     *   leaves them: six strings plus a sections object of boxed values.
+     *   unpackDeviceEntry (src/wire-unpack.js) unpacks each one.
      */
     setDevices(rawEntries) {
         this._devices = (rawEntries || []).map(unpackDeviceEntry);

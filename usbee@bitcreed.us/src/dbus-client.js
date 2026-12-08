@@ -25,13 +25,13 @@ import GLib from 'gi://GLib';
 import {DaemonState, IFACE_GENERATION, MIN_USBEEHIVE_VERSION, isVersionAtLeast}
     from './daemon-status.js';
 
-// VERIFIED against ../usbeehive/src/dbus.rs (the
-// `#[interface(name = "org.usbeehive.Devices5")]` block shipped in
-// usbeehive 0.10.0). The generation digit lives ONLY on the interface
-// name — not on the bus name or object path; both are version-agnostic.
+// Devices6, the interface usbeehive serves from 0.13.0 on (consumer spec
+// section 9.4; the daemon declares it in ../usbeehive/src/dbus.rs). The
+// generation digit lives ONLY on the interface name — not on the bus name
+// or object path; both are version-agnostic.
 const BUS_NAME       = 'org.usbeehive.Devices';     // version-agnostic
 const OBJECT_PATH    = '/org/usbeehive/Devices';    // version-agnostic
-const INTERFACE_NAME = 'org.usbeehive.Devices5';
+const INTERFACE_NAME = 'org.usbeehive.Devices6';
 
 // IFACE_XML — keep in sync with usbee@bitcreed.us/dbus-iface.xml.
 // The .xml file on disk is the authoritative diff target; this template
@@ -40,64 +40,47 @@ const INTERFACE_NAME = 'org.usbeehive.Devices5';
 // forbids in the sync form). Plan 04-02 Task 13 enforces byte-equality
 // between this literal and dbus-iface.xml on disk (less the doctype).
 //
-// Refresh and Diagnose are declared and mirror the daemon-side interface
-// in dbus-iface.xml. Refresh feeds the NOTIF-driven manual re-snapshot
-// path; Diagnose is reserved for the preferences "Diagnose now" per-port
-// button. Both remain unused at call sites in v2.0 — do not strip as dead
-// code.
+// The Devices6 subset USBee calls (consumer spec section 9.4): ListDevices,
+// GetDevice, Refresh, the Version property the gate reads, and the
+// VerdictChanged / DevicesChanged signals. Refresh stays declared against
+// the planned manual re-snapshot call site — do not strip it as dead code.
+// Diagnose went with the previous interface generation (consumer spec
+// section 2 item 1).
 //
-// SnapshotJson was removed here in quick task 260915-ib9, and the difference
-// from those two is the whole point: Refresh and Diagnose are declared
-// against a planned call site, whereas SnapshotJson had none and no feature
-// stood on it. The daemon still exports the method — this dropped only
-// USBee's client-side declaration, so `busctl` and the usbeehive CLI reach
-// it exactly as before. That is what the tier comments in
-// src/property-policy.js still mean by "reachable through the daemon's
-// SnapshotJson".
-const IFACE_XML = `<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
- "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
-<node>
-  <interface name="org.usbeehive.Devices5">
+// SnapshotJson was removed here in quick task 260915-ib9: it had no call
+// site and no feature stood on it. The daemon still exports the method —
+// this dropped only USBee's client-side declaration, so `busctl` and the
+// usbeehive CLI reach it exactly as before. That is what the tier comments
+// in src/property-policy.js still mean by "reachable through the daemon's
+// SnapshotJson". DeviceCount, SchemaVersion, Generation and Features are
+// left out for the same reason: USBee does not read them.
+const IFACE_XML = `<node>
+  <interface name="org.usbeehive.Devices6">
     <method name="ListDevices">
-      <arg type="a(ssssssssssqqsa(ss)ius(uuus)(bsssb)a(usuuuub)i)" direction="out" name="entries"/>
+      <arg type="a(ssssssa{sv})" direction="out" name="entries"/>
     </method>
-    <method name="ListPorts">
-      <arg type="ai" direction="out" name="ports"/>
-    </method>
-    <method name="Diagnose">
-      <arg type="i" direction="in" name="port_number"/>
-      <arg type="(bsssb)" direction="out" name="diagnostic"/>
+    <method name="GetDevice">
+      <arg type="s" direction="in" name="id"/>
+      <arg type="(ssssssa{sv})" direction="out" name="entry"/>
     </method>
     <method name="Refresh">
-      <arg type="u" direction="out" name="device_count"/>
+      <arg type="u" direction="out" name="generation"/>
     </method>
-    <property name="Version" type="s" access="read"/>
-    <property name="DeviceCount" type="u" access="read"/>
-    <signal name="DeviceAdded">
+    <property name="Version" type="s" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <signal name="VerdictChanged">
       <arg type="s" name="id"/>
-      <arg type="s" name="headline"/>
+      <arg type="s" name="family"/>
+      <arg type="s" name="change"/>
+      <arg type="a{sv}" name="verdict"/>
     </signal>
-    <signal name="DeviceRemoved">
-      <arg type="s" name="id"/>
-    </signal>
-    <signal name="DeviceChanged">
-      <arg type="s" name="id"/>
-    </signal>
-    <signal name="CapabilityDegraded">
-      <arg type="i" name="port_number"/>
-      <arg type="s" name="summary"/>
-      <arg type="s" name="detail"/>
-    </signal>
-    <signal name="CapabilityRestored">
-      <arg type="i" name="port_number"/>
-    </signal>
-    <signal name="DataRateDegraded">
-      <arg type="s" name="id"/>
-      <arg type="s" name="summary"/>
-      <arg type="s" name="detail"/>
-    </signal>
-    <signal name="DataRateRestored">
-      <arg type="s" name="id"/>
+    <signal name="DevicesChanged">
+      <arg type="u" name="generation"/>
+      <arg type="s" name="kind"/>
+      <arg type="s" name="root_id"/>
+      <arg type="a(ss)" name="members"/>
+      <arg type="a{sv}" name="detail"/>
     </signal>
   </interface>
 </node>
@@ -300,8 +283,9 @@ export const DBusClient = GObject.registerClass({
                 // the STRING device id, not a Type-C port number: a data-rate
                 // shortfall almost always lands on a plain USB device several
                 // hops behind a hub, which has no port number at all. Both
-                // are additive on Devices5; against an older daemon that
-                // never emits them these subscriptions are simply inert.
+                // belonged to the previous interface generation; Devices6
+                // declares neither, so these subscriptions are inert until
+                // Plan 05-02 replaces them with VerdictChanged.
                 //
                 // The headline is resolved here, against the store, so the
                 // Notifier can title the notification with a device name
@@ -357,8 +341,8 @@ export const DBusClient = GObject.registerClass({
         this._store.setDevices([]);
         this.emit('daemon-too-old');
         // A non-string Version has two very different causes: an ancient
-        // daemon, or one that has moved past org.usbeehive.Devices5 (the
-        // interface has been cut four times in four months) so our proxy is
+        // daemon, or one that has moved past org.usbeehive.Devices6 (the
+        // interface generation has been cut repeatedly) so our proxy is
         // talking to an interface that no longer exists. The gate stays
         // fail-closed and synchronous either way; the probe below can only
         // refine the state afterwards, never loosen it.

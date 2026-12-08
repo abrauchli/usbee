@@ -1,47 +1,32 @@
 <!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
 <node>
-  <interface name="org.usbeehive.Devices5">
+  <interface name="org.usbeehive.Devices6">
     <method name="ListDevices">
-      <arg type="a(ssssssssssqqsa(ss)ius(uuus)(bsssb)a(usuuuub)i)" direction="out" name="entries"/>
+      <arg type="a(ssssssa{sv})" direction="out" name="entries"/>
     </method>
-    <method name="ListPorts">
-      <arg type="ai" direction="out" name="ports"/>
-    </method>
-    <method name="Diagnose">
-      <arg type="i" direction="in" name="port_number"/>
-      <arg type="(bsssb)" direction="out" name="diagnostic"/>
+    <method name="GetDevice">
+      <arg type="s" direction="in" name="id"/>
+      <arg type="(ssssssa{sv})" direction="out" name="entry"/>
     </method>
     <method name="Refresh">
-      <arg type="u" direction="out" name="device_count"/>
+      <arg type="u" direction="out" name="generation"/>
     </method>
-    <property name="Version" type="s" access="read"/>
-    <property name="DeviceCount" type="u" access="read"/>
-    <signal name="DeviceAdded">
+    <property name="Version" type="s" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <signal name="VerdictChanged">
       <arg type="s" name="id"/>
-      <arg type="s" name="headline"/>
+      <arg type="s" name="family"/>
+      <arg type="s" name="change"/>
+      <arg type="a{sv}" name="verdict"/>
     </signal>
-    <signal name="DeviceRemoved">
-      <arg type="s" name="id"/>
-    </signal>
-    <signal name="DeviceChanged">
-      <arg type="s" name="id"/>
-    </signal>
-    <signal name="CapabilityDegraded">
-      <arg type="i" name="port_number"/>
-      <arg type="s" name="summary"/>
-      <arg type="s" name="detail"/>
-    </signal>
-    <signal name="CapabilityRestored">
-      <arg type="i" name="port_number"/>
-    </signal>
-    <signal name="DataRateDegraded">
-      <arg type="s" name="id"/>
-      <arg type="s" name="summary"/>
-      <arg type="s" name="detail"/>
-    </signal>
-    <signal name="DataRateRestored">
-      <arg type="s" name="id"/>
+    <signal name="DevicesChanged">
+      <arg type="u" name="generation"/>
+      <arg type="s" name="kind"/>
+      <arg type="s" name="root_id"/>
+      <arg type="a(ss)" name="members"/>
+      <arg type="a{sv}" name="detail"/>
     </signal>
   </interface>
 </node>
