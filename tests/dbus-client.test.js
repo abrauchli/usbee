@@ -15,6 +15,12 @@
 // shim the forward-compat test relies on — that shim is absent in some
 // gjs builds (e.g. 1.80.2), which would make this test silently un-runnable.
 //
+// Plan 05-02 adds the Devices6 event layer: two subscriptions
+// (VerdictChanged, DevicesChanged), the generation-gated refetch, in-place
+// verdicts and the out-of-order snapshot guard. The handlers are driven
+// through the real _onAppeared path: _constructProxy is the one seam, and
+// the tests replace it so the callback receives a proxy double.
+//
 // Run from the repo root:
 //     gjs -m tests/dbus-client.test.js
 // Exit status is non-zero if any assertion fails.
@@ -42,6 +48,17 @@ function readSource(relPath) {
     const [ok, raw] = GLib.file_get_contents(
         GLib.build_filenamev([GLib.get_current_dir(), relPath]));
     return ok ? new TextDecoder().decode(raw) : '';
+}
+
+// Walk a value and report whether any GLib.Variant survives anywhere in it.
+function containsVariant(value) {
+    if (value instanceof GLib.Variant)
+        return true;
+    if (Array.isArray(value))
+        return value.some(containsVariant);
+    if (value !== null && typeof value === 'object')
+        return Object.values(value).some(containsVariant);
+    return false;
 }
 
 // --- Test doubles -----------------------------------------------------------
@@ -103,76 +120,123 @@ function makeStore() {
             this.snapshotReceived = true;
             this.calls.push(['setDevices', d.length]);
         },
+        // Plan 05-02 mutators. They record their arguments; the list logic
+        // itself is unit-tested in tests/store-mutations.test.js.
+        applyVerdict(id, family, change, verdict) {
+            this.calls.push(['applyVerdict', id, family, change, verdict]);
+        },
+        moveIds(previousIds, ids) {
+            this.calls.push(['moveIds', previousIds, ids]);
+        },
+        replaceDevice(raw) {
+            this.calls.push(['replaceDevice', raw]);
+        },
+        callsOf(name) { return this.calls.filter(c => c[0] === name); },
     };
 }
 
+// Records exactly the notifier contract Plan 05-05 implements.
 function makeNotifier() {
     return {
-        appeared: 0,
         vanished: 0,
-        // Track any notifier calls that a DeviceChanged handler must NOT make.
-        // DeviceChanged is a benign present-port transition — no toast should fire.
-        deviceAddedCalls: 0,
-        deviceRemovedCalls: 0,
-        capabilityDegradedCalls: 0,
-        capabilityRestoredCalls: 0,
-        onDaemonAppeared() { this.appeared++; },
-        onDaemonVanished() { this.vanished++; },
-        onDeviceAdded(_id, _headline, _kind) { this.deviceAddedCalls++; },
-        onDeviceRemoved(_id, _headline, _kind) { this.deviceRemovedCalls++; },
-        onCapabilityDegraded(_port, _summary, _detail) { this.capabilityDegradedCalls++; },
-        onCapabilityRestored(_port) { this.capabilityRestoredCalls++; },
-        // Quick task 260905-b0s §D-5 — the data-rate pair, keyed on the
-        // string device id. Records the arguments so the id → headline
-        // resolution can be asserted.
-        dataRateDegradedCalls: [],
-        dataRateRestoredCalls: [],
-        onDataRateDegraded(id, summary, detail, headline) {
-            this.dataRateDegradedCalls.push([id, summary, detail, headline]);
+        verdictCalls: [],
+        deviceChangeCalls: [],
+        reconnectedCalls: [],
+        onVerdictChanged(id, family, change, verdict, context) {
+            this.verdictCalls.push([id, family, change, verdict, context]);
         },
-        onDataRateRestored(id) { this.dataRateRestoredCalls.push(id); },
+        onDeviceChange(kind, members, rootInfo) {
+            this.deviceChangeCalls.push([kind, members, rootInfo]);
+        },
+        onDevicesReconnected(previousIds, ids) {
+            this.reconnectedCalls.push([previousIds, ids]);
+        },
+        onDaemonVanished() { this.vanished++; },
     };
 }
 
-// _onProxyOwnerAcquired/_onVanished never touch the registry; the no-op
-// stub is enough for these paths. addTimeout returns a drop-handle to
-// match the real contract in case a path reaches _scheduleRefresh.
-const registry = {
-    addSignal() {},
-    addProxySignal() {},
-    addBusWatch() {},
-    addTimeout() { return () => {}; },
-};
+// Records every proxy signal id handed to addProxySignal.
+function makeRegistry() {
+    return {
+        proxySignals: [],
+        addSignal() {},
+        addProxySignal(_proxy, id) { this.proxySignals.push(id); },
+        addBusWatch() {},
+        addTimeout() { return () => {}; },
+    };
+}
+const registry = makeRegistry();
 
-// Fake proxy: only gNameOwner (read by the routing/guard logic) and
-// ListDevicesRemote (callback-style, one out-arg `entries`) are exercised.
-// connectSignal records handlers by name for tests that drive signal subscriptions.
-// Returns a monotonically increasing integer id, mirroring the real proxy contract.
-// `version` (optional) is surfaced as the cached `Version` property the
-// version gate reads. Omit it to simulate a daemon whose Version could not
-// be read at proxy-construction time (the fail-closed path).
-function makeProxy(owner, version) {
+// Fake proxy. gNameOwner and the cached Version are what the routing and
+// the gate read. ListDevicesRemote answers at once with `entries`, unless
+// `deferred` is set: then each call parks its callback in `pendingLists`
+// for the test to resolve in any order. GetDeviceRemote parks its callback
+// in `getDeviceCalls`. The Generation getter counts reads; the client must
+// never read it (design 8.2 publishes it without PropertiesChanged).
+// connectSignal records handlers by name; _emit(name, args) invokes one as
+// (proxy, sender, args), the shape makeProxyWrapper uses.
+function makeProxy(owner, version, {entries = [], deferred = false} = {}) {
     let nextSignalId = 1;
     const signalHandlers = {};
-    const subscribedNames = [];
+    const subscribed = [];
     return {
         gNameOwner: owner,
         Version: version,
-        ListDevicesRemote(cb) { cb([[]], null); }, // result = [entries], entries = []
-        // Records signal handlers by name so tests can invoke them directly.
+        listCalls: 0,
+        pendingLists: [],
+        getDeviceCalls: [],
+        generationReads: 0,
+        get Generation() { this.generationReads++; return 99; },
+        ListDevicesRemote(cb) {
+            this.listCalls++;
+            if (deferred) this.pendingLists.push(cb);
+            else cb([entries], null);
+        },
+        GetDeviceRemote(id, cb) { this.getDeviceCalls.push([id, cb]); },
+        // GObject notify::g-name-owner hookup; the tests drive the routing
+        // through _onProxyOwnerChanged directly.
+        connect() { return 1; },
         connectSignal(name, handler) {
+            const id = nextSignalId++;
             signalHandlers[name] = handler;
-            subscribedNames.push(name);
-            return nextSignalId++;
+            subscribed.push([name, id]);
+            return id;
         },
-        // Invoke a recorded signal handler by name (for testing).
-        _emit(name, ...args) {
-            if (signalHandlers[name])
-                signalHandlers[name](this, null, args);
+        _emit(name, args) {
+            signalHandlers[name]?.(this, ':1.1', args);
         },
-        // Read-only list of all signal names passed to connectSignal, in order.
-        get subscribedSignals() { return subscribedNames.slice(); },
+        get subscribedSignals() { return subscribed.map(([n]) => n); },
+        get subscribedIds() { return subscribed.map(([, id]) => id); },
     };
+}
+
+// Let un-awaited async work (the snapshot promise chain) settle.
+async function flush() {
+    for (let i = 0; i < 10; i++)
+        await Promise.resolve();
+}
+
+const v = (type, value) => new GLib.Variant(type, value);
+
+// Drive the real _onAppeared with a proxy double through the one seam.
+async function appeared(proxy, {store, notifier, reg} = {}) {
+    const s = store ?? makeStore();
+    const n = notifier ?? makeNotifier();
+    const r = reg ?? makeRegistry();
+    const client = new DBusClient(r, s, n);
+    client._constructProxy = cb => cb(proxy, null);
+    client._onAppeared();
+    await flush();
+    return {client, store: s, notifier: n, reg: r};
+}
+
+// A DevicesChanged argument list as makeProxyWrapper delivers it: members
+// as [id, headline] arrays, detail as an object of boxed Variants.
+function devicesChanged(generation, kind, rootId, members, detail = {}) {
+    const boxed = {};
+    for (const [k, [type, value]] of Object.entries(detail))
+        boxed[k] = v(type, value);
+    return [generation, kind, rootId, members, boxed];
 }
 
 function newClient(store, notifier) {
@@ -192,11 +256,14 @@ print('# _onProxyOwnerAcquired — marks running, idempotent');
 
     client._onProxyOwnerAcquired();
     check('sets daemonRunning true', store.daemonRunning === true);
-    check('un-suppresses notifier (onDaemonAppeared)', notifier.appeared === 1);
     check('emits ready', ready === 1);
+    // Devices6 never replays on start (D-11), so appearance toasts nothing
+    // and needs no suppression hook on the notifier.
+    check('appearance makes no notifier call',
+        notifier.verdictCalls.length + notifier.deviceChangeCalls.length
+        + notifier.reconnectedCalls.length + notifier.vanished === 0);
 
     client._onProxyOwnerAcquired(); // coincident watch-appeared + notify
-    check('idempotent: notifier not re-fired', notifier.appeared === 1);
     check('idempotent: ready not re-emitted', ready === 1);
 }
 
@@ -277,64 +344,192 @@ print('# daemon restart — lucky ordering (owner already live at appeared)');
     check('appeared w/ live owner emits ready', ready === 1);
 }
 
-print('# DeviceChanged — re-snapshots, never notifies');
-
-// NOTE: this section uses top-level await (valid in GJS ESM modules) to
-// properly wait for _snapshotImmediate()'s async ListDevicesRemote call.
-// All existing tests are synchronous; this block extends the harness minimally.
-
+print('# _onAppeared subscribes VerdictChanged and DevicesChanged only');
 {
-    // --- 1. Re-snapshot path ---
-    // _snapshotImmediate() is what _scheduleRefresh's timer callback calls.
-    // We drive it directly and verify store.setDevices is recorded.
-    // Top-level await lets the Promise microtask settle before we check.
-    const store = makeStore();
-    const notifier = makeNotifier();
-    const client = newClient(store, notifier);
-    client._proxy = makeProxy(':1.5');
-    store.calls.length = 0;
-    await client._snapshotImmediate();
-    check('DeviceChanged path re-snapshots (setDevices called)',
-        store.calls.some(c => c[0] === 'setDevices'));
-
-    // --- 2. No notification path ---
-    // _scheduleRefresh() must not invoke any notifier method. If the
-    // DeviceChanged handler ever called this._notifier.onDeviceAdded() etc.
-    // by mistake, one of these counters would be non-zero.
-    // (GLib.timeout_add won't fire in bare gjs — we only test the synchronous
-    // pre-debounce side-effects: nothing on the notifier.)
-    client._scheduleRefresh(); // simulate what the DeviceChanged handler does
-    check('DeviceChanged: onDeviceAdded not called',    notifier.deviceAddedCalls === 0);
-    check('DeviceChanged: onDeviceRemoved not called',  notifier.deviceRemovedCalls === 0);
-    check('DeviceChanged: onCapabilityDegraded not called', notifier.capabilityDegradedCalls === 0);
-    check('DeviceChanged: onCapabilityRestored not called', notifier.capabilityRestoredCalls === 0);
-    check('DeviceChanged does not notify (total notifier toast calls = 0)',
-        notifier.deviceAddedCalls + notifier.deviceRemovedCalls +
-        notifier.capabilityDegradedCalls + notifier.capabilityRestoredCalls === 0);
+    const proxy = makeProxy(':1.3', '0.13.0');
+    const {reg, store} = await appeared(proxy);
+    check('exactly two subscriptions',
+        JSON.stringify(proxy.subscribedSignals.slice().sort())
+            === JSON.stringify(['DevicesChanged', 'VerdictChanged']));
+    check('each id goes to registry.addProxySignal',
+        JSON.stringify(reg.proxySignals) === JSON.stringify(proxy.subscribedIds));
+    check('appearance marks the daemon running', store.daemonRunning === true);
+    check('appearance takes one unconditional snapshot', proxy.listCalls === 1);
 }
 
+print('# DevicesChanged refetches only on a newer generation');
 {
-    // --- 3. Structural registration check ---
-    // connectSignal('DeviceChanged') is registered inside _onAppeared's
-    // UsbeehiveProxy construction callback. Because UsbeehiveProxy is a
-    // module-level variable we cannot intercept it in bare gjs without D-Bus.
-    // We verify the registration structurally: read dbus-client.js source and
-    // assert the connectSignal call and the addProxySignal registration are
-    // present. This is a lightweight source-level regression guard — the test
-    // fails (RED) before the code is added and passes (GREEN) after.
-    const [ok, raw] = GLib.file_get_contents(
-        GLib.build_filenamev([GLib.get_current_dir(), 'usbee@bitcreed.us/src/dbus-client.js']));
-    const src = ok ? new TextDecoder().decode(raw) : '';
-    check("dbus-client.js subscribes connectSignal('DeviceChanged')",
-        src.includes("connectSignal('DeviceChanged'"));
-    check('dbus-client.js registers changedId via addProxySignal',
-        src.includes('addProxySignal(this._proxy, changedId)'));
-    check('dbus-client.js DeviceChanged handler calls _scheduleRefresh()',
-        // The handler must call _scheduleRefresh and must NOT call _notifier.
-        // We check the source contains the refresh call and not a notifier call
-        // adjacent to 'DeviceChanged' (checked by verifying the block above
-        // contains no _notifier reference, enforced by the no-notify assertions).
-        src.includes('_scheduleRefresh()'));
+    const proxy = makeProxy(':1.3', '0.13.0');
+    const {client, store} = await appeared(proxy);
+    const base = proxy.listCalls;
+    for (const g of [5, 5, 4, 6]) {
+        proxy._emit('DevicesChanged', devicesChanged(g, 'changed', 'usb:1',
+            [['usb:1', 'Disk']], {notable: ['b', false], reason: ['s', 'state_change']}));
+        await flush();
+    }
+    check('generations 5, 5, 4, 6 cost exactly two ListDevices',
+        proxy.listCalls - base === 2);
+    check('the held generation is the newest', client._heldGeneration === 6);
+
+    // Second appearance through the NameOwnerChanged path. The held value is
+    // forced back up so the appearance reset itself is what is under test,
+    // not the vanish reset.
+    client._onVanished();
+    client._heldGeneration = 6;
+    client._onProxyOwnerAcquired();
+    await flush();
+    check('appearance resets the held generation', client._heldGeneration === 0);
+    const afterAppear = proxy.listCalls;
+    proxy._emit('DevicesChanged', devicesChanged(1, 'added', 'usb:2',
+        [['usb:2', 'Pad']], {notable: ['b', false], reason: ['s', 'hotplug']}));
+    await flush();
+    check('after the reset generation 1 refetches', proxy.listCalls - afterAppear === 1);
+    check('the store saw every snapshot', store.callsOf('setDevices').length >= 4);
+}
+
+print('# the cached Generation property is never read');
+{
+    const proxy = makeProxy(':1.3', '0.13.0');
+    const {client} = await appeared(proxy);
+    for (const g of [1, 2, 2, 3]) {
+        proxy._emit('DevicesChanged', devicesChanged(g, 'changed', 'usb:1',
+            [['usb:1', 'Disk']], {notable: ['b', false]}));
+        await flush();
+    }
+    client._onVanished();
+    client._onProxyOwnerAcquired();
+    await flush();
+    check('zero Generation reads', proxy.generationReads === 0);
+}
+
+print('# overlapping snapshots: only the newer reply applies');
+{
+    const store = makeStore();
+    const client = new DBusClient(makeRegistry(), store, makeNotifier());
+    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true});
+    client._proxy = proxy;
+    const older = client._snapshotImmediate();
+    const newer = client._snapshotImmediate();
+    check('both calls reached the daemon', proxy.pendingLists.length === 2);
+    const oldEntry = ['usb:old', 'usb_device', 'connected', 'Old', '', '', {}];
+    const newEntry = ['usb:new', 'usb_device', 'connected', 'New', '', '', {}];
+    // Reverse order: the newer reply lands first, then the stale one.
+    proxy.pendingLists[1]([[newEntry, newEntry]], null);
+    await newer;
+    proxy.pendingLists[0]([[oldEntry]], null);
+    await older;
+    const sets = store.callsOf('setDevices');
+    check('exactly one reply applied', sets.length === 1);
+    check('the applied reply is the newer one', sets[0]?.[1] === 2);
+
+    // A stale failure is dropped as well: it must not log or conclude.
+    const store2 = makeStore();
+    const client2 = new DBusClient(makeRegistry(), store2, makeNotifier());
+    const proxy2 = makeProxy(':1.3', '0.13.0', {deferred: true});
+    client2._proxy = proxy2;
+    const a = client2._snapshotImmediate();
+    const b = client2._snapshotImmediate();
+    proxy2.pendingLists[1]([[]], null);
+    await b;
+    proxy2.pendingLists[0](null, new Error('stale failure'));
+    await a;
+    check('a stale failure is dropped',
+        store2.callsOf('noteSnapshotFailed').length === 0
+        && store2.callsOf('setDevices').length === 1);
+}
+
+print('# VerdictChanged applies in place and reaches the notifier once');
+{
+    const store = makeStore();
+    const proxy = makeProxy(':1.3', '0.13.0');
+    const {notifier} = await appeared(proxy, {store});
+    store.devices = [{id: 'typec:port1', category: 'typec_port', status: 'charging',
+        headline: 'Left port', subtitle: '', icon: '',
+        sections: {typec: {port_number: 1}}}];
+    const base = proxy.listCalls;
+    store.calls.length = 0;
+
+    const verdict = {
+        family:   v('s', 'charging'),
+        code:     v('s', 'cable_limit'),
+        severity: v('s', 'warning'),
+        facts:    v('a{sv}', {contract_mw: v('u', 30000)}),
+    };
+    proxy._emit('VerdictChanged', ['typec:port1', 'charging', 'raised', verdict]);
+    await flush();
+
+    const applied = store.callsOf('applyVerdict');
+    check('store.applyVerdict called once', applied.length === 1);
+    check('with id, family and change',
+        applied[0]?.[1] === 'typec:port1' && applied[0]?.[2] === 'charging'
+        && applied[0]?.[3] === 'raised');
+    const plain = applied[0]?.[4];
+    check('the verdict reaching the store holds no GLib.Variant',
+        plain !== undefined && !containsVariant(plain));
+    check('nested facts are unpacked', plain?.facts?.contract_mw === 30000);
+    check('no ListDevices for a verdict', proxy.listCalls === base);
+
+    check('notifier.onVerdictChanged called once', notifier.verdictCalls.length === 1);
+    const [nid, nfam, nchange, nverdict, ctx] = notifier.verdictCalls[0] ?? [];
+    check('the notifier gets the same arguments',
+        nid === 'typec:port1' && nfam === 'charging' && nchange === 'raised'
+        && nverdict === plain);
+    check('context headline comes from the store', ctx?.headline === 'Left port');
+    check('context portNumber is typec.port_number', ctx?.portNumber === 1);
+    check('headlineOf resolves through the store',
+        ctx?.headlineOf?.('typec:port1') === 'Left port');
+    check('headlineOf an unknown id is null', ctx?.headlineOf?.('usb:nope') === null);
+
+    // Not stored, but named by a recent DevicesChanged.
+    proxy._emit('DevicesChanged', devicesChanged(7, 'added', 'usb:4',
+        [['usb:4', 'Dock'], ['usb:4.1', 'Dock audio']], {notable: ['b', false]}));
+    proxy._emit('VerdictChanged', ['usb:4.1', 'data_rate', 'raised',
+        {family: v('s', 'data_rate'), severity: v('s', 'warning')}]);
+    await flush();
+    const ctx2 = notifier.verdictCalls[1]?.[4];
+    check('headline falls back to the recent members', ctx2?.headline === 'Dock audio');
+    check('portNumber is null without typec.port_number', ctx2?.portNumber === null);
+    check('headlineOf falls back to the recent members',
+        ctx2?.headlineOf?.('usb:4') === 'Dock');
+
+    proxy._emit('VerdictChanged', ['usb:zz', 'data_rate', 'cleared', {}]);
+    await flush();
+    check('headline falls back to the id', notifier.verdictCalls[2]?.[4]?.headline === 'usb:zz');
+}
+
+print('# recent headlines are capped');
+{
+    const proxy = makeProxy(':1.3', '0.13.0');
+    const {client} = await appeared(proxy);
+    const members = [];
+    for (let i = 0; i < 80; i++)
+        members.push([`usb:${i}`, `Dev ${i}`]);
+    proxy._emit('DevicesChanged', devicesChanged(3, 'changed', 'usb:0', members,
+        {notable: ['b', false]}));
+    await flush();
+    check('at most 64 entries', client._recentHeadlines.size === 64);
+    check('the oldest went first', !client._recentHeadlines.has('usb:0')
+        && client._recentHeadlines.get('usb:79') === 'Dev 79');
+}
+
+print('# dbus-client.js structure: the old event path is gone');
+{
+    const src = readSource('usbee@bitcreed.us/src/dbus-client.js');
+    check('dbus-client.js source is readable', src.length > 0);
+    check('defines no kindOf helper', !/function\s+kindOf\b/.test(src));
+    check('starts no GLib timeout', !src.includes('GLib.timeout_add'));
+    for (const name of ['DeviceAdded', 'DeviceRemoved', 'DeviceChanged',
+        'CapabilityDegraded', 'CapabilityRestored', 'DataRateDegraded',
+        'DataRateRestored']) {
+        check(`no connectSignal('${name}')`, !src.includes(`connectSignal('${name}'`));
+    }
+    // Built from two pieces, so this file never holds the literal.
+    const appearanceHook = 'onDaemon' + 'Appeared';
+    check('no call to the notifier appearance hook', !src.includes(appearanceHook));
+    check("connectSignal('VerdictChanged' is present",
+        src.includes("connectSignal('VerdictChanged'"));
+    check("connectSignal('DevicesChanged' is present",
+        src.includes("connectSignal('DevicesChanged'"));
 }
 
 print('# _applyVersionGate — one write path for the out-of-date state');
@@ -453,23 +648,6 @@ print('# the daemon-is-NEWER path (quick task 260905-b0s D-7)');
         src.includes('setDaemonTooNew()'));
     check('the probe uses the async Introspect call, never a sync one',
         src.includes("'Introspect'") && !src.includes('call_sync('));
-}
-
-print('# DataRate signals — subscribed, forwarded, never silently dropped');
-{
-    const src = readSource('usbee@bitcreed.us/src/dbus-client.js');
-    check("subscribes connectSignal('DataRateDegraded')",
-        src.includes("connectSignal('DataRateDegraded'"));
-    check("subscribes connectSignal('DataRateRestored')",
-        src.includes("connectSignal('DataRateRestored'"));
-    check('forwards DataRateDegraded to the notifier',
-        src.includes('onDataRateDegraded('));
-    check('forwards DataRateRestored to the notifier',
-        src.includes('onDataRateRestored(id)'));
-    check('resolves the headline from the store before notifying',
-        src.includes("dev?.headline || id"));
-    // The Devices6 interface declares neither signal, so these subscriptions
-    // are inert until Plan 05-02 replaces them with VerdictChanged.
 }
 
 print('# Devices6 interface declaration');

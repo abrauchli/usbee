@@ -9,21 +9,29 @@
 // will fire again when the daemon comes back, and reuses the existing
 // proxy.
 //
-// Plan 01: bus watch + lazy proxy + initial snapshot + name-vanish only.
-// Plan 02 Task 2: added DeviceAdded / DeviceRemoved subscriptions and the
-// 150 ms trailing-edge debounce via _scheduleRefresh (D-06, D-10).
+// Devices6 event layer (Phase 05, Plan 05-02; consumer spec section 2 items
+// 2-6): two subscriptions, VerdictChanged and DevicesChanged. A verdict is
+// applied to the stored entry in place, with no ListDevices. A DevicesChanged
+// refetches only when its generation is newer than the one held, so a burst
+// of events from one daemon refresh costs one ListDevices; the daemon settles
+// hot-plug bursts itself, so there is no client debounce. The daemon never
+// replays devices or verdicts on start (D-11), so nothing here toasts at
+// appearance and no suppression window exists.
 
 import GObject from 'gi://GObject';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
 // The version gate lives in src/daemon-status.js — a module with zero
-// imports, so this file keeps importing ONLY gi:// modules plus that one.
+// imports, so this file keeps importing ONLY gi:// modules plus zero-import
+// modules (that one and src/wire-unpack.js).
 // Pulling in device-store.js (which imports the gnome-shell extension
 // resource URI for gettext) would make tests/dbus-client.test.js
 // unloadable under bare-gjs CI.
 import {DaemonState, IFACE_GENERATION, MIN_USBEEHIVE_VERSION, isVersionAtLeast}
     from './daemon-status.js';
+// The single unpack boundary; zero imports, so bare-gjs loading still holds.
+import {unpackDict} from './wire-unpack.js';
 
 // Devices6, the interface usbeehive serves from 0.13.0 on (consumer spec
 // section 9.4; the daemon declares it in ../usbeehive/src/dbus.rs). The
@@ -88,29 +96,9 @@ const IFACE_XML = `<node>
 
 const UsbeehiveProxy = Gio.DBusProxy.makeProxyWrapper(IFACE_XML);
 
-/**
- * Classification the Notifier's scope filter and hardwired suppression
- * need, resolved from a store snapshot entry.
- *
- * `port.connect_type == 'hardwired'` marks a device soldered to the board.
- * Those re-enumerate on suspend/resume and under RESET_RESUME quirks,
- * producing "Disconnected: … / Connected: …" pairs the user cannot act on
- * (quick task 260905-b0s §D-5). Undefined when the store has no entry —
- * which the Notifier treats as default-allow, because DeviceAdded routinely
- * races ahead of ListDevices.
- *
- * @param {?object} dev  Unpacked DeviceEntry, or undefined on snapshot miss.
- * @returns {?{category: string, deviceClass: string, connectType: string}}
- */
-function kindOf(dev) {
-    if (!dev) return undefined;
-    const pair = (dev.properties || []).find(([k]) => k === 'port.connect_type');
-    return {
-        category:    dev.category,
-        deviceClass: dev.device_class,
-        connectType: pair ? pair[1] : '',
-    };
-}
+// Upper bound on the id -> headline memory filled from DevicesChanged
+// members (threat T-05-04: a signal flood cannot grow it without limit).
+const RECENT_HEADLINES_MAX = 64;
 
 export const DBusClient = GObject.registerClass({
     Signals: {
@@ -128,13 +116,25 @@ export const DBusClient = GObject.registerClass({
         // chaining (?.) below. Phase 2 NOTIF-01..04 wiring.
         this._notifier = notifier;
         this._proxy = null;
-        // D-10: shared debounce timer for DeviceAdded / DeviceRemoved bursts.
-        // Initialised to 0 (no pending source). _scheduleRefresh resets this
-        // on every incoming signal so N signals in 150 ms -> exactly 1 snapshot.
-        this._debounceId = 0;
-        // Dispose handle for the registry entry tracking _debounceId.
-        // Null when no timer is pending or after the callback has fired.
-        this._dropDebounce = null;
+        // D-11: the generation of the last refetch this client asked for,
+        // taken from DevicesChanged arguments only (never from the proxy's
+        // cached Generation, which design 8.2 publishes without
+        // PropertiesChanged). Reset to 0 on every daemon appearance.
+        this._heldGeneration = 0;
+        // Bumped by every _snapshotImmediate (and by a vanish); a reply that
+        // comes back after it moved on is stale and dropped (RESEARCH
+        // Pitfall 5, threat T-05-05).
+        this._snapshotSeq = 0;
+        // The promise of the refetch started for the newest generation, so
+        // an `added` event can wait for the entries it names.
+        this._pendingSnapshot = null;
+        // id -> headline from recent DevicesChanged members: the headline of
+        // a VerdictChanged for an entry the store does not hold yet
+        // (consumer spec section 2 item 7). Capped at RECENT_HEADLINES_MAX.
+        this._recentHeadlines = new Map();
+        // Bumped on every vanish, so async work begun for one daemon
+        // instance cannot act after it left.
+        this._lifecycle = 0;
     }
 
     /**
@@ -171,10 +171,7 @@ export const DBusClient = GObject.registerClass({
             if (this._proxy.gNameOwner !== null) this._onProxyOwnerAcquired();
             return;
         }
-        new UsbeehiveProxy(
-            Gio.DBus.session,
-            BUS_NAME,
-            OBJECT_PATH,
+        this._constructProxy(
             (proxy, error) => {
                 if (error) {
                     // Per PITFALLS §6: one logError, then the empty state
@@ -208,114 +205,49 @@ export const DBusClient = GObject.registerClass({
                     () => this._onProxyOwnerChanged());
                 this._registry.addSignal(this._proxy, ownerId);
 
-                // D-06: subscribe to DeviceAdded / DeviceRemoved for the
-                // whole extension lifetime. We deliberately do NOT subscribe
-                // to CapabilityDegraded / CapabilityRestored — those are
-                // Phase 2 NOTIF-* work (RESEARCH.md §Pitfall F).
-                // Use proxy.connectSignal (NOT .connect) — these are D-Bus
-                // signals, not GObject property notifies (RESEARCH §Pitfall E).
-                //
-                // Quick task 260526-c6p: forward Add/Remove to the Notifier
-                // for transient connect/disconnect toasts. Critical ordering:
-                // the Notifier call resolves the headline against the CURRENT
-                // (pre-mutation) store snapshot BEFORE _scheduleRefresh()
-                // queues the snapshot reload. _scheduleRefresh debounces
-                // 150 ms anyway, but reading the store synchronously here
-                // makes the "pre-removal lookup" contract explicit at the
-                // call site rather than relying on the debounce window.
-                const addedId = this._proxy.connectSignal('DeviceAdded',
-                    (_proxy, _sender, [id, headline]) => {
-                        // DeviceStore lookup is racy here — the daemon may
-                        // not have appeared in ListDevices yet for this id.
-                        // We still need a `kind` for the 'power' scope
-                        // filter, so try the store but fall back to undefined
-                        // (which the Notifier treats as default-allow).
-                        const dev = this._store?.devices?.find(d => d.id === id);
-                        this._notifier?.onDeviceAdded(id, headline, kindOf(dev));
-                        this._scheduleRefresh();
-                    });
-                this._registry.addProxySignal(this._proxy, addedId);
-
-                const removedId = this._proxy.connectSignal('DeviceRemoved',
-                    (_proxy, _sender, [id]) => {
-                        // Resolve id → headline against the pre-removal
-                        // snapshot. The DeviceRemoved payload only carries
-                        // `id`; on snapshot miss, fall back to the id string
-                        // (defensive — keeps the toast self-describing even
-                        // when the store never saw this device).
-                        const dev = this._store?.devices?.find(d => d.id === id);
-                        const headline = dev?.headline || id;
-                        this._notifier?.onDeviceRemoved(id, headline, kindOf(dev));
-                        this._scheduleRefresh();
-                    });
-                this._registry.addProxySignal(this._proxy, removedId);
-
-                // Re-snapshot trigger for benign present-port transitions:
-                // status/role/transport/link-speed/USB-version/active-PDO/driver
-                // changed on a device that stayed present (e.g. AC unplug that
-                // leaves the Type-C port attached). None of DeviceAdded/Removed/
-                // CapabilityDegraded/Restored fire for this case, so the tile
-                // would otherwise keep showing a stale wattage forever.
-                // Deliberately does NOT notify — unlike CapabilityDegraded/Restored,
-                // a benign state transition requires a tile re-draw, not a toast.
-                const changedId = this._proxy.connectSignal('DeviceChanged',
-                    (_proxy, _sender, [id]) => { // eslint-disable-line no-unused-vars
-                        this._scheduleRefresh();
-                    });
-                this._registry.addProxySignal(this._proxy, changedId);
-
-                // Phase 2: forward Capability* signals to the Notifier
-                // (NOTIF-01..04). Destructured payload matches IFACE_XML
-                // (i, s, s) and (i) declared above.
-                const degradedId = this._proxy.connectSignal('CapabilityDegraded',
-                    (_proxy, _sender, [portNumber, summary, detail]) => {
-                        this._notifier?.onCapabilityDegraded(portNumber, summary, detail);
-                    });
-                this._registry.addProxySignal(this._proxy, degradedId);
-
-                const restoredId = this._proxy.connectSignal('CapabilityRestored',
-                    (_proxy, _sender, [portNumber]) => {
-                        this._notifier?.onCapabilityRestored(portNumber);
-                    });
-                this._registry.addProxySignal(this._proxy, restoredId);
-
-                // Quick task 260905-b0s §D-5 — the data-rate pair. Keyed on
-                // the STRING device id, not a Type-C port number: a data-rate
-                // shortfall almost always lands on a plain USB device several
-                // hops behind a hub, which has no port number at all. Both
-                // belonged to the previous interface generation; Devices6
-                // declares neither, so these subscriptions are inert until
-                // Plan 05-02 replaces them with VerdictChanged.
-                //
-                // The headline is resolved here, against the store, so the
-                // Notifier can title the notification with a device name
-                // instead of `usb:5-2.1.1`. On a snapshot miss the id is the
-                // honest fallback.
-                const rateDegradedId = this._proxy.connectSignal('DataRateDegraded',
-                    (_proxy, _sender, [id, summary, detail]) => {
-                        const dev = this._store?.devices?.find(d => d.id === id);
-                        // `detail` is forwarded whole and dropped by the
-                        // Notifier — the daemon composes a remedy into it
-                        // that USBee cannot back (see src/notifier.js).
-                        // Forwarded rather than discarded here so this stays
-                        // a faithful reading of the wire.
-                        this._notifier?.onDataRateDegraded(
-                            id, summary, detail, dev?.headline || id);
-                    });
-                this._registry.addProxySignal(this._proxy, rateDegradedId);
-
-                const rateRestoredId = this._proxy.connectSignal('DataRateRestored',
-                    (_proxy, _sender, [id]) => {
-                        this._notifier?.onDataRateRestored(id);
-                    });
-                this._registry.addProxySignal(this._proxy, rateRestoredId);
+                this._subscribeSignals();
 
                 this._store.setDaemonRunning(true);
-                this._notifier?.onDaemonAppeared(); // RESEARCH §Code Example #3 — 2.5 s suppression
+                // A new daemon instance restarts its Generation at 1, so
+                // forget the old one and fetch unconditionally (D-11).
+                this._heldGeneration = 0;
                 this._snapshotImmediate();
                 this.emit('ready');
-            },
-        );
+            });
+    }
+
+    /**
+     * Build the proxy asynchronously (D-15: never the sync constructor on
+     * the Shell's main loop). The one seam the unit tests replace, so the
+     * real _onAppeared runs against a proxy double under bare gjs.
+     *
+     * @param {function(?object, ?Error)} callback
+     */
+    _constructProxy(callback) {
+        new UsbeehiveProxy(Gio.DBus.session, BUS_NAME, OBJECT_PATH, callback);
+    }
+
+    /**
+     * Subscribe the two Devices6 signals (design 8.1, 8.2) for the proxy's
+     * lifetime. Use proxy.connectSignal (NOT .connect): these are D-Bus
+     * signals, not GObject property notifies (RESEARCH §Pitfall E). The
+     * boxed a{sv} arguments go through unpackDict exactly once here
+     * (consumer spec section 5), so no handler past this point sees a
+     * GLib.Variant.
+     */
+    _subscribeSignals() {
+        const verdictId = this._proxy.connectSignal('VerdictChanged',
+            (_proxy, _sender, [id, family, change, verdict]) => {
+                this._onVerdictChanged(id, family, change, unpackDict(verdict));
+            });
+        this._registry.addProxySignal(this._proxy, verdictId);
+
+        const devicesId = this._proxy.connectSignal('DevicesChanged',
+            (_proxy, _sender, [generation, kind, rootId, members, detail]) => {
+                this._onDevicesChanged(generation, kind, rootId, members,
+                    unpackDict(detail));
+            });
+        this._registry.addProxySignal(this._proxy, devicesId);
     }
 
     /**
@@ -425,7 +357,7 @@ export const DBusClient = GObject.registerClass({
     /**
      * Owner-acquired path for an already-constructed proxy: the daemon is
      * (back) on the bus with a live g-name-owner. Marks the store running,
-     * un-suppresses notifications, takes an immediate snapshot, and signals
+     * resets the held generation, takes an immediate snapshot, and signals
      * 'ready' so the tile leaves the "daemon not running" empty state.
      *
      * Idempotent: reached from both the bus_watch_name "appeared" callback
@@ -437,45 +369,9 @@ export const DBusClient = GObject.registerClass({
     _onProxyOwnerAcquired() {
         if (this._store.daemonRunning) return;
         this._store.setDaemonRunning(true);
-        this._notifier?.onDaemonAppeared(); // RESEARCH §Code Example #3 — 2.5 s suppression
+        this._heldGeneration = 0;
         this._snapshotImmediate();
         this.emit('ready');
-    }
-
-    /**
-     * D-10: 150 ms trailing-edge debounce for DeviceAdded / DeviceRemoved
-     * signal bursts (e.g. dock attach enumerating 5-15 devices).
-     *
-     * Every incoming signal resets the timer so N signals within 150 ms
-     * collapse to exactly one ListDevices call + one store mutation +
-     * one tile repaint (RESEARCH.md §Don't Hand-Roll + §Code Example 3).
-     *
-     * The first snapshot on daemon appearance bypasses this debounce
-     * because _onAppeared calls _snapshotImmediate() directly
-     * (RESEARCH.md §Pitfall G — first event must not feel sluggish).
-     *
-     * Each new timer is tracked via _registry.addTimeout, which returns a
-     * dispose handle. We drop the handle both when cancelling an in-flight
-     * timer and when the callback runs to completion, so the registry never
-     * carries stale entries that would emit GLib-CRITICAL on disable.
-     */
-    _scheduleRefresh() {
-        if (this._debounceId !== 0) {
-            GLib.Source.remove(this._debounceId);
-            this._dropDebounce?.();
-            this._dropDebounce = null;
-            this._debounceId = 0;
-        }
-        this._debounceId = GLib.timeout_add(
-            GLib.PRIORITY_DEFAULT, 150, () => {
-                this._dropDebounce?.();
-                this._dropDebounce = null;
-                this._debounceId = 0;
-                this._snapshotImmediate();
-                return GLib.SOURCE_REMOVE;
-            });
-        // Track the new timer so disable() removes it if still in-flight.
-        this._dropDebounce = this._registry.addTimeout(this._debounceId);
     }
 
     _onVanished() {
@@ -491,12 +387,97 @@ export const DBusClient = GObject.registerClass({
         if (this._store.daemonState === DaemonState.STOPPED) return;
         this._store.setDaemonRunning(false);
         this._store.setDevices([]);
+        // Forget everything tied to the daemon instance that left: an
+        // in-flight reply from it is stale (the _snapshotSeq bump drops it),
+        // and the next instance restarts its Generation at 1.
+        this._lifecycle++;
+        this._snapshotSeq++;
+        this._heldGeneration = 0;
+        this._pendingSnapshot = null;
+        this._recentHeadlines.clear();
         this._notifier?.onDaemonVanished(); // drop live notifications — they're stale
         this.emit('lost');
     }
 
+    /**
+     * A stored entry's headline, else one from recent DevicesChanged
+     * members, else null.
+     *
+     * @param {string} id
+     * @returns {?string}
+     */
+    _headlineOf(id) {
+        const dev = this._store?.devices?.find(d => d.id === id);
+        if (typeof dev?.headline === 'string' && dev.headline !== '')
+            return dev.headline;
+        return this._recentHeadlines.get(id) ?? null;
+    }
+
+    /**
+     * VerdictChanged (design 8.1): apply the verdict to the stored entry in
+     * place, with no ListDevices (consumer spec section 2 item 5), then hand
+     * it to the notifier with the context it needs to title it.
+     *
+     * @param {string} id
+     * @param {string} family
+     * @param {string} change  'raised' | 'updated' | 'cleared'.
+     * @param {object} verdict  Plain JS, already through unpackDict.
+     */
+    _onVerdictChanged(id, family, change, verdict) {
+        this._store.applyVerdict(id, family, change, verdict);
+        const dev = this._store?.devices?.find(d => d.id === id);
+        const port = dev?.sections?.typec?.port_number;
+        const context = {
+            headline: this._headlineOf(id) ?? id,
+            portNumber: typeof port === 'number' ? port : null,
+            headlineOf: other => this._headlineOf(other),
+        };
+        this._notifier?.onVerdictChanged(id, family, change, verdict, context);
+    }
+
+    /**
+     * DevicesChanged (design 8.2). Remembers the member headlines, then
+     * refetches when the generation is newer than the one held. The held
+     * value is raised BEFORE the refetch starts, so every other event of the
+     * same refresh shares that one ListDevices.
+     *
+     * @param {number} generation
+     * @param {string} kind  'added' | 'removed' | 'changed' | 'reconnected'.
+     * @param {string} rootId
+     * @param {Array<[string, string]>} members  (id, headline), root first.
+     * @param {object} detail  Plain JS, already through unpackDict.
+     */
+    _onDevicesChanged(generation, kind, rootId, members, detail) { // eslint-disable-line no-unused-vars
+        this._rememberHeadlines(members);
+        if (typeof generation === 'number' && generation > this._heldGeneration) {
+            this._heldGeneration = generation;
+            this._pendingSnapshot = this._snapshotImmediate();
+        }
+    }
+
+    // Record each well-formed (id, headline) member, oldest dropped first.
+    _rememberHeadlines(members) {
+        if (!Array.isArray(members)) return;
+        for (const member of members) {
+            if (!Array.isArray(member)) continue;
+            const [id, headline] = member;
+            if (typeof id !== 'string' || typeof headline !== 'string') continue;
+            this._recentHeadlines.delete(id);
+            this._recentHeadlines.set(id, headline);
+            while (this._recentHeadlines.size > RECENT_HEADLINES_MAX)
+                this._recentHeadlines.delete(this._recentHeadlines.keys().next().value);
+        }
+    }
+
+    /**
+     * One ListDevices into the store. Returns its promise. Each call takes a
+     * new sequence number; a reply (success or failure) that arrives after a
+     * newer call was issued, or after the daemon vanished, is dropped, so an
+     * older snapshot never overwrites newer state (RESEARCH Pitfall 5).
+     */
     async _snapshotImmediate() {
         if (!this._proxy) return;
+        const seq = ++this._snapshotSeq;
         try {
             // GJS 1.80 (GNOME 46): makeProxyWrapper *Remote() is callback-style,
             // not Promise-style. Wrap it ourselves. (Confirmed against the
@@ -507,9 +488,11 @@ export const DBusClient = GObject.registerClass({
                     else resolve(result);
                 });
             });
+            if (seq !== this._snapshotSeq) return;
             this._store.setDevices(entries);
             this.emit('devices-changed');
         } catch (e) {
+            if (seq !== this._snapshotSeq) return;
             // Per PITFALLS §7 — catch only because we have a recovery strategy:
             // keep prior store state, log once, let next signal retry.
             //

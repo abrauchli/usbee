@@ -23,6 +23,7 @@ import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js'
 import {DaemonState, isAwaitingFirstSnapshot} from './daemon-status.js';
 import {deriveCapabilityTile, formatRate, hasLinkIssue,
     verdictTileStyleClass} from './link-verdict.js';
+import {applyVerdictTo, moveIdsIn, replaceDeviceIn} from './store-mutations.js';
 import {deriveChargingTier} from './tile-policy.js';
 import {hasWarningVerdict, unpackDeviceEntry} from './wire-unpack.js';
 
@@ -343,6 +344,51 @@ export const DeviceStore = GObject.registerClass({
         // connected"; an empty _devices with this flag still false is an
         // unmeasured zero and renders as "Loading…".
         this._snapshotReceived = true;
+        this.emit('changed');
+    }
+
+    /**
+     * Apply one VerdictChanged in place, with no ListDevices (consumer spec
+     * section 2 item 5): `raised` / `updated` replace the family's verdict,
+     * `cleared` removes it (and drops `verdicts` once it is empty). An
+     * unknown id or change token is a silent no-op. The changed entry is a
+     * new object with a new `sections` object (src/store-mutations.js).
+     *
+     * @param {string} id
+     * @param {string} family  Verdict family token.
+     * @param {string} change  'raised' | 'updated' | 'cleared'.
+     * @param {object} verdict  Plain-JS verdict envelope (already unpacked).
+     */
+    applyVerdict(id, family, change, verdict) {
+        this._commit(applyVerdictTo(this._devices, id, family, change, verdict));
+    }
+
+    /**
+     * Rename entries after a DevicesChanged `reconnected` event, so per-id
+     * state survives until the refetch lands. Parallel arrays.
+     *
+     * @param {string[]} previousIds
+     * @param {string[]} ids
+     */
+    moveIds(previousIds, ids) {
+        this._commit(moveIdsIn(this._devices, previousIds, ids));
+    }
+
+    /**
+     * Replace one entry with a GetDevice reply. Does nothing when the id is
+     * not stored; the next snapshot adds it.
+     *
+     * @param {Array} raw  `(ssssssa{sv})` tuple as deepUnpack() leaves it.
+     */
+    replaceDevice(raw) {
+        this._commit(replaceDeviceIn(this._devices, raw));
+    }
+
+    // Store a new list from a store-mutations.js helper; null means nothing
+    // changed, and then nothing is emitted.
+    _commit(next) {
+        if (next === null) return;
+        this._devices = next;
         this.emit('changed');
     }
 

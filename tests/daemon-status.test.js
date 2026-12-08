@@ -241,14 +241,20 @@ print('# daemon-status.js cross-process contract (C4/C5)');
         src.includes('export function isVersionAtLeast'));
 }
 
-print('# dbus-client.js imports only gi:// plus daemon-status.js (C4)');
+print('# dbus-client.js imports only gi:// plus zero-import modules (C4)');
 {
     const src = readSource('usbee@bitcreed.us/src/dbus-client.js');
     check('dbus-client.js source is readable', src.length > 0);
     const specs = importSpecifiers(src);
-    check('dbus-client.js imports are all gi:// or ./daemon-status.js',
+    // Plan 05-02: the Devices6 signal handlers unpack through the single
+    // boundary in wire-unpack.js, which, like daemon-status.js, imports
+    // nothing, so dbus-client.js still loads under bare gjs.
+    const ZERO_IMPORT = ['./daemon-status.js', './wire-unpack.js'];
+    check('dbus-client.js imports are all gi:// or zero-import modules',
         specs.length > 0 &&
-        specs.every(s => s.startsWith('gi://') || s === './daemon-status.js'));
+        specs.every(s => s.startsWith('gi://') || ZERO_IMPORT.includes(s)));
+    const wire = readSource('usbee@bitcreed.us/src/wire-unpack.js');
+    check('wire-unpack.js really has no imports', importSpecifiers(wire).length === 0);
     check('dbus-client.js no longer declares its own MIN_USBEEHIVE_VERSION',
         !src.includes('const MIN_USBEEHIVE_VERSION'));
     check('dbus-client.js no longer declares its own isVersionAtLeast',
