@@ -1,10 +1,73 @@
 # Requirements: USBee
 
 **Defined:** 2026-05-11
-**Last milestone-update:** 2026-05-14 (v1.1 → v2.0)
+**Last milestone-update:** 2026-12-08 (v2.0 → v3.0)
 **Core Value:** A GNOME-native, glanceable answer to "is this the fast port?" and "why is my laptop charging slowly?" — without opening a terminal.
 
-## v2.0 Requirements (current milestone)
+## v3.0 Requirements (current milestone)
+
+Devices6 migration. usbeehive 0.13.0 serves `org.usbeehive.Devices6`
+(and a frozen, deprecated `Devices5`); USBee 3.0.0 moves to Devices6 as
+a hard cut and renders what it newly publishes. Inputs: the usbeehive
+0.13 handover (`.planning/MILESTONE-INPUT-usbeehive-0.13-handover.md`),
+`DBUS-V6-CONSUMER-SPEC.md` (section 10 = change list) and
+`DBUS-V6-DESIGN-SPEC.md`. A missing key always means "unknown". The
+release itself (consumer spec section 10 step 11) is not a requirement
+here; the coordinator cuts it after the phases.
+
+### Migration core (MIG)
+
+- [ ] **MIG-01**: `dbus-iface.xml`, the `IFACE_XML` literal and `INTERFACE_NAME` in `src/dbus-client.js`, and the proxy in `prefs.js` target `org.usbeehive.Devices6`; no Devices5 path or dual-interface logic remains anywhere
+- [ ] **MIG-02**: `MIN_USBEEHIVE_VERSION` is `'0.13.0'` and `IFACE_GENERATION` is `6`; an older daemon lands in the existing "Daemon out of date" state with an `UPDATE_CMD` that installs a Devices6 daemon
+- [ ] **MIG-03**: `unpackDeviceEntry` destructures the six core strings and unpacks `a{sv}` sections once through a zero-import `recursiveUnpack()` helper; no consumer indexes tuple positions or parses stringified numbers; `deriveTileText`, `deriveSubtitle`, `hasIssue` and `device-icon.js` read typed `power.*`, `typec.*`, `identity.device_class` and the `charging` verdict
+- [ ] **MIG-04**: `property-policy.js` tier sets and `label-table.js` (`LABEL_SPECS`, `UNIT_BY_KEY`, value tables, `formatValueForKey`) are keyed by `section.key` with typed values; the popover property loop iterates flattened sections; unknown keys still render verbatim
+- [ ] **MIG-05**: `link-verdict.js` reads the daemon's `data_rate`, `data_link` and `hub_power` verdicts (`code`, `severity`, `culprit`, `facts`) and typed `link` / `topology` keys; `deriveConnectorHint`, `PEER_STATES_KNOWN`, speed constants, the `usb_link_degraded` check, hub over-budget derivation, `propsOf`/`intProp` and comma splitting are deleted
+- [ ] **MIG-06**: GSettings gains `verdict-mutes` (`a(sss)`: id, family, headline) and `verdict-mutes-migrated`; `port-mutes` and `data-rate-mutes` are deprecated; a one-time migration (consumer spec 9.2) fills `verdict-mutes` in `extension.js` or the notifier and in `prefs.js`, and `prefs.js` lists the muted verdicts
+- [ ] **MIG-07**: `notifier.js` has one verdict entry point keyed and muted on (`id`, `family`), notifies on severity `warning` only, with gettext text built from the verdict `code` and `facts` (never the daemon's English); the two old notification paths and their mute helpers are deleted
+- [ ] **MIG-08**: Device-change toasts come from `DevicesChanged` `added` / `removed` events with `detail.notable` true, titled from `members`; `SUPPRESSION_WINDOW_US`, the daemon-appeared window and the hardwired-connect gate (`kindOf`) are deleted; the `device-change-notify-scope` preference still applies
+- [ ] **MIG-09**: `dbus-client.js` subscribes `VerdictChanged` and `DevicesChanged`, applies verdicts to the store in place, refetches via `_snapshotImmediate()` only on a newer `generation` (reset to 0 on daemon appearance), moves per-id state and `verdict-mutes` ids on `reconnected`, and adds `GetDevice`; the client debounce and the seven Devices5 subscriptions are deleted
+- [ ] **MIG-10**: The popover and tile render with feature parity on Devices6: charging rows from the `charging` verdict, the trust row from `trust.state` / `trust.flags`, the USB ID row and "Driver: not bound" by key absence, link / hub / alt-mode blocks, transport pills from `typec.*_active` and `link.speed_mbps`, the PDO list from `power.pdos`, the hub-depth caption, `topology.via` grouping, and verdict-token tile classes
+- [ ] **MIG-11**: The full usbee test suites pass against the Devices6 shape with no Devices5 fixture left, including mute-migration, unpack, forward-compat (unknown tokens and missing keys) and gate cases
+
+### Charging (CHG)
+
+- [ ] **CHG-01**: The `battery` section (`name`, `status`, `capacity_pct`, charge thresholds, `charge_behaviour`, `charge_type`, `ac_online`) renders as a battery row on a Type-C port when the daemon lists `battery` in `Features`
+- [ ] **CHG-02**: The new `charging` codes (`battery_full`, `charge_limit_reached`, `charge_paused`, `firmware_charge_limit`, `charging_on_hold`, `not_charging`, `on_battery_with_charger`) have gettext text built from `code` and `facts`; the tile and row read "Charging paused" or "Charge limit reached" instead of a misleading low-wattage diagnosis
+- [ ] **CHG-03**: `on_battery_with_charger` (severity `warning`) raises a notification through the single verdict path and is mutable per (`id`, `family`)
+- [ ] **CHG-04**: When `power.contract_trusted` is false, no "negotiated" wattage is shown (`requested_mw`, `contract_mv` and `requested_ma` are absent and treated as unknown)
+- [ ] **CHG-05**: A port without USB PD (`typec.power_op_mode` `default` / `typec_1_5a` / `typec_3_0a`) shows "USB default power", "1.5 A" or "3.0 A" and no contract, `contract_trusted` or `pd_revision` row
+
+### Entry kinds, gated on `Features` (KIND, NET, DSP, TB)
+
+- [ ] **KIND-01**: Each new surface renders only when the daemon's `Features` property lists it (`network`, `verdict:network`, `ethtool`, and the display and Thunderbolt equivalents the design spec names); absent features hide the UI without error
+- [ ] **KIND-02**: `tb:` and `drm:` groups are never paired by the daemon, so a renumbered Thunderbolt domain, DRM card or MST connector (`removed` plus `added`) does not produce separate unplug/plug toasts where usbee can tell
+- [ ] **NET-01**: A USB Ethernet adapter shows a link row from the `network` section (`speed_mbps`, `duplex`, `carrier`, `operstate`, error counts, `adapter_max_mbps`), e.g. "1000 Mb/s full duplex, limited by USB 2.0"
+- [ ] **NET-02**: The `network` verdict codes `usb_link_limits` and `below_adapter_maximum` have gettext text and feed the tile and issue-first sort at their severity
+- [ ] **DSP-01**: `display` entries with `drm:` ids render with connector, connector type, PnP id, EDID top mode, live mode and `live_mode_status`
+- [ ] **DSP-02**: A monitor is grouped under the Type-C port or dock it hangs off via `topology.via`
+- [ ] **DSP-03**: The `display` verdict codes `below_monitor_maximum`, `adapter_limit` and `unknown_mode` have gettext text; `typec.dp_lanes` is shown where present
+- [ ] **DSP-04**: Unknown connector types, modes and verdict codes degrade to a verbatim or neutral rendering without raising
+- [ ] **TB-01**: `thunderbolt_device` / `thunderbolt_peer` entries (`tb:<route>`) render with `link.tb_generation`, `link.tb_class` and `link.host_max_mbps`
+- [ ] **TB-02**: Thunderbolt/USB4 docks group their devices under the Type-C port through `topology.via` (consumer spec section 7, including docks with their own xHCI)
+- [ ] **TB-03**: The `data_link` and `cable_trust` families render, and the cable trust row comes from `trust.state` (`proven`, `clean`, `noted`, `warned`, ...) and `trust.flags` rather than individual flags
+
+### Faults and sources (FLT, SRC)
+
+- [ ] **FLT-01**: The `fault` family code `over_current` (severity `warning`) raises a notification through the single verdict path, mutable per (`id`, `family`)
+- [ ] **FLT-02**: `kernel.over_current_count` renders in the device detail when present
+- [ ] **SRC-01**: Where the daemon lists `sources` in `Features`, values carry a small caption from the `sources` section (`emarker_claim`, `charger_claim`, `negotiated`, `measured`, `descriptor`, `database`, `kernel`) so a claimed rating does not read as a measurement
+- [ ] **SRC-02**: Unknown source tokens and absent `sources` render no caption and never raise
+
+## v3.0 Out of Scope
+
+| Feature | Reason |
+|---------|--------|
+| Any Devices5 path, dual-interface logic or feature-detect between interfaces | Hard cut, consumer spec section 9; the daemon drops Devices5 no earlier than 0.14.0 |
+| Daemon-side per-key `tier` hint; hub-depth over-limit verdict | Consumer spec section 11: follow-ups, not part of this milestone |
+| The release (version bump, CHANGELOG, tag, pack) | The coordinator cuts it after the phases; consumer spec section 10 step 11 |
+| Two-battery threshold pairing fix | usbeehive-side open review item (phase 9 IN-02); usbee renders the daemon's facts |
+
+## v2.0 Requirements (validated — shipped as v2.0.0 and refined through v2.11.0)
 
 Devices2 wire-shape migration. usbeehive shipped a structured 19-field
 D-Bus interface (`org.usbeehive.Devices2`); USBee migrates in lockstep
