@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // tests/link-verdict.test.js
 //
-// Unit tests of src/link-verdict.js: rate formatting, verdict composition,
-// the Capability row, the connector hint, hub and alt-mode facts, headline
-// resolution, the built-in filter, the USB ID row, the PDO ceiling marker,
-// the tile capability brand and ranking, and the verdict colour classes.
+// Unit tests of src/link-verdict.js: rate formatting, how the data_rate
+// verdict becomes the Link block's tokens, the Capability row, hub and
+// alt-mode facts, headline resolution, the built-in filter, the USB ID row,
+// the PDO ceiling marker, the tile capability brand and ranking, the verdict
+// color classes, and the topology and data_link helpers.
 //
-// Moved verbatim out of tests/forward-compat.test.js in Plan 05-01 so each
-// zero-import policy module has its own suite and the wave-2 plans of Phase
-// 05 can rewrite their cases in parallel without colliding in one file.
+// Every fixture is a Devices6 store entry: the six core strings plus the
+// unpacked `sections` object that src/wire-unpack.js produces. No fixture
+// uses the earlier flat shape (MIG-11).
 //
-// Runtime — plain GJS, NOT node:test (see tests/forward-compat.test.js for
-// why). link-verdict.js imports nothing,
-// so it loads under bare gjs in CI.
+// Runtime: plain GJS, NOT node:test (see tests/forward-compat.test.js for
+// why). link-verdict.js imports only src/wire-unpack.js, which imports
+// nothing, so it loads under bare gjs in CI.
 //
 // Run from the repo root:
 //     gjs -m tests/link-verdict.test.js
@@ -22,10 +23,11 @@ import System from 'system';
 import GLib from 'gi://GLib';
 
 import {
-    deriveAltMode, deriveCapabilityTile, deriveHubInfo, deriveLinkInfo,
-    formatCapabilityBrand, formatRate, formatUsbId, hasLinkIssue,
-    isBuiltInDevice, maxPdoIndex, resolveHeadline, usbIdRowText,
-    verdictStyleClass, verdictTileStyleClass, verdictTileStyleClasses,
+    deriveAltMode, deriveCapabilityTile, deriveHubInfo,
+    deriveLinkInfo, formatCapabilityBrand, formatRate,
+    formatUsbId, hasLinkIssue, isBuiltInDevice, maxPdoIndex, resolveHeadline,
+    usbIdRowText, verdictStyleClass, verdictTileStyleClass,
+    verdictTileStyleClasses,
 } from '../usbee@bitcreed.us/src/link-verdict.js';
 
 let failures = 0;
@@ -44,115 +46,150 @@ function readSource(relPath) {
     return ok ? new TextDecoder().decode(raw) : '';
 }
 
-// --- Fixtures ---------------------------------------------------------------
-// Every device shape below is either quoted verbatim from the daemon's
-// consumer specs (DBUS-BOS-CONSUMER-SPEC.md §7, DBUS-TRIM-CONSUMER-SPEC.md
-// §8 — values captured live from the daemon's reference machine) or is the
-// deliberate "future daemon" shape.
-
-function device(overrides) {
-    return Object.assign({
-        id: 'usb:1-1',
-        category: 'UsbDevice',
-        device_class: 'Unknown',
-        device_subclass: '',
-        status: 'Attached',
-        headline: 'A Device',
-        subtitle: '',
-        icon: '',
-        vendor: '',
-        product: 'A Device',
-        vendor_id: 0,
-        product_id: 0,
-        primary_driver: 'usbcore',
-        properties: [],
-        port_number: -1,
-        link_speed_mbps: 480,
-        usb_version: '2.1',
-        power: {power_in_mw: 0, power_out_mw: 0, contract_mw: 0, power_role: ''},
-        charging_diag: {present: false, bottleneck: '', summary: '', detail: '', is_warning: false},
-        pdo_list: [],
-        active_pdo_index: -1,
-    }, overrides);
+function throws(fn) {
+    try {
+        fn();
+        return false;
+    } catch {
+        return true;
+    }
 }
 
-// BOS spec §7.5 — 7 of 11 entries on the reference machine. No BOS at all.
+// --- Fixtures ---------------------------------------------------------------
+// Devices6 store entries. The shapes and values come from the live probe of
+// usbeehive 0.13.0 on the project's reference machine (05-RESEARCH.md, "Live
+// Devices6 payload") and from DBUS-V6-DESIGN-SPEC.md section 12. Numbers are
+// numbers and flags are booleans, as the daemon sends them; a key the daemon
+// does not know is absent, never 0 or ''.
+
+function device({
+    id = 'usb:1-1', category = 'usb_device', status = 'connected',
+    headline = 'A Device', subtitle = '', icon = '', sections = {},
+} = {}) {
+    return {id, category, status, headline, subtitle, icon, sections};
+}
+
+// One verdict envelope (design spec 7.1).
+function verdict(family, code, severity, culprit, facts = {}, summary = '') {
+    return {family, code, severity, culprit, summary, facts,
+        since_generation: 1};
+}
+
+const dataRate = (code, severity, culprit, facts) =>
+    verdict('data_rate', code, severity, culprit, facts);
+
+// The common case: a USB 2 device with no BOS descriptor, so the daemon
+// publishes no data_rate verdict at all.
 const noBos = () => device({
-    properties: [['serial', 'ABC'], ['usb_max_power_ma', '100'],
-        ['transport.usb2', 'true']],
+    id: 'usb:5-2.4.1',
+    headline: 'Dell USB Keyboard',
+    sections: {
+        identity: {vendor: 'Dell', product: 'Dell USB Keyboard',
+            vendor_id: 0x413c, product_id: 0x2113, serial: 'ABC',
+            mount: 'removable'},
+        link: {speed_mbps: 480, usb_version: '2.1', bos_suppressed: false},
+        power: {source: 'bus', declared_max_ma: 100},
+    },
 });
 
-// BOS spec §7.1 — RTL8153 NIC: SuperSpeed-capable, linked at High Speed,
-// vendor declares full function at 480. Informational, NOT a warning.
+// Live usb:5-2.1.1, the RTL8153 NIC: SuperSpeed-capable, linked at High
+// Speed, vendor floor 480. The daemon says only the USB 2 half of the hub
+// above enumerated (companion_missing). Informational, NOT a warning.
 const belowCapability = () => device({
     id: 'usb:5-2.1.1',
     headline: 'USB 10/100/1000 LAN',
-    properties: [
-        ['usb_max_power_ma', '350'],
-        ['transport.usb2', 'true'],
-        ['usb_capable_speed_mbps', '5000'],
-        ['usb_capable_speed', 'SuperSpeed 5 Gbps'],
-        ['usb_functional_floor_mbps', '480'],
-        ['usb_link_verdict', 'BelowCapability'],
-        ['port.id', '5-2.1-port1'],
-        ['power.source', 'bus'],
-        ['kernel.quirks', 'NO_LPM'],
-        ['product_db', 'RTL8153 Gigabit Ethernet Adapter'],
-    ],
+    sections: {
+        identity: {device_class: 'network_wired', vendor: 'Realtek',
+            product: 'USB 10/100/1000 LAN', vendor_id: 3034,
+            product_id: 33107, driver: 'r8152', drivers: ['r8152'],
+            mount: 'removable',
+            product_db: 'RTL8153 Gigabit Ethernet Adapter'},
+        link: {speed_mbps: 480, usb_version: '2.1',
+            capable_speed_mbps: 5000, functional_floor_mbps: 480,
+            bos_suppressed: false},
+        topology: {parent_id: 'usb:5-2.1', hub_depth_raw: 2,
+            hub_depth_external: 2, port_id: '5-2.1-port1'},
+        power: {source: 'bus', declared_max_ma: 350},
+        kernel: {quirks: ['no_lpm']},
+        verdicts: [dataRate('below_capability', 'info', 'unknown', {
+            negotiated_mbps: 480, capable_mbps: 5000,
+            functional_floor_mbps: 480, companion_missing: true,
+        })],
+    },
 });
 
-// TRIM spec §8.1 — the RTS5411 hub whose SuperSpeed companion never trained.
+// Live usb:5-2, the RTS5411 hub whose SuperSpeed companion never trained.
+// Self-powered, so it publishes no bus-power budget and no hub_power verdict.
 const hubWithDeadCompanion = () => device({
     id: 'usb:5-2',
-    category: 'Hub',
+    category: 'hub',
     headline: '4-Port USB 2.0 Hub',
-    product: '4-Port USB 2.0 Hub',
-    properties: [
-        ['usb_bos_container_id', 'f1adf5ec-1150-0540-91ec-71ca7101b6a2'],
-        ['usb_capable_speed_mbps', '5000'],
-        ['usb_capable_speed', 'SuperSpeed 5 Gbps'],
-        ['usb_functional_floor_mbps', '12'],
-        ['usb_link_verdict', 'BelowCapability'],
-        ['port.id', 'usb5-port2'],
-        ['port.peer_id', 'usb6-port2'],
-        ['port.peer_state', 'not attached'],
-        ['port.connect_type', 'hotplug'],
-        ['hub.ports_total', '4'],
-        ['hub.ports_used', '2'],
-        ['power.source', 'self'],
-        ['hub.power_committed_ma', '100'],
-        ['product_db', 'RTS5411 Hub'],
-    ],
+    sections: {
+        identity: {vendor: 'Realtek', product: '4-Port USB 2.0 Hub',
+            vendor_id: 0x0bda, product_id: 0x5411,
+            container_id: 'f1adf5ec-1150-0540-91ec-71ca7101b6a2',
+            product_db: 'RTS5411 Hub'},
+        link: {speed_mbps: 480, usb_version: '2.1',
+            capable_speed_mbps: 5000, functional_floor_mbps: 12,
+            bos_suppressed: false},
+        topology: {port_id: 'usb5-port2', peer_port_id: 'usb6-port2',
+            peer_port_state: 'not_attached', connect_type: 'hotplug',
+            hub_ports_total: 4, hub_ports_used: 2,
+            hub_power_committed_ma: 100, hub_depth_raw: 0,
+            hub_depth_external: 0},
+        power: {source: 'self'},
+        verdicts: [dataRate('below_capability', 'info', 'unknown', {
+            negotiated_mbps: 480, capable_mbps: 5000,
+            functional_floor_mbps: 12, companion_missing: true,
+        })],
+    },
 });
 
-// The ICY BOX enclosure on the reporting machine: SuperSpeed-capable and
-// actually linked at 5000, so the daemon calls it AtCapability. The ONLY
-// live shape that renders green (quick task 260917-i43).
+// Live usb:5-2.4, a bus-powered keyboard hub well within its budget.
+const keyboardHub = () => device({
+    id: 'usb:5-2.4',
+    category: 'hub',
+    headline: 'Dell USB Keyboard Hub',
+    sections: {
+        topology: {hub_depth_external: 1, hub_depth_raw: 1,
+            hub_ports_total: 3, hub_ports_used: 3,
+            hub_power_budget_ma: 500, hub_power_committed_ma: 218,
+            parent_id: 'usb:5-2', port_id: '5-2-port4'},
+        verdicts: [verdict('hub_power', 'within_budget', 'info', 'none',
+            {budget_ma: 500, committed_ma: 218})],
+    },
+});
+
+// The ICY BOX enclosure: SuperSpeed-capable and actually linked at 5000, so
+// the daemon says at_capability. The only live shape that renders green.
 const atCapability = () => device({
     id: 'usb:2-1',
     headline: 'ICY BOX IB-1817M-C31',
-    link_speed_mbps: 5000,
-    properties: [
-        ['usb_capable_speed_mbps', '5000'],
-        ['usb_capable_speed', 'SuperSpeed 5 Gbps'],
-        ['usb_link_verdict', 'AtCapability'],
-        ['power.source', 'self'],
-    ],
+    sections: {
+        link: {speed_mbps: 5000, usb_version: '3.1',
+            capable_speed_mbps: 5000, bos_suppressed: false},
+        power: {source: 'self'},
+        verdicts: [dataRate('at_capability', 'info', 'none',
+            {negotiated_mbps: 5000, capable_mbps: 5000})],
+    },
 });
 
-// The genuinely actionable case: linked below the device's own floor.
+// The actionable case: linked below the device's own floor, behind a hub
+// the daemon names.
 const degraded = () => device({
-    id: 'usb:3-1',
-    link_speed_mbps: 480,
-    properties: [
-        ['usb_capable_speed_mbps', '10000'],
-        ['usb_capable_speed', 'SuperSpeed+ 10 Gbps'],
-        ['usb_capable_gen', 'Gen 2x1'],
-        ['usb_functional_floor_mbps', '5000'],
-        ['usb_link_verdict', 'Degraded'],
-        ['usb_link_degraded', 'true'],
-        ['port.peer_state', 'not attached'],
-    ],
+    id: 'usb:3-1.2',
+    headline: 'Fast Disk',
+    sections: {
+        link: {speed_mbps: 480, usb_version: '3.2',
+            capable_speed_mbps: 10000, capable_gen: 'gen2x1',
+            functional_floor_mbps: 5000, bos_suppressed: false},
+        topology: {parent_id: 'usb:3-1', hub_depth_raw: 1,
+            hub_depth_external: 1},
+        verdicts: [dataRate('degraded', 'warning', 'hub', {
+            negotiated_mbps: 480, capable_mbps: 10000,
+            functional_floor_mbps: 5000, limiting_hub_id: 'usb:3-1',
+        })],
+    },
 });
 
 // --- formatRate -------------------------------------------------------------
@@ -164,8 +201,8 @@ print('# formatRate — the shared Mbit/s → human renderer');
     check('1500 keeps one decimal', formatRate(1500) === '1.5 Gb/s');
     check('10000 rounds to whole Gb/s', formatRate(10000) === '10 Gb/s');
     check('40000 rounds to whole Gb/s', formatRate(40000) === '40 Gb/s');
-    // A zero link speed on this wire means "not reported", never "stopped",
-    // so the caller must render no row rather than "0 Mb/s".
+    // A zero rate is "nothing to say": the caller renders no row rather
+    // than "0 Mb/s".
     check('0 renders nothing', formatRate(0) === '');
     check('negative renders nothing', formatRate(-1) === '');
     check('NaN renders nothing', formatRate(Number.NaN) === '');
@@ -174,68 +211,117 @@ print('# formatRate — the shared Mbit/s → human renderer');
 
 // --- Verdict composition ----------------------------------------------------
 
-print('# deriveLinkInfo — verdict composition');
+print('# deriveLinkInfo — the data_rate verdict, read and not derived');
 {
     const info = deriveLinkInfo(noBos());
-    check('no BOS: verdict is null', info.verdict === null);
-    check('no BOS: not a warning', info.isWarning === false);
-    check('no BOS: no capability text', info.capableText === '');
-    check('no BOS: no floor', info.floorMbps === null);
-    check('no BOS: rate still renders', info.rateText === '480 Mb/s');
-    check('no BOS: no connector hint', info.connectorHint === null);
+    check('no verdict: verdict is null', info.verdict === null);
+    check('no verdict: severity is null', info.severity === null);
+    check('no verdict: not a warning', info.isWarning === false);
+    check('no verdict: no culprit', info.culprit === null);
+    check('no verdict: dataRate is null', info.dataRate === null);
+    check('no BOS: no capability', info.capableMbps === null
+        && info.capableText === '');
+    check('no BOS: no floor', info.floorMbps === null && info.floorText === '');
+    check('no BOS: rate still renders', info.negotiatedMbps === 480
+        && info.rateText === '480 Mb/s');
+    check('the USB version is read from link.usb_version',
+        info.usbVersion === '2.1');
 }
 {
     const info = deriveLinkInfo(belowCapability());
-    check('BelowCapability: verdict read', info.verdict === 'BelowCapability');
-    // THE rule (BOS spec §6): capable > negotiated is NOT a warning.
-    check('BelowCapability is NOT a warning', info.isWarning === false);
-    check('BelowCapability: capability label available for the copy',
-        info.capableText === 'SuperSpeed 5 Gbps');
-    check('BelowCapability: floor parsed', info.floorMbps === 480);
-    // No companion port on this entry — no evidence, so no cable claim.
-    check('BelowCapability without peer state: no connector hint',
-        info.connectorHint === null);
+    check('below_capability: code read', info.verdict === 'below_capability');
+    check('below_capability: severity read', info.severity === 'info');
+    // THE rule (BOS spec section 6): capable > negotiated is NOT a warning.
+    check('below_capability is NOT a warning', info.isWarning === false);
+    check('the capability renders through formatRate',
+        info.capableMbps === 5000 && info.capableText === '5 Gb/s');
+    check('the floor is the typed link.functional_floor_mbps',
+        info.floorMbps === 480 && info.floorText === '480 Mb/s');
+    check('the culprit token is the daemon\'s', info.culprit === 'unknown');
+    check('companion_missing is read from the facts',
+        info.companionMissing === true);
+    check('no limiting hub on this verdict', info.limitingHubId === null);
+    check('the raw verdict rides along for the text module',
+        info.dataRate?.family === 'data_rate'
+        && info.dataRate?.facts?.capable_mbps === 5000);
 }
 {
     const info = deriveLinkInfo(degraded());
-    check('Degraded: verdict read', info.verdict === 'Degraded');
-    check('Degraded IS a warning', info.isWarning === true);
-    check('Degraded: floor drives the "needs" copy', info.floorText === '5 Gb/s');
-    check('Degraded: generation available for the technical row',
-        info.capableGen === 'Gen 2x1');
+    check('degraded: code read', info.verdict === 'degraded');
+    check('degraded IS a warning', info.isWarning === true);
+    check('degraded: the floor drives the "needs" copy',
+        info.floorText === '5 Gb/s');
+    check('degraded: the generation token is available',
+        info.capableGen === 'gen2x1');
+    check('degraded: culprit hub', info.culprit === 'hub');
+    check('degraded: the limiting hub id comes from the facts',
+        info.limitingHubId === 'usb:3-1');
+    check('degraded: no companion_missing fact means false',
+        info.companionMissing === false);
 }
 {
-    // BOS spec §3.2 — new verdict values may appear without an interface
-    // bump. An unrecognised one must render neutrally, never as a warning.
-    const info = deriveLinkInfo(device({
-        properties: [['usb_link_verdict', 'CosmicallyDegraded'],
-            ['usb_capable_speed', 'SuperSpeed 5 Gbps']],
-    }));
-    check('unknown verdict collapses to null', info.verdict === null);
-    check('unknown verdict does not warn', info.isWarning === false);
-    check('unknown verdict raises no connector hint', info.connectorHint === null);
+    // Design spec section 3 rule 8: a new code may appear without an
+    // interface bump. An unrecognised one renders neutrally.
+    const info = deriveLinkInfo(device({sections: {
+        link: {speed_mbps: 480, capable_speed_mbps: 5000},
+        verdicts: [dataRate('cosmically_degraded', 'info', 'unknown')],
+    }}));
+    check('an unknown code collapses to null', info.verdict === null);
+    check('an unknown code at info does not warn', info.isWarning === false);
+    // ...but the severity is the daemon's own judgment and is honored.
+    const warn = deriveLinkInfo(device({sections: {
+        verdicts: [dataRate('cosmically_degraded', 'warning', 'unknown')],
+    }}));
+    check('an unknown code at severity warning still warns',
+        warn.verdict === null && warn.isWarning === true);
+    // The old interface's names are not tokens of this one.
+    const old = deriveLinkInfo(device({sections: {
+        verdicts: [dataRate('Degraded', 'info', 'unknown')],
+    }}));
+    check('a CamelCase Devices-5-era name is an unknown code',
+        old.verdict === null && old.isWarning === false);
+    check('notice severity is not a warning',
+        deriveLinkInfo(device({sections: {
+            verdicts: [dataRate('below_capability', 'notice', 'hub')],
+        }})).isWarning === false);
 }
 {
-    // BOS spec §5.2 — the kernel refuses to read this device's BOS.
+    // BOS spec section 5.2: the kernel refuses to read this device's BOS.
     // Capability is UNKNOWN. This must never become "USB 2 only".
-    const info = deriveLinkInfo(device({
-        properties: [['usb_bos_suppressed', 'true'],
-            ['port.peer_state', 'not attached']],
-    }));
+    const info = deriveLinkInfo(device({sections: {
+        link: {speed_mbps: 480, bos_suppressed: true},
+    }}));
     check('bos_suppressed is surfaced as a flag', info.bosSuppressed === true);
     check('bos_suppressed produces NO verdict', info.verdict === null);
     check('bos_suppressed produces NO warning', info.isWarning === false);
-    check('bos_suppressed produces NO connector hint', info.connectorHint === null);
+    check('a stringified "true" is not the flag',
+        deriveLinkInfo(device({sections: {link: {bos_suppressed: 'true'}}}))
+            .bosSuppressed === false);
 }
 {
-    // BOS spec §5.3 — a BOS with no speed-bearing capability. Render nothing.
-    const info = deriveLinkInfo(device({
-        properties: [['usb_altmode_svids', 'ff01'],
-            ['usb_altmode_state', 'NotAttempted'],
-            ['usb_altmode_failure', 'no_battery']],
-    }));
-    check('billboard-only BOS: no verdict', info.verdict === null);
-    check('billboard-only BOS: no warning', info.isWarning === false);
+    // Absence is unknown, never 0 or '' (consumer spec section 2 item 11).
+    const info = deriveLinkInfo(device());
+    check('no sections: negotiated rate is null', info.negotiatedMbps === null);
+    check('no sections: no rate text', info.rateText === '');
+    check('no sections: usbVersion is null', info.usbVersion === null);
+    check('no sections: capableGen is null', info.capableGen === null);
+    check('no sections: nothing else to say',
+        info.verdict === null && info.severity === null
+        && info.culprit === null && info.limitingHubId === null
+        && info.companionMissing === false && info.capableMbps === null
+        && info.floorMbps === null && info.bosSuppressed === false
+        && info.isWarning === false && info.showCapability === false);
+    check('undefined in never throws', !throws(() => deriveLinkInfo(undefined)));
+    check('a stringified speed is not a number',
+        deriveLinkInfo(device({sections: {link: {speed_mbps: '480'}}}))
+            .negotiatedMbps === null);
+    check('a non-string limiting_hub_id is ignored',
+        deriveLinkInfo(device({sections: {verdicts: [dataRate(
+            'below_capability', 'info', 'hub', {limiting_hub_id: 7})]}}))
+            .limitingHubId === null);
+    check('a verdict with no facts dict never throws',
+        !throws(() => deriveLinkInfo(device({sections: {verdicts: [
+            {family: 'data_rate', code: 'degraded', severity: 'warning'}]}}))));
 }
 
 // --- The Capability row (quick task 260910-n10) ----------------------------
@@ -243,280 +329,250 @@ print('# deriveLinkInfo — verdict composition');
 print('# deriveLinkInfo — the Capability row states a fact and suppresses noise');
 {
     // The live RTL8153: SuperSpeed silicon linked at High Speed. The row
-    // exists to carry the device's own rating — and NOTHING about where that
-    // rating could be met, because this device is capped by a USB-2.0-only
-    // hub inside a monitor and no port on the machine would help.
-    check('BelowCapability with a higher capability shows the row',
+    // carries the device's own rating and NOTHING about where that rating
+    // could be met.
+    check('a capability above the link shows the row',
         deriveLinkInfo(belowCapability()).showCapability === true);
-    check('the row value is the daemon capability label, verbatim',
-        deriveLinkInfo(belowCapability()).capableText === 'SuperSpeed 5 Gbps');
-    check('Degraded also shows the row',
+    check('degraded also shows the row',
         deriveLinkInfo(degraded()).showCapability === true);
 }
 {
-    // A row reading "Capability: 480 Mb/s" beside "Link: 480 Mb/s" is noise.
-    const dev = device({
-        link_speed_mbps: 480,
-        properties: [['usb_capable_speed_mbps', '480'],
-            ['usb_capable_speed', 'High Speed 480 Mbps'],
-            ['usb_link_verdict', 'BelowCapability']],
-    });
-    check('capability equal to the link is suppressed',
-        deriveLinkInfo(dev).showCapability === false);
-}
-{
-    // Numbers beat prose: a daemon that says "below" while reporting a
-    // capability at or under the link gets no row.
-    const dev = device({
-        link_speed_mbps: 5000,
-        properties: [['usb_capable_speed_mbps', '480'],
-            ['usb_capable_speed', 'High Speed 480 Mbps'],
-            ['usb_link_verdict', 'BelowCapability']],
-    });
-    check('a capability below the link is suppressed',
-        deriveLinkInfo(dev).showCapability === false);
-}
-{
-    check('AtCapability is suppressed — the Link row already says it',
-        deriveLinkInfo(device({
-            link_speed_mbps: 10000,
-            properties: [['usb_capable_speed_mbps', '10000'],
-                ['usb_capable_speed', 'SuperSpeed+ 10 Gbps'],
-                ['usb_link_verdict', 'AtCapability']],
-        })).showCapability === false);
-    check('no BOS at all: no row', deriveLinkInfo(noBos()).showCapability === false);
-    check('bos_suppressed: no row (capability is UNKNOWN, not slow)',
-        deriveLinkInfo(device({
-            properties: [['usb_bos_suppressed', 'true']],
-        })).showCapability === false);
-}
-{
-    // BOS spec §3.2 forward-compat. Without the numeric twin the verdict is
-    // the only evidence, so an unrecognised verdict must say nothing.
-    const withVerdict = v => deriveLinkInfo(device({
-        properties: [['usb_capable_speed', 'SuperSpeed 5 Gbps'],
-            ['usb_link_verdict', v]],
+    const withLink = (speed, capable, code) => deriveLinkInfo(device({
+        sections: {
+            link: {speed_mbps: speed, capable_speed_mbps: capable},
+            verdicts: [dataRate(code, 'info', 'unknown')],
+        },
     })).showCapability;
-    check('no numeric twin + BelowCapability still shows the row',
-        withVerdict('BelowCapability') === true);
-    check('no numeric twin + Degraded still shows the row',
-        withVerdict('Degraded') === true);
-    check('no numeric twin + AtCapability shows nothing',
-        withVerdict('AtCapability') === false);
-    check('no numeric twin + an unknown verdict shows nothing',
-        withVerdict('CosmicallyDegraded') === false);
-    check('a capability number with no label shows nothing',
-        deriveLinkInfo(device({
-            properties: [['usb_capable_speed_mbps', '5000'],
-                ['usb_link_verdict', 'BelowCapability']],
-        })).showCapability === false);
-}
-
-// --- The connector hint (BOS §6 × TRIM §6) ---------------------------------
-
-print('# deriveLinkInfo — the connector hint names no socket and no cause');
-{
-    const info = deriveLinkInfo(hubWithDeadCompanion());
-    check('BelowCapability + companion port → cause-agnostic hint',
-        info.connectorHint === 'ss-cause-unknown');
-    check('…and it is still not a warning', info.isWarning === false);
+    // "Capability: 480 Mb/s" beside "Link: 480 Mb/s" is noise.
+    check('capability equal to the link is suppressed',
+        withLink(480, 480, 'below_capability') === false);
+    // Numbers beat the code: a "below" code with a capability at or under
+    // the link gets no row.
+    check('a capability below the link is suppressed',
+        withLink(5000, 480, 'below_capability') === false);
+    check('at_capability is suppressed — the Link row already says it',
+        withLink(10000, 10000, 'at_capability') === false);
+    check('no BOS at all: no row',
+        deriveLinkInfo(noBos()).showCapability === false);
+    check('bos_suppressed: no row (capability is UNKNOWN, not slow)',
+        deriveLinkInfo(device({sections: {link: {bos_suppressed: true}}}))
+            .showCapability === false);
 }
 {
-    // THE REGRESSION THIS FIX EXISTS FOR. The kernel's `peer` symlink comes
-    // from ACPI `_PLD` (or a bare index guess) and is wrong on the project's
-    // reference machine: the USB-C socket's SuperSpeed lanes live on
-    // `usb6-port1`, not on the `usb6-port2` that `_PLD` claims. A healthy
-    // USB 3 hub on that socket therefore shows a `not attached` companion
-    // while its own SuperSpeed half is up and running at 5 Gb/s. USBee must
-    // NOT turn that into a "USB 2-only cable" verdict — the peer state's
-    // VALUE must select nothing.
-    const states = ['not attached', 'powered', 'reconnecting',
-        'configured', 'suspended', 'addressed', 'default'];
-    const tokens = new Set(states.map(state => {
-        const dev = hubWithDeadCompanion();
-        dev.properties = dev.properties.map(
-            ([k, v]) => k === 'port.peer_state' ? [k, state] : [k, v]);
-        return deriveLinkInfo(dev).connectorHint;
-    }));
-    check('every kernel peer state yields the same cause-agnostic token',
-        tokens.size === 1 && tokens.has('ss-cause-unknown'));
-}
-{
-    // TRIM spec §6 row 4 — the live TP-Link UB500 case: a not-attached
-    // companion on a device that publishes no BOS is just a fact about the
-    // connector. SAY NOTHING.
-    const dev = noBos();
-    dev.properties = [...dev.properties, ['port.peer_state', 'not attached']];
-    check('no BOS + not attached → say nothing',
-        deriveLinkInfo(dev).connectorHint === null);
-}
-{
-    // AtCapability: the link is already as fast as the device gets.
-    const dev = device({
-        link_speed_mbps: 10000,
-        properties: [['usb_capable_speed_mbps', '10000'],
-            ['usb_link_verdict', 'AtCapability'],
-            ['port.peer_state', 'not attached']],
-    });
-    check('AtCapability raises no connector hint',
-        deriveLinkInfo(dev).connectorHint === null);
-}
-{
-    // Not SuperSpeed-capable → the SuperSpeed lanes are not the story.
-    const dev = device({
-        properties: [['usb_capable_speed_mbps', '480'],
-            ['usb_link_verdict', 'BelowCapability'],
-            ['port.peer_state', 'not attached']],
-    });
-    check('sub-SuperSpeed capability raises no connector hint',
-        deriveLinkInfo(dev).connectorHint === null);
-}
-{
-    // TRIM spec §3.5 — new kernel states may appear. Render neutrally.
-    const dev = hubWithDeadCompanion();
-    dev.properties = dev.properties.map(
-        ([k, v]) => k === 'port.peer_state' ? [k, 'quantum-tunnelling'] : [k, v]);
-    check('unknown peer state raises no hint',
-        deriveLinkInfo(dev).connectorHint === null);
+    // The keyboard and mouse on 0.13.0 publish no link.speed_mbps. With the
+    // negotiated rate unknown, the code is the only evidence.
+    const noSpeed = code => deriveLinkInfo(device({sections: {
+        link: {capable_speed_mbps: 5000},
+        verdicts: code === null ? [] : [dataRate(code, 'info', 'unknown')],
+    }})).showCapability;
+    check('unknown speed + below_capability shows the row',
+        noSpeed('below_capability') === true);
+    check('unknown speed + degraded shows the row', noSpeed('degraded') === true);
+    check('unknown speed + at_capability shows nothing',
+        noSpeed('at_capability') === false);
+    check('unknown speed + an unknown code shows nothing',
+        noSpeed('cosmically_degraded') === false);
+    check('unknown speed + no verdict shows nothing', noSpeed(null) === false);
+    check('no capability number shows nothing, whatever the code says',
+        deriveLinkInfo(device({sections: {
+            link: {speed_mbps: 480},
+            verdicts: [dataRate('below_capability', 'info', 'unknown')],
+        }})).showCapability === false);
 }
 
 // --- hasLinkIssue -----------------------------------------------------------
 
-print('# hasLinkIssue — only Degraded and over-budget');
+print('# hasLinkIssue — a data_rate warning or a hub_power over_budget code');
 {
     check('no BOS is not an issue', hasLinkIssue(noBos()) === false);
-    check('BelowCapability is not an issue', hasLinkIssue(belowCapability()) === false);
+    check('below_capability (info) is not an issue',
+        hasLinkIssue(belowCapability()) === false);
     check('the live hub case is not an issue',
         hasLinkIssue(hubWithDeadCompanion()) === false);
-    check('Degraded is an issue', hasLinkIssue(degraded()) === true);
-    check('an over-budget hub is an issue', hasLinkIssue(device({
-        category: 'Hub',
-        properties: [['hub.power_budget_ma', '500'],
-            ['hub.power_committed_ma', '620']],
+    check('degraded (warning) is an issue', hasLinkIssue(degraded()) === true);
+    check('an over_budget hub is an issue', hasLinkIssue(device({
+        category: 'hub',
+        sections: {verdicts: [verdict('hub_power', 'over_budget', 'notice',
+            'device', {budget_ma: 500, committed_ma: 620})]},
     })) === true);
-    check('a within-budget hub is not an issue', hasLinkIssue(device({
-        category: 'Hub',
-        properties: [['hub.power_budget_ma', '500'],
-            ['hub.power_committed_ma', '188']],
-    })) === false);
-    check('a device with no properties at all is not an issue',
-        hasLinkIssue(device({properties: undefined})) === false);
+    check('a within_budget hub is not an issue',
+        hasLinkIssue(keyboardHub()) === false);
+    check('a device with no sections at all is not an issue',
+        hasLinkIssue(device()) === false);
+    check('undefined is not an issue', hasLinkIssue(undefined) === false);
 }
 
 // --- deriveHubInfo ----------------------------------------------------------
 
-print('# deriveHubInfo — absent is not zero');
+print('# deriveHubInfo — typed topology.hub_* keys; absent is not zero');
 {
     const hub = deriveHubInfo(hubWithDeadCompanion());
-    check('ports parsed', hub.portsUsed === 2 && hub.portsTotal === 4);
-    // TRIM spec §7.3: a self-powered hub publishes no budget.
+    check('ports read', hub.portsUsed === 2 && hub.portsTotal === 4);
+    // A self-powered hub publishes no budget.
     check('absent budget stays null', hub.budgetMa === null);
-    check('committed parsed', hub.committedMa === 100);
-    check('no budget means never over budget', hub.overBudget === false);
+    check('committed read', hub.committedMa === 100);
+    check('no hub_power verdict means not over budget', hub.overBudget === false);
 }
 {
-    // TRIM spec §7.3 — "0" is a real answer ("this hub has ports and none
-    // are occupied"), and must not collapse into "unknown".
-    const hub = deriveHubInfo(device({
-        properties: [['hub.ports_total', '4'], ['hub.ports_used', '0']],
-    }));
-    check('ports_used "0" is a real 0, not null', hub.portsUsed === 0);
-    const missing = deriveHubInfo(device({properties: [['hub.ports_total', '4']]}));
-    check('absent ports_used is null, not 0', missing.portsUsed === null);
+    const hub = deriveHubInfo(keyboardHub());
+    check('the live keyboard hub reads every figure',
+        hub.portsUsed === 3 && hub.portsTotal === 3
+        && hub.budgetMa === 500 && hub.committedMa === 218);
+    check('within_budget is not over budget', hub.overBudget === false);
 }
 {
-    const hub = deriveHubInfo(device({
-        properties: [['hub.ports_used', 'lots'], ['hub.power_budget_ma', '']],
-    }));
-    check('garbage integer values collapse to null',
-        hub.portsUsed === null && hub.budgetMa === null);
+    // 0 is a real answer ("this hub has ports and none are occupied").
+    const hub = deriveHubInfo(device({sections: {
+        topology: {hub_ports_total: 4, hub_ports_used: 0},
+    }}));
+    check('hub_ports_used 0 is a real 0, not null', hub.portsUsed === 0);
+    const missing = deriveHubInfo(device({sections: {
+        topology: {hub_ports_total: 4},
+    }}));
+    check('absent hub_ports_used is null, not 0', missing.portsUsed === null);
+    const strings = deriveHubInfo(device({sections: {
+        topology: {hub_ports_used: '2', hub_power_budget_ma: ''},
+    }}));
+    check('a stringified figure is not a number',
+        strings.portsUsed === null && strings.budgetMa === null);
+}
+{
+    // overBudget is exactly the daemon's hub_power code, whatever the
+    // figures say: the comparison belongs to the daemon.
+    const figuresOver = deriveHubInfo(device({sections: {
+        topology: {hub_power_budget_ma: 500, hub_power_committed_ma: 620},
+        verdicts: [verdict('hub_power', 'within_budget', 'info', 'none')],
+    }}));
+    check('figures over budget with a within_budget code: not over',
+        figuresOver.overBudget === false);
+    const codeOver = deriveHubInfo(device({sections: {
+        topology: {hub_power_budget_ma: 500, hub_power_committed_ma: 100},
+        verdicts: [verdict('hub_power', 'over_budget', 'notice', 'device')],
+    }}));
+    check('an over_budget code is over budget, whatever the figures',
+        codeOver.overBudget === true);
+    const noVerdict = deriveHubInfo(device({sections: {
+        topology: {hub_power_budget_ma: 500, hub_power_committed_ma: 620},
+    }}));
+    check('figures alone never make a hub over budget',
+        noVerdict.overBudget === false);
+    check('an unknown hub_power code is not over budget',
+        deriveHubInfo(device({sections: {verdicts: [
+            verdict('hub_power', 'way_over_budget', 'notice', 'device')]}}))
+            .overBudget === false);
+    check('undefined in, all null out',
+        (() => {
+            const h = deriveHubInfo(undefined);
+            return h.portsUsed === null && h.portsTotal === null
+                && h.budgetMa === null && h.committedMa === null
+                && h.overBudget === false;
+        })());
 }
 
 // --- deriveAltMode ----------------------------------------------------------
 
-print('# deriveAltMode — facts, with one actionable case');
+print('# deriveAltMode — typed billboard facts, with one actionable case');
 {
-    // BOS spec §7.4 — the Samsung monitor on a USB-A-to-C cable. A quiet
-    // fact, never a fault.
-    const alt = deriveAltMode(device({
-        properties: [['usb_altmode_svids', 'ff01'],
-            ['usb_altmode_state', 'NotAttempted'],
-            ['usb_altmode_failure', 'no_battery']],
-    }));
-    check('NotAttempted is not actionable', alt.actionable === false);
-    check('svids parsed', alt.svids.length === 1 && alt.svids[0] === 'ff01');
-    check('failure reasons parsed', alt.failures.includes('no_battery'));
+    // Live usb:5-2.1.2, the Samsung monitor's billboard on a USB-A-to-C
+    // cable. A quiet fact, never a fault.
+    const alt = deriveAltMode(device({sections: {typec: {
+        billboard_altmodes: [{mode: 0, state: 'not_attempted', svid: 65281}],
+        billboard_failures: ['no_battery'],
+        billboard_state: 'not_attempted',
+    }}}));
+    check('not_attempted is not actionable', alt.actionable === false);
+    check('the svid is the numeric svid of the element',
+        alt.svids.length === 1 && alt.svids[0] === 0xff01);
+    check('the state token is read verbatim', alt.state === 'not_attempted');
+    check('failure reasons are the list as sent',
+        alt.failures.length === 1 && alt.failures[0] === 'no_battery');
 }
 {
-    const alt = deriveAltMode(device({
-        properties: [['usb_altmode_svids', 'ff01,8087'],
-            ['usb_altmode_state', 'Unsuccessful'],
-            ['usb_altmode_failure', 'no_usb_pd,no_battery']],
-    }));
-    check('Unsuccessful + no_usb_pd IS actionable', alt.actionable === true);
-    check('multi-SVID list splits', alt.svids.length === 2);
+    const alt = deriveAltMode(device({sections: {typec: {
+        billboard_altmodes: [{svid: 0xff01}, {svid: 0x8087}],
+        billboard_state: 'unsuccessful',
+        billboard_failures: ['no_usb_pd', 'no_battery'],
+    }}}));
+    check('unsuccessful + no_usb_pd IS actionable', alt.actionable === true);
+    check('every element contributes its svid',
+        alt.svids.length === 2 && alt.svids[1] === 0x8087);
 }
 {
-    const alt = deriveAltMode(device({
-        properties: [['usb_altmode_state', 'Unsuccessful'],
-            ['usb_altmode_failure', 'flux_capacitor_offline']],
-    }));
-    check('unknown failure tokens are ignored, not actionable',
-        alt.actionable === false);
+    check('unknown failure tokens are kept but are not actionable',
+        deriveAltMode(device({sections: {typec: {
+            billboard_state: 'unsuccessful',
+            billboard_failures: ['flux_capacitor_offline'],
+        }}})).actionable === false);
+    check('the Devices-5-era CamelCase state is not a token',
+        deriveAltMode(device({sections: {typec: {
+            billboard_state: 'Unsuccessful',
+            billboard_failures: ['no_usb_pd'],
+        }}})).actionable === false);
+    // Lists are lists on Devices6; nothing splits a string any more.
+    const comma = deriveAltMode(device({sections: {typec: {
+        billboard_state: 'unsuccessful',
+        billboard_failures: 'no_usb_pd,no_battery',
+    }}}));
+    check('a comma string is not a list and is not split',
+        comma.failures.length === 0 && comma.actionable === false);
+    check('elements without a numeric svid are skipped',
+        deriveAltMode(device({sections: {typec: {
+            billboard_altmodes: [{svid: 'ff01'}, null, {mode: 1},
+                {svid: 0x8087}],
+        }}})).svids.join(',') === String(0x8087));
     const none = deriveAltMode(noBos());
-    check('no billboard: empty, not actionable',
-        none.svids.length === 0 && none.state === '' && none.actionable === false);
+    check('no billboard: empty, null state, not actionable',
+        none.svids.length === 0 && none.state === null
+        && none.failures.length === 0 && none.actionable === false);
+    check('undefined in never throws', !throws(() => deriveAltMode(undefined)));
 }
 
 // --- resolveHeadline --------------------------------------------------------
 
-print('# resolveHeadline — product_db fills in, never overrides');
+print('# resolveHeadline — identity.product_db fills in, never overrides');
 {
-    // TRIM spec §8.4 — Intel Bluetooth publishes no iProduct at all.
-    check('empty product + product_db + vendor → "Intel AX200 Bluetooth"',
-        resolveHeadline(device({
-            product: '', vendor: 'Intel', headline: 'Intel Wireless',
-            properties: [['product_db', 'AX200 Bluetooth']],
-        })) === 'Intel AX200 Bluetooth');
+    // Intel Bluetooth publishes no iProduct at all.
+    check('no product + product_db + vendor → "Intel AX200 Bluetooth"',
+        resolveHeadline(device({headline: 'Intel Wireless', sections: {
+            identity: {vendor: 'Intel', product_db: 'AX200 Bluetooth'},
+        }})) === 'Intel AX200 Bluetooth');
     check('vendor already in the db name is not repeated',
-        resolveHeadline(device({
-            product: '', vendor: 'Realtek', headline: 'Realtek Hub',
-            properties: [['product_db', 'Realtek RTS5411 Hub']],
-        })) === 'Realtek RTS5411 Hub');
-    // §7.4 — advisory only; a real iProduct always wins.
+        resolveHeadline(device({headline: 'Realtek Hub', sections: {
+            identity: {vendor: 'Realtek', product_db: 'Realtek RTS5411 Hub'},
+        }})) === 'Realtek RTS5411 Hub');
+    check('no vendor: the db name alone',
+        resolveHeadline(device({headline: 'x', sections: {
+            identity: {product_db: 'AX200 Bluetooth'},
+        }})) === 'AX200 Bluetooth');
+    // Advisory only; a real iProduct always wins.
     check('a real product name is never overridden',
         resolveHeadline(hubWithDeadCompanion()) === '4-Port USB 2.0 Hub');
     check('no product_db falls back to the headline',
-        resolveHeadline(device({product: '', headline: 'Fallback'})) === 'Fallback');
+        resolveHeadline(device({headline: 'Fallback'})) === 'Fallback');
     check('no headline either falls back to the id',
-        resolveHeadline(device({product: '', headline: '', id: 'usb:9-9'}))
-            === 'usb:9-9');
+        resolveHeadline(device({headline: '', id: 'usb:9-9'})) === 'usb:9-9');
+    check('undefined in, empty string out', resolveHeadline(undefined) === '');
 }
 
 // --- Built-in device filter (quick task 260915-i4w) -------------------------
 
-print('# isBuiltInDevice — only a positive "fixed" counts');
+print('# isBuiltInDevice — only a positive identity.mount "fixed" counts');
 {
-    check('mount=fixed is built in',
-        isBuiltInDevice(device({properties: [['mount', 'fixed']]})) === true);
-    check('mount=removable is not built in',
-        isBuiltInDevice(device({properties: [['mount', 'removable']]})) === false);
-    // usbeehive drops "unknown" and "" rather than forwarding them, so an
-    // absent mount is the ordinary case on a quiet sysfs. It must never read
-    // as built-in — that would hide arbitrary hotplugged hardware.
+    const mounted = mount => device({sections: {identity: {mount}}});
+    check('mount fixed is built in', isBuiltInDevice(mounted('fixed')) === true);
+    check('mount removable is not built in',
+        isBuiltInDevice(mounted('removable')) === false);
+    // An absent mount means the kernel did not say. It must never read as
+    // built-in: that would hide arbitrary hotplugged hardware.
     check('an absent mount is NOT built in',
-        isBuiltInDevice(device({properties: []})) === false);
-    check('a device with no properties at all is NOT built in',
-        isBuiltInDevice(device({})) === false);
+        isBuiltInDevice(device({sections: {identity: {}}})) === false);
+    check('a device with no sections at all is NOT built in',
+        isBuiltInDevice(device()) === false);
     check('undefined is NOT built in', isBuiltInDevice(undefined) === false);
-    // Match the token exactly: a future daemon emitting "Fixed" must not
-    // silently start hiding hardware on a case-insensitive compare.
     check('the token is matched exactly, not case-insensitively',
-        isBuiltInDevice(device({properties: [['mount', 'Fixed']]})) === false);
-    // Type-C port rows carry no mount at all — which is what lets
-    // hide-builtin-devices and hide-empty-ports compose instead of overlap.
+        isBuiltInDevice(mounted('Fixed')) === false);
     check('a Type-C port row is never built in',
-        isBuiltInDevice(device({category: 'TypeCPort', properties: []})) === false);
+        isBuiltInDevice(device({category: 'typec_port'})) === false);
 }
 
 // --- USB ID row + PDO ceiling marker (quick task 260915-ikd) ----------------

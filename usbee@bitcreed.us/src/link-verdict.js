@@ -1,121 +1,125 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // src/link-verdict.js
 //
-// Pure derivation of everything the popover needs to say about a device's
-// data rate, its physical connector, its hub occupancy and its hardware-
-// database name. Structured in, structured out — NO user-visible strings
-// are produced here; src/popover.js turns these tokens into translated
-// prose.
+// Everything the popover and the tile need to say about a device's data
+// rate, its hub occupancy and power budget, its billboard alt mode, its
+// hardware-database name and its place in the USB tree. Structured in,
+// structured out: NO user-visible strings are produced here; src/popover.js
+// and src/verdict-text.js turn these tokens into translated prose.
 //
-// THIS MODULE MUST HAVE ZERO IMPORTS — same contract as src/daemon-status.js
-// and src/property-policy.js. That is what lets bare-gjs CI unit-test the
-// verdict composition, including every "say nothing" case
-// (tests/forward-compat.test.js).
+// The only import is src/wire-unpack.js, which itself imports nothing. That
+// keeps this module loadable under bare gjs, so CI unit-tests every
+// decision here, including every "say nothing" case
+// (tests/link-verdict.test.js).
 //
-// Wire contract: ../usbeehive/.planning/specs/DBUS-BOS-CONSUMER-SPEC.md and
-// DBUS-TRIM-CONSUMER-SPEC.md, both additive on org.usbeehive.Devices5.
+// Wire contract: ../usbeehive/.planning/specs/DBUS-V6-CONSUMER-SPEC.md and
+// DBUS-V6-DESIGN-SPEC.md. Every function takes an unpacked store entry (the
+// six core strings plus `sections`) and reads typed keys by name: numbers
+// are checked with `typeof value === 'number'`, flags with `=== true`, and
+// an absent key stays unknown. Nothing here defaults a wire value to 0,
+// false or '' (consumer spec section 2 item 11).
 //
-// THE RULE THAT MATTERS (BOS spec §6): a warning comes from the daemon's
-// own `usb_link_verdict == "Degraded"` and from nothing else. USBee never
-// derives one from `usb_capable_speed_mbps > link_speed_mbps` — on the
-// daemon's reference machine that comparison fires on 2 of 2 BOS-bearing
-// devices, both working exactly as their vendors intend. `BelowCapability`
-// is informational; `usb_bos_suppressed` means capability is UNKNOWN, never
-// "USB 2 only" (§5.2).
+// THE RULE THAT MATTERS (BOS spec section 6, design spec 7.1): a warning
+// comes from the daemon's own verdict severity and from nothing else. USBee
+// never derives one from `link.capable_speed_mbps > link.speed_mbps`: on the
+// daemon's reference machine that comparison fires on every BOS-bearing
+// device, each working exactly as its vendor intends. `below_capability` is
+// informational; `link.bos_suppressed` means capability is UNKNOWN, never
+// "USB 2 only" (BOS spec section 5.2).
+//
+// THE OTHER RULE: USBee states facts, never remedies. The daemon sees the
+// whole path (hubs, companion ports, host and cable ceilings) and names who
+// limits a link through the verdict's `culprit` and its facts
+// (`limiting_hub_id`, `companion_missing`). USBee renders that finding; it
+// never infers a culprit of its own from the kernel's companion-port link
+// (`topology.peer_port_id`), which firmware gets wrong in the field and
+// which is not a fact about any receptacle.
 
-// Verdict values this build understands. BOS spec §3.2 permits the daemon
-// to add values without an interface bump, so anything else collapses to
-// null and renders neutrally.
-const KNOWN_VERDICTS = new Set(['AtCapability', 'BelowCapability', 'Degraded']);
+import {verdictOf} from './wire-unpack.js';
 
-// THE OTHER RULE THAT MATTERS: `port.peer_id` is NOT a fact about this
-// receptacle, so nothing USBee says may depend on which port it names.
-//
-// The kernel builds that link in `find_and_link_peer()`. When a root port's
-// ACPI `_PLD`-derived `location` is non-zero it matches on exact location
-// equality, first index match wins; when it is zero it falls back to plain
-// same-index matching. Which of the two produced a given `peer` is logged at
-// `pr_debug` level only — sysfs records neither the mechanism nor the
-// `location` the daemon would need to reconstruct it, and usbeehive 0.12.0
-// does not read `location` at all.
-//
-// Firmware gets this wrong in the field. On the project's reference machine
-// the sole USB-C receptacle is wired D+/D- to `usb5-port2` and its
-// SuperSpeed lanes to `usb6-port1`, while `_PLD` reports a confident,
-// internally consistent and completely wrong 1:1 index map
-// (`usb5-port2 <-> usb6-port2`). A perfectly healthy USB 3 hub on that
-// socket lands its SuperSpeed half on `6-1`, leaving the claimed companion
-// `usb6-port2` reading `not attached` — which is how 2.7.0 came to call a
-// hub running at 5 Gb/s a "USB 2-only cable". Duplicate and zero
-// `location` values are live on this board's other controllers too.
-//
-// So `port.peer_state` is used for one thing only: its PRESENCE says the
-// daemon saw a port object with some companion, which keeps the hint off
-// devices that have no connector story at all. Its VALUE selects nothing.
-// The hint below therefore states only what USBee can actually see — this
-// device's own capability and its own negotiated rate — and names no
-// socket and no single cause.
-//
-// Re-opening the specific claims needs the daemon to publish pairing
-// provenance and confidence (and root-port state, or a pre-computed
-// controller-level verdict); until then this is the one gate to change.
-//
-// Unlisted values (the kernel may add more) yield no hint at all.
-const PEER_STATES_KNOWN = new Set([
-    'not attached', 'powered', 'reconnecting',
-    'configured', 'suspended', 'addressed', 'default',
-]);
-
-// The SuperSpeed floor: a device advertising >= 5 Gbps that negotiated
-// <= 480 Mbps is the only shape where a connector's SuperSpeed lanes are a
-// plausible explanation.
-const SUPERSPEED_MBPS = 5000;
-const HIGHSPEED_MBPS  = 480;
+// data_rate codes this build understands (design spec table 4.7). Design
+// spec section 3 rule 8 lets the daemon add codes without an interface bump,
+// so anything else collapses to null and renders neutrally.
+const KNOWN_VERDICTS = new Set(['at_capability', 'below_capability', 'degraded']);
 
 /**
- * Build a Map view of a DeviceEntry's `properties: a(ss)` pairs.
+ * A section of a store entry, when the daemon published it as a dictionary.
  *
- * @param {object} device  Unpacked DeviceEntry from the store.
- * @returns {Map<string,string>}
+ * @param {?object} device  Unpacked store entry.
+ * @param {string} name  Section name, like 'link'.
+ * @returns {object|undefined}
  */
-export function propsOf(device) {
-    return new Map(device?.properties || []);
+function sectionOf(device, name) {
+    const section = device?.sections?.[name];
+    if (section === null || typeof section !== 'object' || Array.isArray(section))
+        return undefined;
+    return section;
 }
 
 /**
- * Is this device physically built into the machine — soldered down, or
+ * A finite number, or null. Keeps absent (and any mistyped value) apart
+ * from a real 0.
+ *
+ * @param {*} value
+ * @returns {?number}
+ */
+function numberOrNull(value) {
+    return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * A string, or null.
+ *
+ * @param {*} value
+ * @returns {?string}
+ */
+function stringOrNull(value) {
+    return typeof value === 'string' ? value : null;
+}
+
+/**
+ * The facts dictionary of a verdict, or an empty object.
+ *
+ * @param {?object} verdict
+ * @returns {object}
+ */
+function factsOf(verdict) {
+    const facts = verdict?.facts;
+    if (facts === null || typeof facts !== 'object' || Array.isArray(facts))
+        return {};
+    return facts;
+}
+
+/**
+ * Is this device physically built into the machine, soldered down or
  * otherwise not removable by the user?
  *
- * The daemon answers this directly and USBee does not infer it. usbeehive
- * emits the `mount` property from the kernel's sysfs `removable` attribute,
- * and only ever as the literal token `fixed` or `removable` — the match arm
- * that builds it drops `unknown` and the empty string rather than
- * forwarding them (usbeehive src/summary.rs, src/usb.rs). So an ABSENT
- * `mount` means "the kernel did not say", which is emphatically not "built
- * in": treating absence as built-in would hide arbitrary hotplugged devices
- * on any machine whose sysfs is quiet. Only a positive `fixed` counts.
+ * The daemon answers this directly and USBee does not infer it.
+ * `identity.mount` comes from the kernel's sysfs `removable` attribute, as
+ * the token `fixed` or `removable` (design spec table 4.23). An ABSENT mount
+ * means "the kernel did not say", which is emphatically not "built in":
+ * treating absence as built-in would hide arbitrary hotplugged devices on
+ * any machine whose sysfs is quiet. Only a positive `fixed` counts, matched
+ * exactly.
  *
- * Type-C port rows carry no `mount` at all — the property is derived from a
- * USB device's sysfs node, not from a port — so this is always false for
- * them, and the `hide-builtin-devices` filter composes cleanly with
- * `hide-empty-ports` (which targets exactly those port rows) instead of
- * overlapping it.
+ * Type-C port entries carry no mount, so this is always false for them, and
+ * the `hide-builtin-devices` filter composes cleanly with `hide-empty-ports`
+ * (which targets exactly those port rows) instead of overlapping it.
  *
- * @param {object} device  Device record from src/device-store.js.
+ * @param {object} device  Unpacked store entry.
  * @returns {boolean}  True only when the daemon positively reported `fixed`.
  */
 export function isBuiltInDevice(device) {
-    return propsOf(device).get('mount') === 'fixed';
+    return sectionOf(device, 'identity')?.mount === 'fixed';
 }
 
 /**
- * Format a link rate for display. The daemon emits raw Mbit/s; USBee owns
- * the human form (CONTEXT D-2.0-04).
+ * Format a link rate for display. The daemon publishes raw Mbit/s; USBee
+ * owns the human form (CONTEXT D-2.0-04).
  *
  * Trailing ".0" is trimmed, so 5000 renders "5 Gb/s" rather than
- * "5.0 Gb/s". Zero, negative and non-finite inputs render as '' — the
- * caller then renders no row rather than "0 Mb/s", because a zero link
- * speed on this wire means "not reported", not "stopped".
+ * "5.0 Gb/s". Zero, negative and non-finite inputs render as '': the caller
+ * then renders no row rather than "0 Mb/s".
  *
  * @param {number} mbps
  * @returns {string}  '' when there is nothing to say.
@@ -134,9 +138,9 @@ export function formatRate(mbps) {
  * Format a link-capability ceiling as USB-IF's rate brand.
  *
  * The bucket edges mirror `link_speed_tier()` in the daemon (usbeehive
- * src/usb.rs:362-375) so the tile and the daemon can never disagree about
- * which tier a given Mbit/s figure belongs to. Two edges diverge from the
- * daemon as it stands today, deliberately:
+ * src/usb.rs) so the tile and the daemon can never disagree about which
+ * tier a given Mbit/s figure belongs to. Two edges diverge from the daemon,
+ * deliberately:
  *   - the 80 Gbps tier is AHEAD of the daemon, which tops out at its Usb4
  *     bucket (>= 40000). USB4 v2 hardware will report 80000 and must brand
  *     as itself rather than collapse to 40Gbps (WIRE-04: never blank, never
@@ -145,19 +149,15 @@ export function formatRate(mbps) {
  *     in [1, 2) is a real USB rate under either rule, so both resolve the
  *     same brand and the difference is unobservable on real hardware.
  *
- * The typography is closed-up — `5Gbps`, not `5 Gb/s`. That is USB-IF brand
+ * The typography is closed-up (`5Gbps`, not `5 Gb/s`). That is USB-IF brand
  * form and it is intentionally DIFFERENT from `formatRate()`'s measured form
- * in the sibling function above: the tile title carries a brand (what the
- * hardware IS), the tile subtitle carries a measurement (what it is DOING).
- * Keeping the two forms visibly distinct is what lets the two lines sit
- * together without reading as a contradiction.
+ * above: the tile title carries a brand (what the hardware IS), the tile
+ * subtitle carries a measurement (what it is DOING). Keeping the two forms
+ * visibly distinct is what lets the two lines sit together without reading
+ * as a contradiction.
  *
- * This is not the daemon's `usb_capable_speed` prose ("SuperSpeed 5 Gbps"),
- * which is English-only, nor `usb_capable_gen`; neither is consulted here.
- *
- * Anything below 1, and any non-finite input, returns '' — the same "nothing
- * to say" convention `formatRate()` sets, so the caller needs no null-check
- * discipline it does not already have.
+ * Anything below 1, and any non-number, returns '': the same "nothing to
+ * say" convention `formatRate()` sets.
  *
  * @param {number} mbps  A capability ceiling in Mbit/s.
  * @returns {string}  '' when there is no brand to name.
@@ -175,85 +175,83 @@ export function formatCapabilityBrand(mbps) {
     return '';
 }
 
-// The verdict → style-class table (quick task 260917-i43). It supplies the
-// SUFFIX only; the recognised-set gate below is KNOWN_VERDICTS itself, so a
-// token this build does not understand collapses to '' here by exactly the
-// same rule it collapses to null in deriveLinkInfo(). The two cannot drift.
+// The data_rate code → style-class table (quick task 260917-i43). It
+// supplies the SUFFIX only; the recognised-set gate is KNOWN_VERDICTS, so a
+// code this build does not understand collapses to '' here by exactly the
+// rule it collapses to null in deriveLinkInfo(). The two cannot drift.
+//
+// The keys are design spec table 4.7 tokens; the suffixes are the ones
+// v2.11.0 shipped, so stylesheet.css and the tile's strip list are unchanged
+// (consumer spec section 2 item 8).
 //
 // One table, two prefixes, because the two surfaces attach the class to
-// different KINDS of object — see verdictTileStyleClass() below.
+// different KINDS of object: see verdictTileStyleClass() below.
 const VERDICT_STYLE_SUFFIXES = new Map([
-    ['AtCapability',    'at-capability'],
-    ['BelowCapability', 'below-capability'],
-    ['Degraded',        'degraded'],
+    ['at_capability',    'at-capability'],
+    ['below_capability', 'below-capability'],
+    ['degraded',         'degraded'],
 ]);
 
 /**
- * Translate the daemon's own `usb_link_verdict` into the St style class that
- * colours a speed label — green at capability, orange below it, red degraded.
+ * Translate the daemon's data_rate code into the St style class that colors
+ * a speed label: green at capability, orange below it, red degraded.
  *
- * This is a STRAIGHT TRANSLATION and derives no judgment of its own. It never
- * looks at `usb_capable_speed_mbps` against `link_speed_mbps`; that
- * comparison is forbidden by BOS spec §6 and by the rule at the top of this
- * file, and no ratio rule lives here or anywhere else.
+ * This is a STRAIGHT TRANSLATION and derives no judgment of its own. It
+ * never compares `link.capable_speed_mbps` with `link.speed_mbps`; that
+ * comparison is forbidden by BOS spec section 6 and by the rule at the top
+ * of this file.
  *
- * '' is a first-class outcome and the COMMON one: 10 of the 13 entries on the
- * reporting machine carry no verdict at all, having no BOS descriptor, and
- * they must render in the label's own neutral colour rather than being
- * assigned a verdict nobody asserted. Same "nothing to say" convention
- * `formatRate()` and `formatCapabilityBrand()` set above, so callers need no
- * null-check discipline they do not already have. Anything unrecognised — a
- * future daemon value, an empty string, a non-string — lands here too, which
- * is also what keeps a hostile or buggy verdict away from the style engine:
- * the token SELECTS one of three literal class names and is never itself
- * interpolated into a class or a selector. Non-strings are handled by the Map
- * lookup rather than by coercion, so this cannot throw — it runs inside
- * gnome-shell's own process (same discipline `formatUsbId()` records below).
+ * '' is a first-class outcome and the COMMON one: most entries carry no
+ * data_rate verdict at all, having no BOS descriptor, and they must render
+ * in the label's own neutral color rather than being assigned a verdict
+ * nobody asserted. Anything unrecognised (a future code, an old CamelCase
+ * name, an empty string, a non-string) lands here too, which is also what
+ * keeps a hostile or buggy token away from the style engine: the token
+ * SELECTS one of three literal class names and is never itself interpolated
+ * into a class or a selector. Non-strings are handled by the Map lookup
+ * rather than by coercion, so this cannot throw inside gnome-shell's own
+ * process.
  *
  * The three returned strings are LOAD-BEARING: each is matched by a rule at
  * the end of `stylesheet.css`, where a typo on either side would be a silent
- * no-op rather than an error. A cross-file test in
- * tests/forward-compat.test.js pins the pairing and the rules' source
- * position.
+ * no-op rather than an error. tests/link-verdict.test.js pins the pairing
+ * and the rules' source position.
  *
- * Returning a class for `BelowCapability` does NOT make it a fault. Tier 0 is
- * untouched: `hasLinkIssue()` below still excludes it, so the amber
- * left-border, the issue-first sort and the tile's issue tier all stay where
- * decision 260910-n10 put them. This is a legibility change only.
+ * Returning a class for `below_capability` does NOT make it a fault:
+ * `hasLinkIssue()` below still excludes it (decision 260910-n10). This is a
+ * legibility change only.
  *
- * @param {?string} verdict  `deriveLinkInfo().verdict`, or the raw token.
+ * @param {?string} code  `deriveLinkInfo().verdict`, or the raw code.
  * @returns {string}  '' when there is nothing to say.
  */
-export function verdictStyleClass(verdict) {
-    if (!KNOWN_VERDICTS.has(verdict)) return '';
-    const suffix = VERDICT_STYLE_SUFFIXES.get(verdict);
+export function verdictStyleClass(code) {
+    if (!KNOWN_VERDICTS.has(code)) return '';
+    const suffix = VERDICT_STYLE_SUFFIXES.get(code);
     return suffix ? `usbee-link-${suffix}` : '';
 }
 
 /**
- * The same verdict, for the Quick Settings tile — a SEPARATE class family
+ * The same verdict, for the Quick Settings tile: a SEPARATE class family
  * from verdictStyleClass() above, and deliberately so.
  *
- * The popover classes go straight onto the label being coloured, so they can
+ * The popover classes go straight onto the label being colored, so they can
  * set `color` flatly. The tile cannot: USBee owns the toggle, not the
  * subtitle label inside it, and reaching that label would mean a private
  * Shell member, which CLAUDE.md forbids. So the class goes on the toggle and
- * the stylesheet scopes the colour down to the subtitle with a descendant
+ * the stylesheet scopes the color down to the subtitle with a descendant
  * selector. A flat `color` on the toggle would be inherited by the TITLE as
- * well — the Shell's own theme sets no `color` on `.quick-toggle-title`
- * (verified against the shipped theme on Shell 50.1) — which would paint the
- * capability brand in the verdict's colour and say something the verdict
- * does not.
+ * well, which would paint the capability brand in the verdict's color and
+ * say something the verdict does not.
  *
  * Same closed lookup, same KNOWN_VERDICTS gate, same '' for everything else,
  * and the same load-bearing-string contract with `stylesheet.css`.
  *
- * @param {?string} verdict  `deriveCapabilityTile().verdict`, or the raw token.
+ * @param {?string} code  `deriveCapabilityTile().verdict`, or the raw code.
  * @returns {string}  '' when there is nothing to say.
  */
-export function verdictTileStyleClass(verdict) {
-    if (!KNOWN_VERDICTS.has(verdict)) return '';
-    const suffix = VERDICT_STYLE_SUFFIXES.get(verdict);
+export function verdictTileStyleClass(code) {
+    if (!KNOWN_VERDICTS.has(code)) return '';
+    const suffix = VERDICT_STYLE_SUFFIXES.get(code);
     return suffix ? `usbee-tile-${suffix}` : '';
 }
 
@@ -263,9 +261,9 @@ export function verdictTileStyleClass(verdict) {
  * The toggle is a LONG-LIVED actor rebound on every snapshot, so the caller
  * must strip the previous verdict before adding the current one. Without
  * that, a device going orange → green carries both classes and the cascade
- * silently picks whichever rule sits later in the stylesheet — the tile then
- * reports a verdict the device no longer has. Exported so tile.js cannot
- * keep its own copy of the list and let it drift from the table above.
+ * silently picks whichever rule sits later in the stylesheet. Exported so
+ * tile.js cannot keep its own copy of the list and let it drift from the
+ * table above.
  *
  * @returns {string[]}
  */
@@ -274,81 +272,69 @@ export function verdictTileStyleClasses() {
 }
 
 /**
- * Parse a daemon integer-in-a-string property. Every numeric value on this
- * wire is a decimal string; absence, emptiness and garbage all collapse to
- * null so callers can distinguish "unknown" from a real 0 (TRIM spec §7.3
- * is explicit that `hub.ports_used == "0"` is a real answer).
+ * Everything the Link block needs, as tokens, read from the `link` section
+ * and the daemon's `data_rate` verdict.
  *
- * @param {Map<string,string>} props
- * @param {string} key
- * @returns {?number}
- */
-function intProp(props, key) {
-    const raw = props.get(key);
-    if (typeof raw !== 'string' || raw === '') return null;
-    const n = Number.parseInt(raw, 10);
-    return Number.isInteger(n) ? n : null;
-}
-
-/**
- * Everything the Link row needs, as tokens.
+ * Absence is the common case and is never a problem to report: most entries
+ * carry no BOS keys and no data_rate verdict, and 0.13.0 publishes no
+ * `link.speed_mbps` for some HID devices.
  *
- * All BOS keys are optional; absence is the common case (7 of 11 entries on
- * the daemon's reference machine carry no BOS at all) and is never a
- * problem to report.
+ * - `verdict` is the data_rate code when this build knows it, else null.
+ * - `isWarning` is the verdict's own severity being `warning`; only
+ *   `degraded` carries it today (design spec 7.2). An unknown code with
+ *   severity `warning` still warns: the severity is the daemon's judgment.
+ * - `culprit`, `limitingHubId` and `companionMissing` are the daemon's
+ *   finding about who limits the link. USBee renders them; it never
+ *   derives a culprit of its own.
+ * - `dataRate` is the raw verdict, for src/verdict-text.js, which composes
+ *   the culprit sentence from its code and facts.
  *
- * @param {object} device  Unpacked DeviceEntry from the store.
- * @param {Map<string,string>} [propsMap]  Pre-built props Map (optional).
+ * @param {object} device  Unpacked store entry.
  * @returns {{
- *   negotiatedMbps: number, rateText: string, usbVersion: string,
- *   verdict: ?string, capableText: string, capableMbps: ?number,
- *   capableGen: string, floorMbps: ?number, floorText: string,
- *   bosSuppressed: boolean, isWarning: boolean, showCapability: boolean,
- *   peerState: string, connectorHint: ?string
+ *   negotiatedMbps: ?number, rateText: string, usbVersion: ?string,
+ *   verdict: ?string, severity: ?string, culprit: ?string,
+ *   limitingHubId: ?string, companionMissing: boolean,
+ *   capableMbps: ?number, capableText: string, capableGen: ?string,
+ *   floorMbps: ?number, floorText: string, bosSuppressed: boolean,
+ *   isWarning: boolean, showCapability: boolean, dataRate: ?object
  * }}
  */
-export function deriveLinkInfo(device, propsMap) {
-    const props = propsMap || propsOf(device);
+export function deriveLinkInfo(device) {
+    const link = sectionOf(device, 'link') ?? {};
+    const dataRate = verdictOf(device, 'data_rate') ?? null;
+    const facts = factsOf(dataRate);
 
-    const negotiatedMbps = Number.isFinite(device?.link_speed_mbps)
-        ? device.link_speed_mbps : 0;
-
-    const rawVerdict = props.get('usb_link_verdict');
-    const verdict = KNOWN_VERDICTS.has(rawVerdict) ? rawVerdict : null;
-
-    // Belt and braces: the daemon guarantees the flag key is present
-    // exactly when the verdict is Degraded (BOS spec §3.1). Honouring
-    // either means a future verdict rename still surfaces the warning,
-    // while an absent flag with an unknown verdict stays silent.
-    const isWarning = verdict === 'Degraded'
-        || props.get('usb_link_degraded') === 'true';
-
-    const capableMbps = intProp(props, 'usb_capable_speed_mbps');
-    const floorMbps   = intProp(props, 'usb_functional_floor_mbps');
+    const code = dataRate?.code;
+    const severity = stringOrNull(dataRate?.severity);
+    const negotiatedMbps = numberOrNull(link.speed_mbps);
+    const capableMbps = numberOrNull(link.capable_speed_mbps);
+    const floorMbps = numberOrNull(link.functional_floor_mbps);
 
     const info = {
         negotiatedMbps,
-        rateText:      formatRate(negotiatedMbps),
+        rateText:      negotiatedMbps === null ? '' : formatRate(negotiatedMbps),
         // Canonicalised `bcdUSB`. Rendered NOWHERE in the UI; kept on the
         // token because it is on the wire. "2.1" (from bcdUSB 2.10, which
         // only declares a BOS descriptor) names no real USB specification.
-        usbVersion:    device?.usb_version || '',
-        verdict,
-        capableText:   props.get('usb_capable_speed') || '',
+        usbVersion:    stringOrNull(link.usb_version),
+        verdict:       KNOWN_VERDICTS.has(code) ? code : null,
+        severity,
+        culprit:       stringOrNull(dataRate?.culprit),
+        limitingHubId: stringOrNull(facts.limiting_hub_id),
+        companionMissing: facts.companion_missing === true,
         capableMbps,
-        capableGen:    props.get('usb_capable_gen') || '',
+        capableText:   capableMbps === null ? '' : formatRate(capableMbps),
+        capableGen:    stringOrNull(link.capable_gen),
         floorMbps,
         floorText:     floorMbps === null ? '' : formatRate(floorMbps),
-        // §5.2 — the kernel refuses to read this device's BOS. Capability
-        // is UNKNOWN. Never a verdict, never a warning.
-        bosSuppressed: props.get('usb_bos_suppressed') === 'true',
-        isWarning,
+        // BOS spec section 5.2: the kernel refuses to read this device's
+        // BOS. Capability is UNKNOWN. Never a verdict, never a warning.
+        bosSuppressed: link.bos_suppressed === true,
+        isWarning:     severity === 'warning',
         showCapability: false,
-        peerState:     props.get('port.peer_state') || '',
-        connectorHint: null,
+        dataRate,
     };
     info.showCapability = deriveShowCapability(info);
-    info.connectorHint = deriveConnectorHint(info);
     return info;
 }
 
@@ -357,144 +343,99 @@ export function deriveLinkInfo(device, propsMap) {
  *
  * The row states ONE thing: the speed this device's own BOS descriptor says
  * it can do. That is a fact about the silicon, defensible with no topology
- * knowledge whatsoever — which is exactly why it is the only half of the old
- * run-on Link copy that survives. The other half ("could run at X on a
- * faster port") was a REMEDY, and USBee cannot back one: the reference
- * device is an RTL8153 capped by a USB-2.0-only GL850 hub inside a monitor,
- * where no port on the machine would help. Same discipline as the withdrawn
- * `ss-never-linked` / `ss-unstable` / `ss-elsewhere` hints — see the
- * `PEER_STATES_KNOWN` commentary above. Naming a culprit needs the daemon to
- * publish an upstream-chain verdict; until then the row stops at the fact.
+ * knowledge whatsoever. It never adds a remedy ("could run faster on another
+ * port"): the reference device is an RTL8153 capped by a USB 2.0 path
+ * inside a monitor, where no port on the machine would help. Who limits the
+ * link is the daemon's to say, through the data_rate culprit, and the
+ * popover renders that separately.
  *
  * Suppression: a Capability row that repeats the Link row is noise, so it
  * renders only when capability EXCEEDS the negotiated rate.
- *   - no capability label → nothing to print;
- *   - numeric twin present → it decides, and it must be strictly greater;
- *   - numeric twin absent → fall back to the daemon's own verdict, both of
- *     whose "below" values mean capable > negotiated (BOS spec §6). An
- *     `AtCapability` or unrecognised verdict says nothing.
+ *   - no capability number → nothing to print;
+ *   - negotiated rate known → it decides, and capability must be strictly
+ *     greater;
+ *   - negotiated rate unknown → fall back to the daemon's own code, both of
+ *     whose "below" values mean capable > negotiated (BOS spec section 6).
+ *     `at_capability` or an unrecognised code says nothing.
  *
  * @param {object} info  Partially-built deriveLinkInfo result.
  * @returns {boolean}
  */
 function deriveShowCapability(info) {
-    if (info.capableText === '') return false;
-    if (info.capableMbps !== null)
+    if (info.capableMbps === null || info.capableText === '') return false;
+    if (info.negotiatedMbps !== null)
         return info.capableMbps > info.negotiatedMbps;
-    return info.verdict === 'BelowCapability' || info.verdict === 'Degraded';
+    return info.verdict === 'below_capability' || info.verdict === 'degraded';
 }
 
 /**
- * The connector explanation, per BOS spec §6 × TRIM spec §6 — reduced to
- * what the wire can actually support.
+ * Hub occupancy and bus-power budget, from the typed `topology.hub_*` keys
+ * (consumer spec section 6).
  *
- * Returns one of:
- *   'ss-cause-unknown' — this device advertises SuperSpeed and linked at
- *                        High Speed or below. SuperSpeed did not come up
- *                        on ITS link. The cause is somewhere on the path
- *                        (cable, port, or an intervening hub) and USBee
- *                        cannot tell which.
- *   null               — say nothing.
+ * Every figure is null when its key is absent, and absent is NOT the same as
+ * zero: `topology.hub_ports_used` of 0 means "this hub has ports and none
+ * are occupied", while an absent key means no port object was readable.
+ * `topology.hub_power_budget_ma` is absent for self-powered hubs.
  *
- * Everything this token asserts is read off the device itself: its own BOS
- * capability, its own negotiated rate, and the daemon's own verdict. It
- * deliberately makes NO claim about the companion port — see the
- * `PEER_STATES_KNOWN` commentary above for why the kernel's `peer` cannot
- * carry one.
+ * `overBudget` is exactly the daemon's `hub_power` verdict code being
+ * `over_budget`. USBee does not compare the two figures itself: the daemon
+ * owns that judgment (design spec 7.2), and its verdict is a `notice`, since
+ * the draw is declared, never measured.
  *
- * Guard rails, all of which mean "say nothing":
- *   - no BOS verdict at all → capability is unknown, so a slow link is
- *     just a fact, not evidence of anything (spec §6 row 4);
- *   - `AtCapability` → the link is already as fast as the device gets;
- *   - no companion port (the key is absent) → the daemon saw no connector
- *     object worth talking about (§6 row 3);
- *   - an unrecognised kernel peer state → a state this build does not
- *     understand is not a foundation to speak from (TRIM spec §3.5);
- *   - the device is not SuperSpeed-capable, or did not land at High Speed
- *     or below → the SuperSpeed lanes are not the story.
- *
- * @param {object} info  Partially-built deriveLinkInfo result.
- * @returns {?string}
- */
-function deriveConnectorHint(info) {
-    if (info.verdict !== 'BelowCapability' && info.verdict !== 'Degraded')
-        return null;
-    if (!PEER_STATES_KNOWN.has(info.peerState)) return null;
-    if (info.capableMbps === null || info.capableMbps < SUPERSPEED_MBPS)
-        return null;
-    if (info.negotiatedMbps <= 0 || info.negotiatedMbps > HIGHSPEED_MBPS)
-        return null;
-
-    return 'ss-cause-unknown';
-}
-
-/**
- * Hub occupancy and bus-power budget (TRIM spec §3.1/§3.2).
- *
- * Every field is null when the corresponding key is absent — and absent is
- * NOT the same as zero: `hub.ports_used == "0"` means "this hub has ports
- * and none are occupied", while an absent key means no port object was
- * readable (§7.3).
- *
- * `hub.power_budget_ma` is absent for self-powered hubs (they have no
- * bus-derived ceiling worth quoting), so `overBudget` can only be true when
- * both figures are present.
- *
- * @param {object} device
- * @param {Map<string,string>} [propsMap]
+ * @param {object} device  Unpacked store entry.
  * @returns {{portsUsed: ?number, portsTotal: ?number, budgetMa: ?number,
  *            committedMa: ?number, overBudget: boolean}}
  */
-export function deriveHubInfo(device, propsMap) {
-    const props = propsMap || propsOf(device);
-    const portsUsed   = intProp(props, 'hub.ports_used');
-    const portsTotal  = intProp(props, 'hub.ports_total');
-    const budgetMa    = intProp(props, 'hub.power_budget_ma');
-    const committedMa = intProp(props, 'hub.power_committed_ma');
+export function deriveHubInfo(device) {
+    const topology = sectionOf(device, 'topology') ?? {};
     return {
-        portsUsed,
-        portsTotal,
-        budgetMa,
-        committedMa,
-        overBudget: budgetMa !== null && committedMa !== null
-            && committedMa > budgetMa,
+        portsUsed:   numberOrNull(topology.hub_ports_used),
+        portsTotal:  numberOrNull(topology.hub_ports_total),
+        budgetMa:    numberOrNull(topology.hub_power_budget_ma),
+        committedMa: numberOrNull(topology.hub_power_committed_ma),
+        overBudget:  verdictOf(device, 'hub_power')?.code === 'over_budget',
     };
 }
 
 /**
- * Billboard alt-mode facts (BOS spec §3.3/§7.4).
+ * Billboard alt-mode facts, from the typed `typec.billboard_*` keys.
  *
- * Facts only: there is no warning flag and no signal for alt mode. The one
- * combination worth stating unprompted is `Unsuccessful` together with a
- * `no_usb_pd` failure reason — the daemon has NAMED the cause, so this is
- * the rare case where USBee can say why without inferring topology.
- * `NotAttempted` is very often just a device on a USB-A-to-C cable and must
- * read as a quiet fact, never a fault.
+ * Facts only: there is no warning for alt mode. The one combination worth
+ * stating unprompted is `unsuccessful` together with a `no_usb_pd` failure
+ * reason: the daemon has NAMED the cause, so this is the rare case where
+ * USBee can say why without inferring topology. `not_attempted` is very
+ * often just a device on a USB-A-to-C cable and must read as a quiet fact,
+ * never a fault.
  *
  * `actionable` is a row selector, not a promise that the reader has a fix
  * available: it means "this one earns an always-visible row". The row it
- * selects states the condition and stops (quick task 260910-p91) — a
- * machine with no PD controller cannot act on a PD instruction at all. The
- * name is kept because tests/forward-compat.test.js pins it.
+ * selects states the condition and stops (quick task 260910-p91): a machine
+ * with no PD controller cannot act on a PD instruction at all.
  *
- * @param {object} device
- * @param {Map<string,string>} [propsMap]
- * @returns {{svids: string[], state: string, failures: string[],
+ * Lists are lists on Devices6: `svids` are the numeric `svid` of each
+ * `typec.billboard_altmodes` element (0xff01 for DisplayPort) and
+ * `failures` is `typec.billboard_failures` as sent. Nothing is split or
+ * hex-parsed.
+ *
+ * @param {object} device  Unpacked store entry.
+ * @returns {{svids: number[], state: ?string, failures: string[],
  *            actionable: boolean}}
  */
-export function deriveAltMode(device, propsMap) {
-    const props = propsMap || propsOf(device);
-    const split = key => (props.get(key) || '')
-        .split(',')
-        .map(s => s.trim())
-        .filter(s => s !== '');
-    const state = props.get('usb_altmode_state') || '';
-    const failures = split('usb_altmode_failure');
+export function deriveAltMode(device) {
+    const typec = sectionOf(device, 'typec') ?? {};
+    const altmodes = Array.isArray(typec.billboard_altmodes)
+        ? typec.billboard_altmodes : [];
+    const svids = altmodes
+        .map(mode => mode?.svid)
+        .filter(svid => Number.isInteger(svid));
+    const state = stringOrNull(typec.billboard_state);
+    const failures = Array.isArray(typec.billboard_failures)
+        ? typec.billboard_failures.filter(f => typeof f === 'string') : [];
     return {
-        svids: split('usb_altmode_svids'),
+        svids,
         state,
         failures,
-        actionable: state === 'Unsuccessful' && failures.includes('no_usb_pd'),
+        actionable: state === 'unsuccessful' && failures.includes('no_usb_pd'),
     };
 }
 
@@ -502,25 +443,27 @@ export function deriveAltMode(device, propsMap) {
  * Resolve the row headline, letting the hardware database fill in for a
  * device that publishes no `iProduct` string at all.
  *
- * `product_db` NEVER overrides a real product name (TRIM spec §7.4: it is
- * advisory and can be wrong for re-badged PIDs). It is used only when the
- * positional `product` field is empty — the "8087:0029 / AX200 Bluetooth"
- * case — and is prefixed with the vendor when the database name does not
- * already carry it.
+ * `identity.product_db` NEVER overrides a real product name (it is advisory
+ * and can be wrong for re-badged PIDs). It is used only when
+ * `identity.product` is absent (the "8087:0029 / AX200 Bluetooth" case),
+ * and is prefixed with `identity.vendor` when the database name does not
+ * already start with it.
  *
- * @param {object} device
- * @param {Map<string,string>} [propsMap]
+ * @param {object} device  Unpacked store entry.
  * @returns {string}
  */
-export function resolveHeadline(device, propsMap) {
-    const fallback = device?.headline || device?.id || '';
-    if (device?.product) return fallback;
+export function resolveHeadline(device) {
+    const headline = stringOrNull(device?.headline) ?? '';
+    const fallback = headline !== '' ? headline : stringOrNull(device?.id) ?? '';
 
-    const props = propsMap || propsOf(device);
-    const dbName = (props.get('product_db') || '').trim();
+    const identity = sectionOf(device, 'identity') ?? {};
+    const product = stringOrNull(identity.product);
+    if (product !== null && product !== '') return fallback;
+
+    const dbName = (stringOrNull(identity.product_db) ?? '').trim();
     if (dbName === '') return fallback;
 
-    const vendor = (device?.vendor || '').trim();
+    const vendor = (stringOrNull(identity.vendor) ?? '').trim();
     if (vendor !== '' && !dbName.toLowerCase().startsWith(vendor.toLowerCase()))
         return `${vendor} ${dbName}`;
     return dbName;
@@ -528,32 +471,28 @@ export function resolveHeadline(device, propsMap) {
 
 /**
  * Format a device's USB vendor:product identifier the way `lsusb` prints
- * it — lowercase, zero-padded to four hex digits, colon separated
+ * it: lowercase, zero-padded to four hex digits, colon separated
  * (`1d6b:0003`). Byte-for-byte the daemon's own `{:04x}:{:04x}`, which
  * matters: usbIdRowText() below compares this against the headline, and the
  * daemon substitutes exactly this form when a device publishes no product
- * name (usbeehive display_name()/headline).
+ * name.
  *
- * Says nothing — '' — in four cases, because a wrong ID is worse than no ID
- * (WR-05 discipline):
- *   - either field absent, non-integer or negative;
- *   - either field above 0xffff: the USB descriptor fields are 16-bit, so a
- *     larger value means a malformed wire, and a 5-digit ID would be an
- *     invention;
- *   - BOTH fields exactly 0 — Type-C port entries hardcode the pair to zero
- *     (usbeehive summary.rs), and `0000:0000` on every port row means
- *     nothing. A lone zero is a legal half of a real ID and is not a
- *     sentinel.
+ * Says nothing ('') when either `identity.vendor_id` or
+ * `identity.product_id` is absent, not an integer, negative, or above
+ * 0xffff (the descriptor fields are 16-bit, so a larger value means a
+ * malformed wire, and a 5-digit ID would be an invention). A wrong ID is
+ * worse than no ID (WR-05 discipline).
  *
  * Total by construction: `undefined` in, '' out, never a throw. This runs
  * inside gnome-shell's own process (quick task 260915-ikd).
  *
- * @param {object} device  Unpacked DeviceEntry from the store.
+ * @param {object} device  Unpacked store entry.
  * @returns {string}  'vvvv:pppp', or '' when there is nothing to say.
  */
 export function formatUsbId(device) {
-    const vid = device?.vendor_id;
-    const pid = device?.product_id;
+    const identity = sectionOf(device, 'identity') ?? {};
+    const vid = identity.vendor_id;
+    const pid = identity.product_id;
     if (!Number.isInteger(vid) || !Number.isInteger(pid)) return '';
     if (vid < 0 || pid < 0 || vid > 0xffff || pid > 0xffff) return '';
     if (vid === 0 && pid === 0) return '';
@@ -562,66 +501,58 @@ export function formatUsbId(device) {
 }
 
 /**
- * The USB ID as the detail panel should render it — '' when the row would
- * be redundant.
+ * The USB ID as the detail panel should render it: '' when the row would be
+ * redundant.
  *
  * The row exists for the case a "show the ID when the name is unknown"
  * feature would MISS: the daemon already falls back to the formatted ID
- * itself when `product` is empty, so the unnamed device reads `1d6b:0003`
- * in the popover today. What is nowhere on screen is the ID of a device
- * whose name DOES resolve ("Intel Wireless"), which is precisely the one a
- * user needs to look the exact part up. So the row renders always, and only
- * suppression is derived here.
+ * itself when the product is unknown, so the unnamed device reads
+ * `1d6b:0003` in the popover today. What is nowhere on screen is the ID of a
+ * device whose name DOES resolve ("Intel Wireless"), which is precisely the
+ * one a user needs to look the exact part up. So the row renders always, and
+ * only suppression is derived here.
  *
- * Suppressed when the headline already CONTAINS the ID (trimmed,
- * case-insensitive substring). That covers the daemon's own fallback and
- * any composed headline that embeds the ID; a substring rule cannot lose
- * information, because if the ID is inside the headline the ID is already on
- * screen. Case-insensitive so a future daemon emitting uppercase still
- * suppresses, even though both sides lowercase today.
+ * Suppressed when the displayed headline already CONTAINS the ID (trimmed,
+ * case-insensitive substring). A substring rule cannot lose information: if
+ * the ID is inside the headline, it is already on screen.
  *
- * @param {object} device  Unpacked DeviceEntry from the store.
- * @param {Map<string,string>} [propsMap]  Pre-built props Map (optional).
+ * @param {object} device  Unpacked store entry.
  * @returns {string}  '' when the row should not render.
  */
-export function usbIdRowText(device, propsMap) {
+export function usbIdRowText(device) {
     const id = formatUsbId(device);
     if (id === '') return '';
-    const headline = resolveHeadline(device, propsMap).trim().toLowerCase();
+    const headline = resolveHeadline(device).trim().toLowerCase();
     return headline.includes(id) ? '' : id;
 }
 
 /**
  * The index of the single highest-power PDO a charger+cable pair
- * advertises — the ceiling, against which the active PDO is read. That
+ * advertises: the ceiling, against which the active PDO is read. That
  * comparison ("what it is using versus the most it could use") is the direct
- * answer to USBee's core charging question, and it is derived entirely from
- * `pdo_list[].power_mw`, which is already on the wire. No daemon change.
+ * answer to USBee's core charging question, and it is a display choice over
+ * `power.pdos[].power_mw`, not a verdict.
  *
- * Returns null — say nothing — when:
+ * Returns null (say nothing) when:
  *   - the argument is absent or not an array;
  *   - fewer than two PDOs: with one, the ceiling is trivially itself and the
  *     marker carries zero information;
  *   - no entry has a finite `power_mw > 0`;
- *   - the maximum is not UNIQUE: marking several rows "max" is noise, not
- *     guidance;
+ *   - the maximum is not UNIQUE: marking several rows "max" is noise;
  *   - the winning entry's `index` is not an integer. The popover matches on
- *     `pdo.index === maxIdx` exactly as the active check one line above it
- *     does, so a well-formed wire gets the daemon's own index back; a
- *     malformed one gets no marker rather than a marker on every indexless
- *     row.
+ *     `pdo.index === maxIdx`, so a malformed wire gets no marker rather than
+ *     a marker on every indexless row.
  *
- * @param {Array<object>} pdoList  device.pdo_list from src/device-store.js.
+ * @param {Array<object>} pdoList  `power.pdos` of an unpacked store entry.
  * @returns {?number}  The daemon's `index` for the ceiling PDO.
  */
 export function maxPdoIndex(pdoList) {
     if (!Array.isArray(pdoList) || pdoList.length < 2) return null;
 
     // `bestPower` starts at 0 and only powers > 0 are considered, so the
-    // first valid entry always clears the `>` test — no separate "is this
-    // the first one" branch is needed. `unique` is re-armed on every strict
-    // new maximum and cleared by any tie with the current one, so a tie that
-    // is later beaten (100, 100, 200) still yields 200.
+    // first valid entry always clears the `>` test. `unique` is re-armed on
+    // every strict new maximum and cleared by any tie with the current one,
+    // so a tie that is later beaten (100, 100, 200) still yields 200.
     let bestPower = 0;
     let bestIndex = null;
     let unique = false;
@@ -643,20 +574,19 @@ export function maxPdoIndex(pdoList) {
 
 /**
  * True when a device's *data* story (as opposed to its charging story)
- * warrants the issue treatment: amber border, issue-first sort, tile tier.
+ * warrants the row's issue treatment.
  *
  * Only two conditions qualify, both daemon-asserted:
- *   - `usb_link_verdict == "Degraded"` — the actionable wrong-port /
- *     wrong-cable case. `BelowCapability` deliberately does NOT qualify.
- *   - a bus-powered hub whose children's declared draw exceeds its budget.
+ *   - a data_rate verdict of severity `warning` (today `degraded`, linked
+ *     below the vendor's own floor). `below_capability` is `info` and
+ *     deliberately does NOT qualify.
+ *   - a `hub_power` verdict with code `over_budget`.
  *
- * @param {object} device
+ * @param {object} device  Unpacked store entry.
  * @returns {boolean}
  */
 export function hasLinkIssue(device) {
-    const props = propsOf(device);
-    return deriveLinkInfo(device, props).isWarning
-        || deriveHubInfo(device, props).overBudget;
+    return deriveLinkInfo(device).isWarning || deriveHubInfo(device).overBudget;
 }
 
 /**
@@ -664,66 +594,60 @@ export function hasLinkIssue(device) {
  * capability tokens, or null when no device has a renderable ceiling.
  *
  * "Ceiling" is what the winning device COULD do: its declared
- * `usb_capable_speed_mbps` when the BOS descriptor gave one, else the rate
- * it actually negotiated. Ranking on the ceiling rather than on the
- * negotiated rate is the whole point — the tile answers "what is the best
- * this machine can do right now", and a SuperSpeed disk sitting behind a
- * USB-2.0 hub is still a 5Gbps device.
+ * `link.capable_speed_mbps` when the BOS descriptor gave one, else the rate
+ * it actually negotiated (`link.speed_mbps`). Ranking on the ceiling rather
+ * than on the negotiated rate is the whole point: the tile answers "what is
+ * the best this machine can do right now", and a SuperSpeed disk sitting
+ * behind a USB 2.0 hub is still a 5Gbps device.
  *
- * Returns TOKENS, never translated strings: this module imports nothing (not
- * even gettext), which is what lets it load under bare gjs in CI and be
- * really unit-tested. The caller owns every user-visible string, including
- * the brand prefix and the subtitle wording chosen from `subtitleKind`.
+ * Returns TOKENS, never translated strings: the caller owns every
+ * user-visible string, including the brand prefix and the subtitle wording
+ * chosen from `subtitleKind`.
  *
- * @param {object[]} devices  Unpacked DeviceEntry objects from the store.
+ * @param {object[]} devices  Unpacked store entries.
  * @returns {?{id: string, ceiling: number, capableMbps: ?number,
- *   negotiatedMbps: number, brand: string, subtitleKind: string,
+ *   negotiatedMbps: ?number, brand: string, subtitleKind: string,
  *   verdict: ?string}}
  *   `subtitleKind` is 'full' (reaching the ceiling), 'linked' (below it) or
- *   'unlinked' (capability known, nothing negotiated).
- *   `verdict` is the WINNER's own `usb_link_verdict`, or null when it has
- *   none or the daemon sent a token this build does not recognise. It is the
- *   only thing the tile's colour may be keyed on: `subtitleKind` is computed
- *   from capable-vs-negotiated and using it to pick a colour would be
- *   precisely the synthesised verdict BOS spec §6 forbids.
+ *   'unlinked' (capability known, no negotiated rate).
+ *   `negotiatedMbps` is null when the daemon published no link speed.
+ *   `verdict` is the WINNER's own data_rate code, or null when it has none
+ *   or the daemon sent a code this build does not recognise. It is the only
+ *   thing the tile's color may be keyed on: `subtitleKind` is computed from
+ *   capable-vs-negotiated and using it to pick a color would be precisely
+ *   the synthesised verdict BOS spec section 6 forbids.
  */
 export function deriveCapabilityTile(devices) {
     const ranked = (Array.isArray(devices) ? devices : [])
         .map(d => {
-            const props = propsOf(d);
-            const capableMbps = intProp(props, 'usb_capable_speed_mbps');
-            const negotiatedMbps = Number.isFinite(d?.link_speed_mbps)
-                ? d.link_speed_mbps : 0;
-            // Carried per-entry so the RANKED WINNER keeps its own verdict —
-            // the tile must never wear a verdict belonging to some other
-            // device. Gated on KNOWN_VERDICTS exactly as deriveLinkInfo()
-            // gates it, so an unrecognised token collapses to null here too
-            // and cannot colour the tile (quick task 260917-i43).
-            const rawVerdict = props.get('usb_link_verdict');
+            const link = sectionOf(d, 'link') ?? {};
+            const capableMbps = numberOrNull(link.capable_speed_mbps);
+            const negotiatedMbps = numberOrNull(link.speed_mbps);
+            // Carried per entry so the RANKED WINNER keeps its own code: the
+            // tile must never wear a verdict belonging to some other device.
+            // Gated on KNOWN_VERDICTS exactly as deriveLinkInfo() gates it.
+            const code = verdictOf(d, 'data_rate')?.code;
             return {
                 id: typeof d?.id === 'string' ? d.id : '',
                 capableMbps,
                 negotiatedMbps,
-                ceiling: capableMbps === null ? negotiatedMbps : capableMbps,
-                verdict: KNOWN_VERDICTS.has(rawVerdict) ? rawVerdict : null,
+                ceiling: capableMbps ?? negotiatedMbps,
+                verdict: KNOWN_VERDICTS.has(code) ? code : null,
             };
         })
-        // A positive ceiling is the ONLY admission test. There is deliberately
-        // no descriptor-version test here: that is what used to exclude
-        // Type-C port rows, and `ceiling > 0` excludes them anyway because a
-        // port row carries neither a negotiated speed nor a declared
-        // capability. One test, one reason.
+        // A positive ceiling is the ONLY admission test. Type-C port entries
+        // carry neither a negotiated speed nor a declared capability, so
+        // this one test excludes them too.
         .filter(e => Number.isFinite(e.ceiling) && e.ceiling > 0)
         .sort((a, b) => b.ceiling - a.ceiling
-                     || b.negotiatedMbps - a.negotiatedMbps
+                     || rankNegotiated(b) - rankNegotiated(a)
                      || a.id.localeCompare(b.id));
 
     // The negotiated tie-break is load-bearing, not cosmetic. On the
-    // reporting machine three devices all declare usb_capable_speed_mbps
-    // 5000; with ceiling alone the id comparison decides, which arbitrarily
-    // crowns a 480 Mb/s BelowCapability hub over the disk that is genuinely
-    // linked at 5000 — and the subtitle then reads "linked at 480 Mb/s"
-    // while the faster device sits right there in the popover.
+    // reporting machine three devices all declare a capability of 5000; with
+    // the ceiling alone the id comparison decides, which arbitrarily crowns
+    // a 480 Mb/s below_capability hub over the disk that is genuinely linked
+    // at 5000.
     const top = ranked[0];
     if (!top) return null;
 
@@ -737,10 +661,21 @@ export function deriveCapabilityTile(devices) {
     let subtitleKind;
     if (top.capableMbps !== null && top.capableMbps === top.negotiatedMbps)
         subtitleKind = 'full';
-    else if (top.negotiatedMbps <= 0)
+    else if (top.negotiatedMbps === null || top.negotiatedMbps <= 0)
         subtitleKind = 'unlinked';
     else
         subtitleKind = 'linked';
 
     return {...top, brand, subtitleKind};
+}
+
+/**
+ * Sort key for the negotiated tie-break: an unknown rate ranks below every
+ * known one. Used for ordering only; it never reaches a returned token.
+ *
+ * @param {{negotiatedMbps: ?number}} entry
+ * @returns {number}
+ */
+function rankNegotiated(entry) {
+    return entry.negotiatedMbps === null ? -1 : entry.negotiatedMbps;
 }
