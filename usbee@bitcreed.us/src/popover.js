@@ -300,9 +300,7 @@ export function populateDeviceRows(section, store, extension) {
         // a filter change may legitimately bring rows back" apart from
         // "something that is not ours is on screen — do not touch it", which
         // is quick task 260915-ung's Loading… row and any future single-item
-        // state. _usbeeShowTech is recorded on BOTH branches because
-        // clearSection() does not reset it.
-        section._usbeeShowTech = flags.showTech;
+        // state.
         section._usbeeRows = [];
         section._usbeeOwnedItems = [placeholder];
         return {count: 0, issues: 0};
@@ -326,7 +324,6 @@ export function populateDeviceRows(section, store, extension) {
     // _usbeeRows and _usbeeOwnedItems are deliberately the SAME array object,
     // so the splices the in-place path performs keep the ownership token
     // accurate with no extra write.
-    section._usbeeShowTech = flags.showTech;
     section._usbeeRows = rows;
     section._usbeeOwnedItems = rows;
     return {
@@ -343,7 +340,10 @@ export function populateDeviceRows(section, store, extension) {
  * destroys its submenu with it (its _init connects 'destroy' to
  * this.menu.destroy()), so an expanded detail panel collapses and the
  * St.ScrollView loses its offset. A filter change must not collapse what the
- * user is reading.
+ * user is reading, and neither must a store change: tile.js calls this on
+ * every store 'changed' while the popover is open (Plan 05-06), so a
+ * hotplug inserts or removes just that row and a verdict change repaints
+ * just the rows whose fingerprint moved.
  *
  * @param {PopupMenuSection} section
  * @param {DeviceStore} store
@@ -438,16 +438,24 @@ export function updateDeviceRowsInPlace(section, store, extension) {
         attachAccordionHandler(section, row);
     }
 
-    // D-5 — only show-technical-details changes what a SURVIVING row says.
-    // The other three keys change which rows exist, never what a row
-    // contains, so they must not touch the row the user is reading.
-    if (section._usbeeShowTech !== flags.showTech) {
-        for (const row of rows) {
-            const device = wanted.get(row._usbeeDeviceId);
-            if (device)
-                populateDeviceRowMenu(row, device, ctx);
-        }
-        section._usbeeShowTech = flags.showTech;
+    // Refresh the SURVIVING rows whose content changed (Plan 05-06, RESEARCH
+    // Pitfall 2): a hotplug elsewhere in the tree, a verdict change, a
+    // show-technical-details or show-hubs toggle. The fingerprint covers
+    // every input a row renders from, so an unchanged row is left strictly
+    // alone. A changed one keeps its actor: applyRowHeader rewrites the
+    // collapsed row in place, and populateDeviceRowMenu empties only the
+    // submenu's own content, so a panel the user has open STAYS open (D-5).
+    // Surviving rows are deliberately not re-sorted — moving the row being
+    // read would be the very collapse this path exists to avoid.
+    for (const row of rows) {
+        const device = wanted.get(row._usbeeDeviceId);
+        if (!device) continue;
+        const fingerprint = rowFingerprint(device, ctx);
+        if (fingerprint !== null && fingerprint === row._usbeeFingerprint)
+            continue;
+        applyRowHeader(row, device);
+        populateDeviceRowMenu(row, device, ctx);
+        row._usbeeFingerprint = fingerprint;
     }
 
     return {
@@ -727,7 +735,44 @@ function buildDeviceRow(device, ctx) {
     row._usbeeDeviceId = device.id;
     applyRowHeader(row, device);
     populateDeviceRowMenu(row, device, ctx);
+    row._usbeeFingerprint = rowFingerprint(device, ctx);
     return row;
+}
+
+/**
+ * Everything a row renders from, as one comparable string (Plan 05-06).
+ *
+ * The device entry, the two flags that change a row's content, and every
+ * input a row reads from ANOTHER entry: the topology captions (an anchor's
+ * headline), the Type-C port's data-link verdict (which lives on the entry
+ * attached to the port, so unplugging that entry changes the port row) and
+ * the limiting hub's headline in the culprit sentence. Without those, a
+ * change elsewhere in the store would leave a stale row behind.
+ *
+ * null when the entry cannot be serialised (it never should be: unpacked
+ * entries are plain JSON-shaped data). null never compares equal, so such a
+ * row is simply always repainted rather than never.
+ *
+ * @param {object} device  Unpacked store entry.
+ * @param {object} ctx  buildRenderContext() result.
+ * @returns {?string}
+ */
+function rowFingerprint(device, ctx) {
+    try {
+        const limitingHubId = deriveLinkInfo(device).limitingHubId;
+        return JSON.stringify({
+            device,
+            showTech: ctx.showTech,
+            showHubs: ctx.showHubs,
+            topo:     deriveTopologyInfo(device, ctx.byId),
+            dataLink: device.category === 'typec_port'
+                ? dataLinkForPort(device, ctx.byId) ?? null : null,
+            limitingHub: limitingHubId === null
+                ? null : headlineResolver(ctx)(limitingHubId),
+        });
+    } catch (_e) {
+        return null;
+    }
 }
 
 /**

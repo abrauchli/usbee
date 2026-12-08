@@ -342,6 +342,61 @@ print('# a settings toggle keeps the popover open and the list expanded (260915-
         src.includes('!isBuiltInDevice(d) || hasIssue(d)'));
 }
 
+print('# store changes repaint the open popover in place');
+{
+    const tile = readSource('usbee@bitcreed.us/src/tile.js');
+    const src = readSource('usbee@bitcreed.us/src/popover.js');
+
+    // tile.js — the store 'changed' handler (ROADMAP success criterion 5).
+    const changed = between(tile, "store.connect('changed'",
+        'registry.addSignal(store, changedId)');
+    check('tile.js has a store changed handler', changed !== '');
+    check('the changed handler repaints in place',
+        changed.includes('updateDeviceRowsInPlace('));
+    check('the in-place repaint is gated on an open menu',
+        changed.includes('this.menu.isOpen'));
+    check('the in-place repaint is gated on RUNNING',
+        changed.includes('DaemonState.RUNNING'));
+    check('the in-place repaint stays out of the loading window',
+        changed.includes('awaitingFirstSnapshot !== true')
+        && changed.includes('!this._renderedLoading'));
+    check('the changed handler keeps the header in step',
+        changed.includes('this._setHeader(result.count, result.issues)'));
+    check('the loading-to-loaded rebuild is kept',
+        changed.includes('this._rebuildPopover()'));
+    check('tile.js calls the in-place update from two places',
+        tile.split('updateDeviceRowsInPlace(').length - 1 >= 2);
+
+    // popover.js — surviving rows are refreshed by fingerprint, in place.
+    const update = between(src, 'export function updateDeviceRowsInPlace(',
+        '\n}\n');
+    check('popover.js defines the in-place update', update !== '');
+    check('surviving rows compare a fingerprint',
+        update.includes('row._usbeeFingerprint'));
+    check('a changed surviving row gets its header rewritten',
+        update.includes('applyRowHeader(row, device)'));
+    check('a changed surviving row gets its submenu refilled',
+        update.includes('populateDeviceRowMenu(row, device, ctx)'));
+    check('the show-technical-details-only branch is gone',
+        !src.includes('_usbeeShowTech'));
+    check('buildDeviceRow records the fingerprint',
+        between(src, 'function buildDeviceRow(', '\n}\n')
+            .includes('row._usbeeFingerprint = rowFingerprint(device, ctx)'));
+    // A row also renders from OTHER entries; the fingerprint must cover
+    // them or a hotplug elsewhere leaves a stale row (the port's data-link
+    // verdict lives on the attached entry; the culprit names a hub).
+    const fp = between(src, 'function rowFingerprint(', '\n}\n');
+    check('the fingerprint covers the cross-entry inputs',
+        fp.includes('deriveTopologyInfo(device, ctx.byId)')
+        && fp.includes('dataLinkForPort(device, ctx.byId)')
+        && fp.includes('limitingHubId'));
+    // D-7 — the ownership gate still runs before _usbeeRows is read.
+    const gateAt = update.indexOf('_usbeeOwnedItems');
+    const rowsAt = update.indexOf('section._usbeeRows');
+    check('the ownership gate is checked before _usbeeRows is read',
+        gateAt >= 0 && rowsAt >= 0 && gateAt < rowsAt);
+}
+
 print('# prefs.js carries the built-in filter too');
 {
     const src = readSource('usbee@bitcreed.us/prefs.js');

@@ -3,8 +3,9 @@
 //
 // USBeeToggle (QuickMenuToggle subclass) + USBeeIndicator (SystemIndicator).
 // The toggle binds its two-line title/subtitle to store.tileText via store
-// 'changed' (TILE-04 / LIVE-03), and rebuilds the popover lazily on
-// 'open-state-changed' (D-11, Pattern 2).
+// 'changed' (TILE-04 / LIVE-03), rebuilds the popover lazily on
+// 'open-state-changed' (D-11, Pattern 2), and repaints an open device list
+// in place on every later store change (Plan 05-06).
 //
 // Per D-16: this file does NOT mount the indicator on the panel —
 // extension.js owns the addExternal* / destroy lifecycle.
@@ -127,8 +128,28 @@ class USBeeToggle extends QuickSettings.QuickMenuToggle {
             // rebuild-on-changed would tear the menu down on every snapshot,
             // collapsing any open device submenu (D-11 lazy rebuild).
             if (this.menu.isOpen && this._renderedLoading
-                && !this._store.awaitingFirstSnapshot)
+                && !this._store.awaitingFirstSnapshot) {
                 this._rebuildPopover();
+                return;
+            }
+            // Every other store change — a hotplug, a verdict, a moved id, a
+            // refetched entry — repaints an open device list IN PLACE (Plan
+            // 05-06, ROADMAP success criterion 5). Only the changed rows are
+            // touched and an open detail panel stays open, which is what
+            // makes doing this on every change safe where a rebuild was not.
+            // The ownership gate inside updateDeviceRowsInPlace refuses any
+            // section that is not showing USBee's own rows; non-RUNNING
+            // states keep their existing repaint paths ('ready', 'lost',
+            // 'daemon-too-old').
+            if (this.menu.isOpen && !this._renderedLoading
+                && this._store.daemonState === DaemonState.RUNNING
+                && this._store.awaitingFirstSnapshot !== true) {
+                const result = updateDeviceRowsInPlace(
+                    this._rowsSection, this._store, this._extension);
+                // null: nothing was repainted, so the header stays as it is.
+                if (result)
+                    this._setHeader(result.count, result.issues);
+            }
         });
         registry.addSignal(store, changedId);
 
