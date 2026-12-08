@@ -606,15 +606,20 @@ print('# prefs.js gates the detected version (separate process, C5)');
         src.includes('.slice(0, 32)'));
     // C5: prefs.js runs where the gnome-shell extension resource URI does
     // not resolve, so it may import a src/ module only when that module
-    // pulls in no such URI itself. Two qualify: daemon-status.js (imports
-    // nothing at all) and service-probe.js (gi:// only — quick task
-    // 260910-myu). Anything else — dbus-client.js, empty-state.js — drags in
-    // gettext from a resource URI and blanks the preferences window at load.
-    const allowedSrcImports = ['./src/daemon-status.js', './src/service-probe.js'];
+    // pulls in no such URI itself. Three qualify: daemon-status.js and
+    // notify-policy.js (both import nothing at all; notify-policy.js since
+    // Plan 05-05, for the verdict-mutes migration and list) and
+    // service-probe.js (gi:// only — quick task 260910-myu). Anything else —
+    // dbus-client.js, empty-state.js — drags in gettext from a resource URI
+    // and blanks the preferences window at load.
+    const allowedSrcImports = ['./src/daemon-status.js', './src/service-probe.js',
+        './src/notify-policy.js'];
     const srcImports = importSpecifiers(src).filter(s => s.startsWith('./'));
-    check('prefs.js imports only the two resource-free src/ modules',
+    check('prefs.js imports only the three resource-free src/ modules',
         srcImports.length > 0 &&
         srcImports.every(s => allowedSrcImports.includes(s)));
+    check('notify-policy.js imports nothing (safe in the prefs process)',
+        importSpecifiers(readSource('usbee@bitcreed.us/src/notify-policy.js')).length === 0);
     // The allowlist is only safe while the allowed module stays gi-only.
     // tests/service-probe.test.js pins that from the other direction; this
     // is the belt to its braces.

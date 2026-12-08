@@ -13,17 +13,21 @@ import Adw from 'gi://Adw?version=1';
 import {ExtensionPreferences, gettext as _}
     from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-// src/daemon-status.js and src/service-probe.js are the ONLY src/ modules
-// this file may import, and only because neither pulls in a gnome-shell
-// resource URI: daemon-status.js imports nothing at all, service-probe.js
-// imports gi://Gio and gi://GLib and nothing else. This process cannot
-// resolve resource:///org/gnome/shell/extensions/extension.js, so importing
-// dbus-client.js or empty-state.js (which pull it in for gettext) would
-// fail at load time and leave the preferences window blank.
+// src/daemon-status.js, src/service-probe.js and src/notify-policy.js are
+// the ONLY src/ modules this file may import, and only because none pulls
+// in a gnome-shell resource URI: daemon-status.js and notify-policy.js
+// import nothing at all (notify-policy.js takes the gettext port label and
+// the GLib.Variant factory from its caller for exactly this reason),
+// service-probe.js imports gi://Gio and gi://GLib and nothing else. This
+// process cannot resolve resource:///org/gnome/shell/extensions/extension.js,
+// so importing dbus-client.js or empty-state.js (which pull it in for
+// gettext) would fail at load time and leave the preferences window blank.
 import {INSTALL_CMD, MIN_USBEEHIVE_VERSION, SETUP_CMD, UPDATE_CMD,
     isVersionAtLeast} from './src/daemon-status.js';
 import {InstallState, invalidateInstallCache, probeInstallState,
     refreshInstallStateAsync, startDaemonUnit} from './src/service-probe.js';
+import {runVerdictMuteMigration, verdictMuteEntries, withoutVerdictMute}
+    from './src/notify-policy.js';
 
 // Daemon bus coordinates — must match src/dbus-client.js. The generation
 // digit lives only on the interface name, not on bus name or object path.
@@ -58,13 +62,41 @@ export default class USBeePreferences extends ExtensionPreferences {
         this._buildAboutGroup(page, window);
     }
 
-    // ── Group 1: Notifications (muted ports) ─────────────────────────
+    // ── Group 1: Notifications (muted verdicts) ──────────────────────
     _buildNotificationsGroup(page, settings, window) {
         const notifGroup = new Adw.PreferencesGroup({
             title: _('Notifications'),
             description: _('Manage which ports and devices may raise warnings'),
         });
         page.add(notifGroup);
+
+        // The one-time move of the old port-mutes / data-rate-mutes lists
+        // into verdict-mutes (usbeehive consumer spec 9.2). The Notifier
+        // runs it too; whichever process starts first does the work, and
+        // verdict-mutes-migrated makes the other a no-op. A failure must not
+        // blank the window: the old keys are untouched and the next start
+        // retries.
+        try {
+            runVerdictMuteMigration(settings,
+                list => new GLib.Variant('a(sss)', list),
+                n => _('USB-C Port %d').format(n));
+        } catch (e) {
+            console.error(`USBee: verdict-mutes migration failed: ${e}`);
+        }
+
+        const readMutes = () =>
+            verdictMuteEntries(settings.get_value('verdict-mutes').deepUnpack());
+
+        const subtitleFor = family => {
+            switch (family) {
+            case 'charging':
+                return _('Charging warnings muted');
+            case 'data_rate':
+                return _('Data-rate warnings muted');
+            default:
+                return _('Warnings muted');
+            }
+        };
 
         // §Pitfall J — Adw.PreferencesGroup has no bulk-clear method; track
         // rows manually so we can remove them one-by-one on each rebuild.
@@ -73,20 +105,12 @@ export default class USBeePreferences extends ExtensionPreferences {
             for (const row of mutedRows) notifGroup.remove(row);
             mutedRows.length = 0;
 
-            const mutes = settings.get_strv('port-mutes');
-            // Quick task 260905-b0s: data-rate mutes are (id, headline)
-            // pairs on a separate key, keyed on the daemon's device id
-            // rather than a Type-C port number. Read defensively — a list
-            // poisoned out-of-band with `gsettings` must not blank the
-            // preferences window.
-            let deviceMutes = [];
-            const rawDeviceMutes = settings.get_value('data-rate-mutes').deep_unpack();
-            if (Array.isArray(rawDeviceMutes)) {
-                deviceMutes = rawDeviceMutes.filter(
-                    e => Array.isArray(e) && typeof e[0] === 'string' && e[0] !== '');
-            }
+            // verdictMuteEntries drops anything that is not an (id, family,
+            // headline) triple, so a list poisoned out-of-band with
+            // `gsettings` cannot blank the preferences window.
+            const mutes = readMutes();
 
-            if (mutes.length === 0 && deviceMutes.length === 0) {
+            if (mutes.length === 0) {
                 const empty = new Adw.ActionRow({
                     title: _('Nothing muted'),
                     subtitle: _('Mute a port or device from a notification to see it here'),
@@ -97,55 +121,26 @@ export default class USBeePreferences extends ExtensionPreferences {
                 return;
             }
 
-            for (const [id, headline] of deviceMutes) {
+            for (const [id, family, headline] of mutes) {
                 const row = new Adw.ActionRow({
-                    // Adwaita subtitles parse Pango markup, and both halves
-                    // are bus data (the daemon names the device). Clamp and
-                    // escape, exactly as the About group does for Version.
+                    // Adwaita titles parse Pango markup, and the headline is
+                    // bus data (the daemon names the device). Clamp and
+                    // escape, exactly as the About group does for Version
+                    // (threat T-05-12).
                     title: GLib.markup_escape_text(
                         String(headline || id).slice(0, 64), -1),
-                    subtitle: _('Data-rate warnings muted'),
+                    subtitle: subtitleFor(family),
                 });
                 const button = new Gtk.Button({
                     icon_name: 'user-trash-symbolic',
-                    tooltip_text: _('Unmute this device'),
-                    valign: Gtk.Align.CENTER,
-                    css_classes: ['flat', 'destructive-action'],
-                });
-                button.connect('clicked', () => {
-                    const current = settings.get_value('data-rate-mutes').deep_unpack();
-                    const kept = (Array.isArray(current) ? current : [])
-                        .filter(e => Array.isArray(e) && e[0] !== id);
-                    settings.set_value('data-rate-mutes',
-                        new GLib.Variant('a(ss)', kept));
-                    // 'changed::data-rate-mutes' fires and rebuildMutedRows re-runs
-                });
-                row.add_suffix(button);
-                row.set_activatable_widget(button);
-                notifGroup.add(row);
-                mutedRows.push(row);
-            }
-
-            for (const id of mutes) {
-                const portNumber = parseInt(id, 10);
-                // §T-02-08 — tolerate poisoned (non-stringified-int) entries;
-                // skip them rather than crashing the prefs window.
-                if (Number.isNaN(portNumber)) continue;
-
-                const row = new Adw.ActionRow({
-                    title: _('USB-C Port %d').format(portNumber),
-                    subtitle: _('Notifications muted'),
-                });
-                const button = new Gtk.Button({
-                    icon_name: 'user-trash-symbolic',
-                    tooltip_text: _('Unmute this port'),
+                    tooltip_text: _('Unmute this warning'),
                     valign: Gtk.Align.CENTER,
                     css_classes: ['flat', 'destructive-action'],  // UI-SPEC §Color destructive role
                 });
                 button.connect('clicked', () => {
-                    const current = settings.get_strv('port-mutes');
-                    settings.set_strv('port-mutes', current.filter(x => x !== id));
-                    // 'changed::port-mutes' fires and rebuildMutedRows re-runs
+                    settings.set_value('verdict-mutes', new GLib.Variant('a(sss)',
+                        withoutVerdictMute(readMutes(), id, family)));
+                    // 'changed::verdict-mutes' fires and rebuildMutedRows re-runs
                 });
                 row.add_suffix(button);
                 row.set_activatable_widget(button);
@@ -155,16 +150,13 @@ export default class USBeePreferences extends ExtensionPreferences {
         };
 
         rebuildMutedRows();
-        const mutesChangedId = settings.connect('changed::port-mutes', rebuildMutedRows);
-        const deviceMutesChangedId = settings.connect(
-            'changed::data-rate-mutes', rebuildMutedRows);
+        const mutesChangedId = settings.connect('changed::verdict-mutes', rebuildMutedRows);
 
         // Disconnect when the window closes (prefs-process lifecycle).
         // The prefs process owns its own teardown via 'close-request' —
         // it does NOT use the Shell-process signal-registry pattern.
         window.connect('close-request', () => {
             settings.disconnect(mutesChangedId);
-            settings.disconnect(deviceMutesChangedId);
             return false; // don't prevent close
         });
     }

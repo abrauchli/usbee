@@ -2,33 +2,55 @@
 <schemalist gettext-domain="usbee@bitcreed.us">
   <schema id="org.gnome.shell.extensions.usbee" path="/org/gnome/shell/extensions/usbee/">
 
+    <key name="verdict-mutes" type="a(sss)">
+      <default>[]</default>
+      <summary>Muted verdict notifications</summary>
+      <description>
+        (id, family, headline) triples. A warning verdict from usbeehive
+        whose (id, family) pair is listed here raises no notification. The
+        id is the daemon's entry id (for example "typec:port0" or
+        "usb:5-2.1.1"); it is topological, so an entry means "this device
+        on this port". The family is the verdict family token, such as
+        "charging" or "data_rate". The headline is stored so the
+        preferences row can name the entry without asking the daemon.
+        Written by the "Don't notify about this again" notification action
+        and by the per-row trash button in the preferences window. Read
+        live on every warning verdict by src/notifier.js.
+      </description>
+    </key>
+
+    <key name="verdict-mutes-migrated" type="b">
+      <default>false</default>
+      <summary>Whether the old mute lists were migrated</summary>
+      <description>
+        Becomes true once the one-time migration has written verdict-mutes
+        from port-mutes and data-rate-mutes. It is set only after that
+        write succeeded, so a failed write is retried on the next start.
+        Once true, the old keys are never read again.
+      </description>
+    </key>
+
     <key name="port-mutes" type="as">
       <default>[]</default>
-      <summary>Muted USB-C ports</summary>
+      <summary>Muted USB-C ports (deprecated)</summary>
       <description>
-        Stringified USB-C port numbers (the daemon's "port_number" int32
-        cast to a string) that should not raise CapabilityDegraded
-        notifications. Written by the "Don't notify for this port again"
-        notification action and by the per-row trash button in the
-        preferences window. Read live on every CapabilityDegraded event
-        by src/notifier.js.
+        Deprecated: superseded by verdict-mutes. Stringified USB-C port
+        numbers whose charging warnings were muted by usbee 2.11.0 and
+        earlier. Read once by the verdict-mutes migration and never
+        written by this version; kept so a downgrade to usbee 2.11.0 still
+        finds its mutes.
       </description>
     </key>
 
     <key name="data-rate-mutes" type="a(ss)">
       <default>[]</default>
-      <summary>Muted devices for data-rate warnings</summary>
+      <summary>Muted devices for data-rate warnings (deprecated)</summary>
       <description>
-        (device id, headline) pairs that should not raise
-        DataRateDegraded notifications. The id is the daemon's
-        "usb:&lt;bus_port&gt;" string — it is topological, so an entry
-        means "this device on this port"; moving the device to a faster
-        port changes the id and clears the condition anyway. The
-        headline is stored so the preferences row can name the device
-        instead of showing a bus path. Written by the "Don't notify for
-        this device again" notification action and by the per-row trash
-        button in the preferences window. Read live on every
-        DataRateDegraded event by src/notifier.js.
+        Deprecated: superseded by verdict-mutes. (device id, headline)
+        pairs whose data-rate warnings were muted by usbee 2.11.0 and
+        earlier. Read once by the verdict-mutes migration and never
+        written by this version; kept so a downgrade to usbee 2.11.0 still
+        finds its mutes.
       </description>
     </key>
 
@@ -105,14 +127,14 @@
       <default>'all'</default>
       <summary>Scope of device-change toast notifications</summary>
       <description>
-        Controls whether DeviceAdded / DeviceRemoved D-Bus signals raise
-        transient MessageTray toasts. "all" (the default) notifies on
-        every device change. "power" restricts toasts to charging-
-        relevant devices (TypeCPort category, or Phone / Storage device
-        class). "off" suppresses device-change toasts entirely — this
-        does NOT affect CapabilityDegraded notifications, which remain
-        gated by port-mutes. Read live on every DeviceAdded /
-        DeviceRemoved signal by src/notifier.js.
+        Controls whether usbeehive's notable "added" and "removed"
+        DevicesChanged events raise transient MessageTray toasts. "all"
+        (the default) notifies on every notable device change. "power"
+        restricts toasts to charging-relevant devices: entries of category
+        typec_port, or of device class phone or storage. "off" suppresses
+        device-change toasts entirely; this does NOT affect warning
+        verdict notifications, which remain gated by verdict-mutes. Read
+        live on every notable device change by src/notifier.js.
       </description>
     </key>
 
