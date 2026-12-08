@@ -5,16 +5,16 @@ milestone_name: Devices6 (in progress)
 current_phase: 05
 current_phase_name: Migration core
 status: executing
-stopped_at: Completed 05-04-PLAN.md
-last_updated: "2026-12-08T23:21:48.139Z"
+stopped_at: Completed 05-05-PLAN.md
+last_updated: "2026-12-08T23:34:04.363Z"
 last_activity: 2026-12-08
 last_activity_desc: Phase 05 execution started
-state_head: f41edcbfd125f9aa6fcf6de983e9c069bef8a48a
+state_head: 6195138c0bd978bb4a0e3aa3ef0f9e56378587b2
 progress:
   total_phases: 4
   completed_phases: 0
   total_plans: 7
-  completed_plans: 4
+  completed_plans: 5
   percent: 0
 ---
 
@@ -33,7 +33,7 @@ progress:
 ## Current Position
 
 Phase: 05 (Migration core) — EXECUTING
-Plan: 5 of 7
+Plan: 6 of 7
 Status: Ready to execute
 Last activity: 2026-12-08 — Phase 05 execution started
 
@@ -58,6 +58,7 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 | Phase 05 P02 | 7min | 3 tasks | 10 files |
 | Phase 05 P03 | 6min | 2 tasks | 3 files |
 | Phase 05 P04 | 9min | 2 tasks | 2 files |
+| Phase 05 P05 | 9min | 3 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -107,8 +108,8 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 
 ## Session Continuity
 
-**Last session:** 2026-12-08T23:21:48.005Z
-**Stopped at:** Completed 05-04-PLAN.md
+**Last session:** 2026-12-08T23:34:04.243Z
+**Stopped at:** Completed 05-05-PLAN.md
 **Resume file:** None
 
 ### Latest Session
@@ -213,3 +214,6 @@ Consumer spec section 10 steps 1-10 give the dependency order for the plans insi
 - [Phase 05]: 05-04: deriveTopologyInfo ships only the generic tree-top via caption; inert on USB entries with usbeehive 0.13.0 (inferred, RESEARCH OQ1)
 - [Phase 05]: 05-04: dataLinkForPort cable_limit is the parity replacement for the v2.11.0 Cable data limit row (inferred, RESEARCH OQ3)
 - [Phase 05]: 05-04: deriveCapabilityTile.negotiatedMbps is null when link.speed_mbps is absent; unknown ranks below known in the tie-break
+- [Phase 05]: 05-05: deviceChangeSubject in notify-policy.js makes the toast title rules bare-gjs testable (inferred)
+- [Phase 05]: 05-05: notifications carry a mutable {id, family, headline} subject so reconnected moves rekey both the map entry and the mute action (inferred)
+- [Phase 05]: 05-05: hub/companion culprit sentences only for known data_rate codes; other codes fall back to daemon summary (inferred)
