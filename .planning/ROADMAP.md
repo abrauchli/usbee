@@ -80,7 +80,7 @@ extensions.gnome.org; every release ends at the GitHub Release.
 - [ ] **Phase 5: Migration core** - Feature parity on Devices6: new interface, version floor, typed unpacking, daemon verdicts, one notification path, `verdict-mutes` migration
 - [ ] **Phase 6: Charging** - Battery section, the new `charging` codes, UCSI trust and no-PD ports, `on_battery_with_charger` notification
 - [ ] **Phase 7: New entry kinds** - Network adapters, displays and Thunderbolt/USB4 devices with dock grouping, each gated on `Features`
-- [ ] **Phase 8: Faults and source labels** - `over_current` notification and count, source captions from the `sources` section
+- [x] **Phase 8: Faults and source labels** - `over_current` notification and count, source captions from the `sources` section (completed 2026-12-08)
 
 ## Phase Details
 
@@ -154,7 +154,7 @@ Plans:
   2. A device whose data carries `kernel.over_current_count` shows the count in its detail panel; without the key, no such row appears.
   3. Where the daemon lists `sources` in `Features`, values carry a small caption naming their source (`emarker_claim`, `charger_claim`, `negotiated`, `measured`, `descriptor`, `database`, `kernel`), so a cable rating from an e-marker reads as a claim rather than a measurement.
   4. A source token USBee does not know, or a daemon that lacks the `sources` section, produces no caption and no error.
-**Plans**: 2/2 plans executed
+**Plans**: 2/2 plans complete
 
 Plans:
 **Wave 1**
@@ -178,7 +178,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8
 | 5. Migration core | v3.0 | 7/7 | In Progress | - |
 | 6. Charging | v3.0 | 2/2 | In Progress | - |
 | 7. New entry kinds | v3.0 | 4/4 | In Progress | - |
-| 8. Faults and source labels | v3.0 | 2/2 | In Progress | - |
+| 8. Faults and source labels | v3.0 | 2/2 | Complete    | 2026-12-08 |
 
 ## Coverage Map
 
