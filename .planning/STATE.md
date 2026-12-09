@@ -4,17 +4,17 @@ milestone: v3.0
 milestone_name: Devices6 (in progress)
 current_phase: 6
 current_phase_name: Charging
-status: executing
-stopped_at: Completed 06-01-PLAN.md
-last_updated: "2026-12-09T01:06:35.982Z"
+status: verifying
+stopped_at: Completed 06-02-PLAN.md
+last_updated: "2026-12-09T01:14:13.511Z"
 last_activity: 2026-12-08
 last_activity_desc: Phase 6 execution started
-state_head: 76ea35f5bfabc8022962e4bf97e85662c64a2d8a
+state_head: eff09d4be07f3cfd592679195ca7072f029feb52
 progress:
   total_phases: 4
   completed_phases: 0
   total_plans: 9
-  completed_plans: 8
+  completed_plans: 9
   percent: 0
 ---
 
@@ -34,7 +34,7 @@ progress:
 
 Phase: 6 (Charging) — EXECUTING
 Plan: 2 of 2
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-08 — Phase 6 execution started
 
 Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
@@ -62,6 +62,7 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 | Phase 05 P06 | 9min | 3 tasks | 3 files |
 | Phase 05 P07 | 5min | 2 tasks | 5 files |
 | Phase 06 P01 | 7min | 3 tasks | 11 files |
+| Phase 06 P02 | 5min | 3 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -111,8 +112,8 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 
 ## Session Continuity
 
-**Last session:** 2026-12-09T01:06:35.791Z
-**Stopped at:** Completed 06-01-PLAN.md
+**Last session:** 2026-12-09T01:14:13.289Z
+**Stopped at:** Completed 06-02-PLAN.md
 **Resume file:** None
 
 ### Latest Session
@@ -228,6 +229,11 @@ Consumer spec section 10 steps 1-10 give the dependency order for the plans insi
 - [Phase 06]: [inferred] Battery block shows on every typec_port with a battery section while Features lists battery, empty ports included
 - [Phase 06]: [inferred] unknown battery tokens, start threshold 0, and start >= end are omitted from the battery block
 - [Phase 06]: [inferred] Popover open refreshes battery-carrying Type-C entries with GetDevice (refreshEntries), no polling
+- [Phase 06]: [inferred] Tile: on_battery_with_charger reads 'On battery / charger connected' with no wattage; calm battery codes read 'Battery' over the state, battery_full as 'Full'
+- [Phase 06]: [inferred] Battery tier picks the lowest-numbered Type-C port with a calm code; a distrusted PD port with no battery code keeps the em-dash wattage
+- [Phase 06]: [inferred] charger_held_back rendered from its spec row (known, not calm); sink_limit charge-limit hedge dropped; no 'contract unreliable' row
+- [Phase 06]: Every reader of requested_mw/contract_mv/requested_ma goes through charging-policy.js trustedPower; absent contract_trusted is unknown and keeps the figures
+- [Phase 06]: Mutes stay per (id, family): muting on_battery_with_charger also silences the port's other charging warnings (CHANGELOG says so)
 
 ## Deferred Verification
 
