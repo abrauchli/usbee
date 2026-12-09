@@ -142,13 +142,46 @@ print('# two removed events under one key give two toasts');
     const second = event('drm:card1-DP-2');
     t.coalescer.offer('removed', 'k', first);
     t.coalescer.offer('removed', 'k', second);
-    check('the first is flushed at the second offer',
-        t.toasts.length === 1 && t.toasts[0][1] === first.pairs);
-    check('its timer was cancelled', t.timers[0].cancelled === true);
-    check('the second is held', t.live().length === 1);
+    check('both are held, nothing toasts yet',
+        t.toasts.length === 0 && t.live().length === 2);
     t.fire();
-    check('the second toasts on expiry',
-        t.toasts.length === 2 && t.toasts[1][1] === second.pairs);
+    check('each toasts on its own expiry, oldest first',
+        t.toasts.length === 2 && t.toasts[0][1] === first.pairs
+        && t.toasts[1][1] === second.pairs);
+    check('no move', t.moves.length === 0);
+}
+
+print('# two identical monitors renumbered together: zero toasts, two moves (WR-01)');
+{
+    const t = make();
+    t.coalescer.offer('removed', 'k', event('drm:card1-DP-1'));
+    t.coalescer.offer('removed', 'k', event('drm:card1-DP-2'));
+    t.coalescer.offer('added', 'k', event('drm:card1-DP-5'));
+    t.coalescer.offer('added', 'k', event('drm:card1-DP-6'));
+    check('zero toasts', t.toasts.length === 0);
+    check('two moves, each added paired with the oldest held removed',
+        JSON.stringify(t.moves) === JSON.stringify([
+            ['drm:card1-DP-1', 'drm:card1-DP-5'], ['drm:card1-DP-2', 'drm:card1-DP-6']]));
+    check('no live timer', t.live().length === 0);
+    t.fire();
+    check('nothing toasts afterwards', t.toasts.length === 0);
+}
+
+print('# a paired record leaves the other held one alone; that one expires on its own');
+{
+    const t = make();
+    const lone = event('drm:card1-DP-2');
+    t.coalescer.offer('removed', 'k', event('drm:card1-DP-1'));
+    t.coalescer.offer('removed', 'k', lone);
+    t.coalescer.offer('added', 'k', event('drm:card1-DP-5'));
+    check('one move, one held removed left',
+        t.moves.length === 1 && t.live().length === 1 && t.toasts.length === 0);
+    t.fire();
+    check('the unpaired removed toasts once',
+        t.toasts.length === 1 && t.toasts[0][1] === lone.pairs);
+    t.coalescer.offer('added', 'k', event('drm:card1-DP-6'));
+    check('a later added is held anew, not paired with the expired one',
+        t.moves.length === 1 && t.live().length === 1);
 }
 
 print('# clear() cancels every timer and toasts nothing');

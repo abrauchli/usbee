@@ -37,7 +37,8 @@ export class RenumberCoalescer {
         this._schedule = schedule;
         this._onToast = onToast;
         this._onMove = onMove;
-        // kind + NUL + key -> {event, cancel}. At most one per kind and key.
+        // kind + NUL + key -> [{event, cancel}], oldest first. Two identical
+        // monitors share a key (D-16), so one slot can hold several events.
         this._held = new Map();
     }
 
@@ -45,11 +46,12 @@ export class RenumberCoalescer {
      * Offer one notable `added` or `removed` event.
      *
      * A null key toasts at once. An opposite event held under the same key
-     * is a renumber: its timer is cancelled, neither toast is raised, and
-     * per-id state moves from the removed id to the added id (unless they
-     * are equal). An event of the same kind already held under the key is
-     * flushed first, so two unplugs stay two toasts. Otherwise the event is
-     * held until its timer expires and then toasted unchanged.
+     * is a renumber: the oldest such event is taken, its timer is cancelled,
+     * neither toast is raised, and per-id state moves from the removed id to
+     * the added id (unless they are equal). Otherwise the event joins its
+     * slot's queue and is toasted unchanged when its own timer expires, so
+     * two unplugs stay two toasts while two identical monitors renumbered
+     * together pair off one by one (WR-01).
      *
      * @param {'added'|'removed'} kind
      * @param {?string} key  From identityKey().
@@ -62,10 +64,11 @@ export class RenumberCoalescer {
         }
         const other = kind === 'added' ? 'removed' : 'added';
         const otherSlot = other + '\u0000' + key;
-        const counterpart = this._held.get(otherSlot);
-        if (counterpart) {
+        const counterparts = this._held.get(otherSlot);
+        if (counterparts) {
+            const counterpart = counterparts.shift();
+            if (counterparts.length === 0) this._held.delete(otherSlot);
             counterpart.cancel();
-            this._held.delete(otherSlot);
             const removed = kind === 'removed' ? event : counterpart.event;
             const added = kind === 'added' ? event : counterpart.event;
             if (removed.rootId !== added.rootId)
@@ -74,19 +77,23 @@ export class RenumberCoalescer {
         }
 
         const slot = kind + '\u0000' + key;
-        const older = this._held.get(slot);
-        if (older) {
-            older.cancel();
-            this._held.delete(slot);
-            this._onToast(kind, older.event.pairs, older.event.info);
-        }
-
         const record = {event, cancel: null};
         record.cancel = this._schedule(this._holdMs, () => {
-            if (this._held.get(slot) === record) this._held.delete(slot);
+            this._drop(slot, record);
             this._onToast(kind, event.pairs, event.info);
         });
-        this._held.set(slot, record);
+        const queue = this._held.get(slot);
+        if (queue) queue.push(record);
+        else this._held.set(slot, [record]);
+    }
+
+    // Remove one record from its slot's queue, and the slot once empty.
+    _drop(slot, record) {
+        const queue = this._held.get(slot);
+        if (!queue) return;
+        const index = queue.indexOf(record);
+        if (index !== -1) queue.splice(index, 1);
+        if (queue.length === 0) this._held.delete(slot);
     }
 
     /**
@@ -94,8 +101,10 @@ export class RenumberCoalescer {
      * daemon vanished: whatever it was about to say is stale).
      */
     clear() {
-        for (const record of this._held.values())
-            record.cancel();
+        for (const queue of this._held.values()) {
+            for (const record of queue)
+                record.cancel();
+        }
         this._held.clear();
     }
 }
