@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// tests/shell-text.test.js
+//
+// Runs the user-visible text logic of the modules that import gettext from
+// the gnome-shell extension resource (verdict-text.js, label-table.js,
+// device-store.js), which earlier suites could only guard by matching
+// source text (review 08 WR-02):
+//   - the over-current notification body: the count boundary, the
+//     singular/plural choice and the fallback sentence;
+//   - the dedicated over-current row of the expanded panel (WR-01);
+//   - the popover header's plural choice for USB-only and mixed lists;
+//   - a caption for every token in SOURCE_TOKENS, and none for others.
+//
+// tests/shell-stub.js loads the modules with extension.js replaced by a
+// stub whose gettext returns the English msgid, so every assertion below
+// reads English text.
+//
+// Run from the repo root:
+//     gjs -m tests/shell-text.test.js
+// Exit status is non-zero if any assertion fails.
+
+import System from 'system';
+import GLib from 'gi://GLib';
+
+import {SOURCE_TOKENS} from '../usbee@bitcreed.us/src/property-policy.js';
+import {importWithShellStub} from './shell-stub.js';
+
+let failures = 0;
+function check(name, cond) {
+    if (cond) {
+        print(`  ok   - ${name}`);
+    } else {
+        failures++;
+        print(`  FAIL - ${name}`);
+    }
+}
+
+function readSource(relPath) {
+    const [ok, raw] = GLib.file_get_contents(
+        GLib.build_filenamev([GLib.get_current_dir(), relPath]));
+    return ok ? new TextDecoder().decode(raw) : '';
+}
+
+const {
+    'verdict-text.js': {faultRowText, verdictNotificationText},
+    'label-table.js': {formatValueForKey, labelForKey, sourceCaption},
+    'device-store.js': {popoverHeaderText},
+} = await importWithShellStub(['verdict-text.js', 'label-table.js', 'device-store.js']);
+
+// --- The over-current notification (FLT-01, D-02) ---------------------------
+
+print('# verdictNotificationText — fault/over_current');
+{
+    const SINGULAR = 'The hub port reported 1 over-current event since this device was connected.';
+    const FALLBACK = 'The hub port reported an over-current condition.';
+    const disk = {headline: 'Disk', portNumber: null};
+    const fault = facts => ({family: 'fault', code: 'over_current', severity: 'warning',
+        summary: 'DAEMON SUMMARY', detail: 'DAEMON DETAIL', facts});
+    const text = facts => verdictNotificationText('fault', fault(facts), disk);
+
+    check('a count of 1 gives the singular body',
+        text({over_current_count: 1}).body === SINGULAR);
+    check('a count of 2 gives the plural body',
+        text({over_current_count: 2}).body
+            === 'The hub port reported 2 over-current events since this device was connected.');
+    check('a count of 0 gives the fallback, never "reported 0 events"',
+        text({over_current_count: 0}).body === FALLBACK);
+    check('a fractional count gives the fallback',
+        text({over_current_count: 1.5}).body === FALLBACK);
+    check('a negative count gives the fallback',
+        text({over_current_count: -3}).body === FALLBACK);
+    check('a string count gives the fallback',
+        text({over_current_count: '2'}).body === FALLBACK);
+    check('an absent count gives the fallback', text({}).body === FALLBACK);
+    check('absent facts give the fallback', text(undefined).body === FALLBACK);
+
+    check('the title names the device', text({over_current_count: 1}).title
+        === 'Disk — Over-current fault');
+    check('the title names the port when there is one',
+        verdictNotificationText('fault', fault({over_current_count: 1}),
+            {headline: 'Disk', portNumber: 3}).title === 'USB-C Port 3 — Over-current fault');
+    const both = `${text({over_current_count: 2}).title}\n${text({over_current_count: 2}).body}`;
+    check("the daemon's summary and detail never reach the notification",
+        !both.includes('DAEMON'));
+    check('another fault code falls back to the daemon text',
+        verdictNotificationText('fault', {code: 'future_fault', summary: 'S', detail: 'D'},
+            disk).body === 'S\nD');
+}
+
+// --- The dedicated over-current row (FLT-02, review WR-01) ------------------
+
+print('# faultRowText — the amber over-current row');
+{
+    const KEY = 'kernel.over_current_count';
+    const warn = facts => ({family: 'fault', code: 'over_current', severity: 'warning', facts});
+
+    check('no verdict gives no row', faultRowText(undefined, 3) === null);
+    check('another fault code gives no row',
+        faultRowText({code: 'future_fault', severity: 'warning'}, 3) === null);
+    check('a non-warning severity gives no row',
+        faultRowText({code: 'over_current', severity: 'note'}, 3) === null);
+
+    const fromKernel = faultRowText(warn({over_current_count: 2}), 3);
+    check('a positive kernel count is the value', fromKernel?.value === formatValueForKey(KEY, 3)
+        && fromKernel.value === '3');
+    check('the row is labelled like the property row it replaces',
+        fromKernel?.key === labelForKey(KEY) && fromKernel.key === 'Over-current events');
+    check('a kernel-count row is captioned from the kernel key',
+        JSON.stringify(fromKernel?.captionKeys) === JSON.stringify([KEY]));
+
+    const fromFact = faultRowText(warn({over_current_count: 2}), 0);
+    check('a zero kernel count falls back to the verdict fact', fromFact?.value === '2');
+    check('a fact-count row carries no caption', fromFact?.captionKeys === null);
+    check('an absent kernel count falls back to the verdict fact',
+        faultRowText(warn({over_current_count: 4}), undefined)?.value === '4');
+
+    const fixed = faultRowText(warn({}), undefined);
+    check('with no count anywhere the row is a fixed sentence',
+        fixed?.key === 'Over-current fault'
+        && fixed.value === 'The hub port reported an over-current condition.'
+        && fixed.captionKeys === null);
+    check('a fractional count is no count',
+        faultRowText(warn({over_current_count: 1.5}), 2.5)?.key === 'Over-current fault');
+}
+
+// --- The popover header (D-09, review 07 WR-05) -----------------------------
+
+print('# popoverHeaderText — plural choice');
+{
+    check('one USB device is singular', popoverHeaderText(1, 0, true).title === '1 USB device');
+    check('two USB devices are plural', popoverHeaderText(2, 0, true).title === '2 USB devices');
+    check('zero USB devices are plural', popoverHeaderText(0, 0, true).title === '0 USB devices');
+    check('usbOnly defaults to true', popoverHeaderText(1, 0).title === '1 USB device');
+    check('a mixed list of one is "1 device"', popoverHeaderText(1, 0, false).title === '1 device');
+    check('a mixed list of four is "4 devices"',
+        popoverHeaderText(4, 0, false).title === '4 devices');
+    check('an uncounted list reads "USB devices"',
+        popoverHeaderText(-1, 0, true).title === 'USB devices'
+        && popoverHeaderText(-1, 0, false).title === 'USB devices');
+    check('no issue gives an empty subtitle', popoverHeaderText(3, 0, true).subtitle === '');
+    check('one issue reads "1 issue"', popoverHeaderText(3, 1, false).subtitle === '1 issue');
+    check('three issues read "3 issues"', popoverHeaderText(3, 3, true).subtitle === '3 issues');
+}
+
+// --- Source captions (SRC-01, SRC-02) ---------------------------------------
+
+print('# sourceCaption — every token has a caption');
+{
+    for (const token of SOURCE_TOKENS) {
+        const caption = sourceCaption(token);
+        check(`${token} has a caption`, typeof caption === 'string' && caption !== '');
+    }
+    const captions = [...SOURCE_TOKENS].map(sourceCaption);
+    check('the seven captions are distinct',
+        SOURCE_TOKENS.size === 7 && new Set(captions).size === 7);
+    check("'unknown' has no caption", sourceCaption('unknown') === null);
+    check('a non-string has no caption', sourceCaption(null) === null
+        && sourceCaption(undefined) === null && sourceCaption(5) === null);
+
+    // The other direction: the caption table names no token SOURCE_TOKENS
+    // lacks, so a token added to one table but not the other fails here.
+    const labels = readSource('usbee@bitcreed.us/src/label-table.js');
+    const body = labels.slice(labels.indexOf('export function sourceCaption(token)'));
+    const tableTokens = [...body.slice(0, body.indexOf('\n}\n'))
+        .matchAll(/\['([a-z_]+)', _\(/g)].map(m => m[1]);
+    check('the caption table is found', tableTokens.length > 0);
+    check('the caption table holds exactly the SOURCE_TOKENS',
+        tableTokens.length === SOURCE_TOKENS.size
+        && tableTokens.every(t => SOURCE_TOKENS.has(t)));
+}
+
+// --- Summary ----------------------------------------------------------------
+print('');
+if (failures === 0)
+    print('ALL TESTS PASSED');
+else
+    print(`${failures} ASSERTION(S) FAILED`);
+
+System.exit(failures === 0 ? 0 : 1);

@@ -18,7 +18,7 @@
 // human display) the daemon does not perform on its side.
 
 import GObject from 'gi://GObject';
-import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
+import {gettext as _, ngettext} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {DaemonState, isAwaitingFirstSnapshot} from './daemon-status.js';
 import {countsAsUsbDevice, entryAllowed, gateEntries, kindFlags, verdictAllowed}
@@ -337,6 +337,41 @@ export function deriveTileText(devices) {
  */
 export function deriveSubtitle(devices) {
     return deriveTileText(devices).subtitle;
+}
+
+/**
+ * The popover header's title and subtitle, from a device count and an issue
+ * count. tile.js `_setHeader` is the only caller; the derivation lives here,
+ * beside deriveTileText, so a test can run it (review 08 WR-02).
+ *
+ * @param {number} n  Devices rendered, or -1 for "not counted" (the loading
+ *   row and every daemon-missing state), which gives the count-free title
+ *   rather than claiming a measured zero.
+ * @param {number} issues  How many of them carry an issue.
+ * @param {boolean} [usbOnly]  Whether every rendered row counts as a USB
+ *   device (D-09): "N USB devices" when true, "N devices" when a monitor or
+ *   Thunderbolt entry is listed too.
+ * @returns {{title: string, subtitle: string}}
+ */
+export function popoverHeaderText(n, issues, usbOnly = true) {
+    let title;
+    if (n < 0) {
+        title = _('USB devices');
+    } else if (usbOnly) {
+        // Translators: popover header; %d is how many USB devices the
+        // list shows.
+        title = ngettext('%d USB device', '%d USB devices', n).format(n);
+    } else {
+        // Translators: popover header; %d is how many rows the list
+        // shows, which also include monitors or Thunderbolt docks.
+        title = ngettext('%d device', '%d devices', n).format(n);
+    }
+    // The header's subtitle slot was always set to ''. It is the free place
+    // to say how much is wrong without competing with the device count
+    // (quick task 260905-b0s).
+    const subtitle = issues === 0 ? ''
+        : issues === 1 ? _('1 issue') : _('%d issues').format(issues);
+    return {title, subtitle};
 }
 
 /**

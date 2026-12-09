@@ -16,7 +16,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import * as QuickSettings from 'resource:///org/gnome/shell/ui/quickSettings.js';
-import {gettext as _, ngettext} from 'resource:///org/gnome/shell/extensions/extension.js';
+import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {buildOptionsSection, populateDeviceRows, populateEmptyState,
     populateLoadingState, populateNotInstalledState, populateOutOfDateState,
@@ -26,6 +26,7 @@ import {InstallState, probeInstallState, refreshInstallStateAsync}
     from './service-probe.js';
 import {batteryPortIds} from './charging-policy.js';
 import {DaemonState, showsOptionsSubmenu} from './daemon-status.js';
+import {popoverHeaderText} from './device-store.js';
 import {verdictTileStyleClasses} from './link-verdict.js';
 
 const USBeeToggle = GObject.registerClass(
@@ -478,26 +479,13 @@ class USBeeToggle extends QuickSettings.QuickMenuToggle {
      * @param {boolean} usbOnly  Whether every rendered row counts as a USB
      *   device (D-09): "N USB devices" when true, "N devices" when a monitor
      *   or Thunderbolt entry is listed too.
+     *
+     * The wording comes from device-store.js popoverHeaderText(), where a
+     * test runs it (review 08 WR-02).
      */
     _setHeader(n, issues, usbOnly = true) {
-        let hdrTitle;
-        if (n < 0) {
-            hdrTitle = _('USB devices');
-        } else if (usbOnly) {
-            // Translators: popover header; %d is how many USB devices the
-            // list shows.
-            hdrTitle = ngettext('%d USB device', '%d USB devices', n).format(n);
-        } else {
-            // Translators: popover header; %d is how many rows the list
-            // shows, which also include monitors or Thunderbolt docks.
-            hdrTitle = ngettext('%d device', '%d devices', n).format(n);
-        }
-        // The header's subtitle slot was always set to ''. It is the free
-        // place to say how much is wrong without competing with the device
-        // count (quick task 260905-b0s).
-        const hdrSubtitle = issues === 0 ? ''
-            : issues === 1 ? _('1 issue') : _('%d issues').format(issues);
-        this.menu.setHeader('drive-harddisk-usb-symbolic', hdrTitle, hdrSubtitle);
+        const {title, subtitle} = popoverHeaderText(n, issues, usbOnly);
+        this.menu.setHeader('drive-harddisk-usb-symbolic', title, subtitle);
     }
 });
 

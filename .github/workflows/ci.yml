@@ -69,14 +69,17 @@ jobs:
       # surface is guarded structurally rather than exercised: no systemd
       # user manager on a CI runner); and src/dbus-client.js, which imports
       # only gi:// modules plus the zero-import daemon-status.js,
-      # wire-unpack.js, notify-policy.js and renumber-coalescer.js. Anything
-      # importing the gnome-shell extension resource URI
-      # (resource:///org/gnome/shell/extensions/extension.js — device-store.js,
-      # popover.js, notifier.js, verdict-text.js and friends, for gettext)
-      # can ONLY run inside gnome-shell, so those files are covered by
-      # source-level structural guards inside these suites instead. That is
-      # also why the verdict, containment and notification logic lives in
-      # the bare-gjs-loadable modules.
+      # wire-unpack.js, notify-policy.js and renumber-coalescer.js. A module
+      # whose only Shell import is gettext from the gnome-shell extension
+      # resource URI (resource:///org/gnome/shell/extensions/extension.js —
+      # verdict-text.js, label-table.js, device-store.js) runs only through
+      # tests/shell-stub.js, which imports a copy of src/ with that URI
+      # pointed at a gettext stub (no build step). Modules that also import
+      # the Shell UI (popover.js, tile.js, notifier.js, empty-state.js) can
+      # ONLY run inside gnome-shell, so they are covered by source-level
+      # structural guards inside these suites instead. That is also why the
+      # verdict, containment and notification logic lives in the
+      # bare-gjs-loadable modules.
       #
       # The glob picks up a new CI-safe test file with no edit here, so
       # parallel plans can add test files without sharing this workflow.

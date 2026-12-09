@@ -1028,6 +1028,8 @@ print('# entry-kinds — entryAllowed and verdictAllowed share the gate tables')
 
 print('# structure: the fault notification (FLT-01, D-02, D-04)');
 {
+    // The body's count boundary and plural choice are run by
+    // tests/shell-text.test.js (review 08 WR-02); these guard the wiring.
     const text = readSource('usbee@bitcreed.us/src/verdict-text.js');
     check('verdict-text.js imports ngettext from the extension resource',
         text.includes("import {gettext as _, ngettext} from 'resource:///org/gnome/shell/extensions/extension.js';"));
@@ -1093,20 +1095,19 @@ print('# structure: the header counts every listed row (WR-05, D-09)');
     check('popover.js no longer filters the count down to USB devices',
         !popover.includes('devices.filter(countsAsUsbDevice)'));
 
+    // The header wording itself is run by tests/shell-text.test.js
+    // (popoverHeaderText, review 08 WR-02); here only the wiring.
     const tileSrc = readSource('usbee@bitcreed.us/src/tile.js');
     const header = between(tileSrc, '    _setHeader(', '\n    }\n');
-    check('tile.js imports ngettext from the extension resource',
-        tileSrc.includes("import {gettext as _, ngettext} from 'resource:///org/gnome/shell/extensions/extension.js';"));
+    check('tile.js imports popoverHeaderText from ./device-store.js',
+        tileSrc.includes("import {popoverHeaderText} from './device-store.js';"));
     check('_setHeader takes usbOnly', header.includes('_setHeader(n, issues, usbOnly = true)'));
-    check("an all-USB list reads ngettext('%d USB device', '%d USB devices', n)",
-        /usbOnly\)[\s\S]{0,200}ngettext\('%d USB device', '%d USB devices', n\)\.format\(n\)/
-            .test(header));
-    check("a mixed list reads ngettext('%d device', '%d devices', n)",
-        header.includes("ngettext('%d device', '%d devices', n).format(n)"));
-    check("an uncounted list keeps _('USB devices')",
-        /n < 0\)[\s\S]{0,80}_\('USB devices'\)/.test(header));
+    check('_setHeader takes its title and subtitle from popoverHeaderText',
+        header.includes('const {title, subtitle} = popoverHeaderText(n, issues, usbOnly);')
+        && header.includes("this.menu.setHeader('drive-harddisk-usb-symbolic', title, subtitle);"));
     check('no hard-coded singular msgid for one USB device',
-        !tileSrc.includes("_('1 USB device')"));
+        !tileSrc.includes("_('1 USB device')")
+        && !readSource('usbee@bitcreed.us/src/device-store.js').includes("_('1 USB device')"));
     check('the rebuild path passes usbOnly from populateDeviceRows',
         tileSrc.includes('usbOnly = result.usbOnly;')
         && tileSrc.includes('this._setHeader(n, issues, usbOnly)'));

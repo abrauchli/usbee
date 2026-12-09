@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: USBee\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-08 22:51-0600\n"
+"POT-Creation-Date: 2026-12-08 22:53-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -266,10 +266,10 @@ msgstr ""
 #: usbee@bitcreed.us/src/device-store.js:215
 #: usbee@bitcreed.us/src/device-store.js:319
 #: usbee@bitcreed.us/src/device-store.js:327
-#: usbee@bitcreed.us/src/device-store.js:492
-#: usbee@bitcreed.us/src/device-store.js:499
-#: usbee@bitcreed.us/src/device-store.js:504
-#: usbee@bitcreed.us/src/device-store.js:508
+#: usbee@bitcreed.us/src/device-store.js:527
+#: usbee@bitcreed.us/src/device-store.js:534
+#: usbee@bitcreed.us/src/device-store.js:539
+#: usbee@bitcreed.us/src/device-store.js:543
 #: usbee@bitcreed.us/src/label-table.js:397
 msgid "USB"
 msgstr ""
@@ -338,20 +338,47 @@ msgstr ""
 msgid "Nothing connected"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:492
+#: usbee@bitcreed.us/src/device-store.js:359 usbee@bitcreed.us/src/tile.js:54
+msgid "USB devices"
+msgstr ""
+
+#: usbee@bitcreed.us/src/device-store.js:363
+#, javascript-format
+msgid "%d USB device"
+msgid_plural "%d USB devices"
+msgstr[0] ""
+msgstr[1] ""
+
+#: usbee@bitcreed.us/src/device-store.js:367
+#, javascript-format
+msgid "%d device"
+msgid_plural "%d devices"
+msgstr[0] ""
+msgstr[1] ""
+
+#: usbee@bitcreed.us/src/device-store.js:373
+msgid "1 issue"
+msgstr ""
+
+#: usbee@bitcreed.us/src/device-store.js:373
+#, javascript-format
+msgid "%d issues"
+msgstr ""
+
+#: usbee@bitcreed.us/src/device-store.js:527
 #: usbee@bitcreed.us/src/popover.js:747
 msgid "Loading…"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:499
+#: usbee@bitcreed.us/src/device-store.js:534
 msgid "Daemon out of date"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:504
+#: usbee@bitcreed.us/src/device-store.js:539
 msgid "Extension out of date"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:508
+#: usbee@bitcreed.us/src/device-store.js:543
 msgid "Daemon not running"
 msgstr ""
 
@@ -1261,35 +1288,8 @@ msgstr ""
 msgid "%s (max)"
 msgstr ""
 
-#: usbee@bitcreed.us/src/tile.js:53 usbee@bitcreed.us/src/tile.js:485
-msgid "USB devices"
-msgstr ""
-
-#: usbee@bitcreed.us/src/tile.js:287
+#: usbee@bitcreed.us/src/tile.js:288
 msgid "Preferences…"
-msgstr ""
-
-#: usbee@bitcreed.us/src/tile.js:489
-#, javascript-format
-msgid "%d USB device"
-msgid_plural "%d USB devices"
-msgstr[0] ""
-msgstr[1] ""
-
-#: usbee@bitcreed.us/src/tile.js:493
-#, javascript-format
-msgid "%d device"
-msgid_plural "%d devices"
-msgstr[0] ""
-msgstr[1] ""
-
-#: usbee@bitcreed.us/src/tile.js:499
-msgid "1 issue"
-msgstr ""
-
-#: usbee@bitcreed.us/src/tile.js:499
-#, javascript-format
-msgid "%d issues"
 msgstr ""
 
 #: usbee@bitcreed.us/src/verdict-text.js:71
