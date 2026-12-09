@@ -28,6 +28,7 @@ import {countsAsUsbDevice, entryAllowed, gateEntries, kindFlags, verdictAllowed}
     from './entry-kinds.js';
 import {countActionableBelowCapability, deriveCapabilityTile, formatRate, hasLinkIssue}
     from './link-verdict.js';
+import {markDataRateIgnored} from './rate-ignores.js';
 import {applyVerdictTo, moveIdsIn, replaceDeviceIn} from './store-mutations.js';
 import {deriveChargingTier} from './tile-policy.js';
 import {hasWarningVerdict, unpackDeviceEntry} from './wire-unpack.js';
@@ -162,12 +163,15 @@ function nonPdModeLabel(token) {
  *   Tier 3 — Anything attached (count)
  *   Tier 4 — Nothing connected
  *
+ * Entries may carry the per-pass `dataRateIgnored` marker
+ * (src/rate-ignores.js, quick task 261209-l9k): tile-policy.js's Tier 0 and
+ * the hint's predicate both honor it, so an ignored device's data rate
+ * reads as nominal.
+ *
  * @param {object[]} devices  Unpacked DeviceEntry objects from the store.
- * @param {{isIgnored?: function(object): boolean}} [options]  `isIgnored`
- *   drops an entry from the hint when it returns exactly `true`.
  * @returns {{title: string, subtitle: string}}
  */
-export function deriveTileText(devices, options = {}) {
+export function deriveTileText(devices) {
     // --- Tier 0: an issue outranks every healthy fact ---
     // Before this tier existed, a port charging at 30 W through a limiting
     // cable rendered exactly like a healthy 30 W charge: the warning lived
@@ -273,7 +277,7 @@ export function deriveTileText(devices, options = {}) {
     // "USB" because the Tier 2 brand names the best-ranked device, which
     // need not be the slow one. Which devices count is link-verdict.js's
     // decision; this block only maps the count to a string.
-    const slower = countActionableBelowCapability(devices, {isIgnored: options?.isIgnored});
+    const slower = countActionableBelowCapability(devices);
     if (slower > 0) {
         return {
             title: _('USB'),
@@ -443,6 +447,10 @@ export const DeviceStore = GObject.registerClass({
         // The running daemon's Features list (src/wire-unpack.js
         // featureSet), empty while no daemon is consumed (CHG-01).
         this._features = new Set();
+        // Identity keys of the devices whose speed mismatch the user ignores
+        // (GSettings data-rate-ignores, quick task 261209-l9k). extension.js
+        // is the only writer, through setRateIgnores().
+        this._rateIgnores = new Set();
     }
 
     get devices()        { return this._devices; }
@@ -475,6 +483,36 @@ export const DeviceStore = GObject.registerClass({
     applyFeatures(features) {
         this.setFeatures(features);
         this.emit('changed');
+    }
+
+    /**
+     * Store the identity keys of the ignored devices (src/rate-ignores.js
+     * rateIgnoreKeySet) and emit 'changed' when they differ from the current
+     * ones. tile.js's store handler turns that emission into new tile text
+     * and an in-place repaint of the open popover, which is how a toggle of
+     * the per-device switch shows. An equal set emits nothing, so a GSettings
+     * write that changes nothing causes no repaint.
+     *
+     * The set is copied; the stored set is never handed out.
+     *
+     * @param {Set<string>} keys  Any non-Set value stores an empty set.
+     */
+    setRateIgnores(keys) {
+        const next = keys instanceof Set ? new Set(keys) : new Set();
+        const current = this._rateIgnores;
+        if (next.size === current.size && [...next].every(k => current.has(k)))
+            return;
+        this._rateIgnores = next;
+        this.emit('changed');
+    }
+
+    /**
+     * The ignored devices' identity keys, as a new Set.
+     *
+     * @returns {Set<string>}
+     */
+    get rateIgnoreKeys() {
+        return new Set(this._rateIgnores);
     }
 
     /**
@@ -550,9 +588,11 @@ export const DeviceStore = GObject.registerClass({
                 return {title: _('USB'), subtitle: _('Loading…')}; // U+2026
             // The tile reads the same Features-gated view as the popover
             // (KIND-01, D-02): it never counts or ranks an entry, section or
-            // verdict family the running daemon does not list.
-            return deriveTileText(gateEntries(this._devices,
-                kindFlags(name => this.hasFeature(name))));
+            // verdict family the running daemon does not list. The ignored
+            // devices are marked on this per-pass view only, never on
+            // this._devices (261209-l9k D-03).
+            return deriveTileText(markDataRateIgnored(gateEntries(this._devices,
+                kindFlags(name => this.hasFeature(name))), this._rateIgnores));
         case DaemonState.OUT_OF_DATE:
             return {title: _('USB'), subtitle: _('Daemon out of date')};
         case DaemonState.TOO_NEW:

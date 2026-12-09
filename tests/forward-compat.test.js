@@ -894,6 +894,42 @@ print('# popover.js captions the dedicated rows (SRC-01, D-07)');
     }
 }
 
+// --- Per-device ignore list (quick task 261209-l9k), source guards ---------
+
+print('# the ignore list reaches the tile (261209-l9k)');
+{
+    const schema = readSource('usbee@bitcreed.us/schemas/org.gnome.shell.extensions.usbee.gschema.xml');
+    const key = between(schema, '<key name="data-rate-ignores" type="a(ss)">', '</key>');
+    check('the schema declares data-rate-ignores as a(ss)', key !== '');
+    check('data-rate-ignores defaults to []', key.includes('<default>[]</default>'));
+
+    const ignores = readSource('usbee@bitcreed.us/src/rate-ignores.js');
+    check('rate-ignores.js is readable', ignores.length > 0);
+    check('rate-ignores.js has no import statement', !/^import\s/m.test(ignores));
+
+    const ext = readSource('usbee@bitcreed.us/extension.js');
+    check("extension.js imports rateIgnoreKeySet from './src/rate-ignores.js'",
+        /import\s*\{[^}]*\brateIgnoreKeySet\b[^}]*\}\s*from\s*'\.\/src\/rate-ignores\.js'/.test(ext));
+    check('extension.js listens for changed::data-rate-ignores',
+        ext.includes("'changed::data-rate-ignores'"));
+    check('extension.js applies the key in an idle', ext.includes('GLib.idle_add('));
+    check('extension.js registers the idle with the registry', ext.includes('addTimeout('));
+    check('extension.js writes the set to the store', ext.includes('setRateIgnores('));
+
+    const store = readSource('usbee@bitcreed.us/src/device-store.js');
+    check('tileText marks the gated per-pass view',
+        store.includes('markDataRateIgnored(gateEntries(this._devices'));
+
+    const policy = readSource('usbee@bitcreed.us/src/tile-policy.js');
+    check("tile-policy.js imports isDataRateIgnored from './rate-ignores.js'",
+        /import\s*\{[^}]*\bisDataRateIgnored\b[^}]*\}\s*from\s*'\.\/rate-ignores\.js'/.test(policy));
+
+    const verdict = readSource('usbee@bitcreed.us/src/link-verdict.js');
+    const hint = between(verdict, 'export function isActionableBelowCapability(', '\n}\n');
+    check('the l9j hint predicate reads the ignore marker',
+        hint.includes('isDataRateIgnored(device)'));
+}
+
 // --- Summary ----------------------------------------------------------------
 print('');
 if (failures === 0)

@@ -8,7 +8,8 @@
 // Why a separate module: device-store.js imports gnome-shell's extension
 // resource for gettext, so it cannot load under bare gjs and could only be
 // guarded at source level. This module imports nothing but the zero-import
-// wire-unpack.js and charging-policy.js, so tests/device-readers.test.js
+// wire-unpack.js, charging-policy.js and rate-ignores.js, so
+// tests/device-readers.test.js
 // really runs it. It returns
 // tokens and numbers only; device-store.js deriveTileText maps them to the
 // gettext strings and must not re-derive any of them.
@@ -19,8 +20,11 @@
 // renders as the em-dash, never as 0 W.
 // Power figures are read through trustedPower (CHG-04): a figure the daemon
 // distrusts is unknown, so it becomes a null wattage too.
+// An entry the user ignores (the dataRateIgnored marker DeviceStore.tileText
+// sets, quick task 261209-l9k) never qualifies for the slow_link tier.
 
 import {CALM_BATTERY_CODES, nonPdPowerMode, trustedPower} from './charging-policy.js';
+import {isDataRateIgnored} from './rate-ignores.js';
 import {verdictOf} from './wire-unpack.js';
 
 // A finite, non-negative number from the wire, else null: an absent key, a
@@ -102,6 +106,8 @@ function rankPowerPort(device) {
  *   - `{tier: 'slow_link', device}`: no charging warning, and some device
  *     carries a data_rate verdict of severity warning. A notice or info
  *     data_rate verdict, and a hub_power over_budget notice, never qualify.
+ *     Nor does an entry the user ignores (marker set by DeviceStore.tileText,
+ *     src/rate-ignores.js isDataRateIgnored).
  *   - `{tier: 'battery', code, device}`: no warning above, and some
  *     typec_port carries a charging verdict whose code is in
  *     CALM_BATTERY_CODES; the lowest typec.port_number wins (absent last).
@@ -139,7 +145,7 @@ export function deriveChargingTier(devices) {
         return {tier: 'charging_issue', code, watts: mw === null ? null : mw / 1000};
     }
 
-    const slow = list.find(d => hasWarning(d, 'data_rate'));
+    const slow = list.find(d => hasWarning(d, 'data_rate') && !isDataRateIgnored(d));
     if (slow)
         return {tier: 'slow_link', device: slow};
 

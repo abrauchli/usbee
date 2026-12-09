@@ -13,8 +13,8 @@
 // uses the earlier flat shape (MIG-11).
 //
 // Runtime: plain GJS, NOT node:test (see tests/forward-compat.test.js for
-// why). link-verdict.js imports only src/wire-unpack.js, which imports
-// nothing, so it loads under bare gjs in CI.
+// why). link-verdict.js imports only src/wire-unpack.js and
+// src/rate-ignores.js, which import nothing, so it loads under bare gjs in CI.
 //
 // Run from the repo root:
 //     gjs -m tests/link-verdict.test.js
@@ -496,39 +496,24 @@ print('# isActionableBelowCapability — the tile hint predicate');
     check('a number does not qualify', isActionableBelowCapability(5) === false);
     check('a string does not qualify', isActionableBelowCapability('usb') === false);
 
-    // The isIgnored hook (ID-06).
-    check('isIgnored returning true excludes',
-        isActionableBelowCapability(hubLimited(), {isIgnored: () => true}) === false);
-    check("isIgnored returning 'yes' does not exclude",
-        isActionableBelowCapability(hubLimited(), {isIgnored: () => 'yes'}) === true);
-    check('isIgnored returning 1 does not exclude',
-        isActionableBelowCapability(hubLimited(), {isIgnored: () => 1}) === true);
-    check('isIgnored returning false does not exclude',
-        isActionableBelowCapability(hubLimited(), {isIgnored: () => false}) === true);
-    const seen = [];
-    const record = d => {
-        seen.push(d);
-        return false;
-    };
-    const entry = hubLimited();
-    isActionableBelowCapability(entry, {isIgnored: record});
-    check('isIgnored receives the very entry object',
-        seen.length === 1 && seen[0] === entry);
-    seen.length = 0;
-    for (const d of [unknownCulprit(), degraded(), atCapability(), noBos(),
-        hubWithDeadCompanion(), null])
-        isActionableBelowCapability(d, {isIgnored: record});
-    check('isIgnored is never called for a non-qualifying device', seen.length === 0);
-    check('isIgnored null excludes nothing',
-        isActionableBelowCapability(hubLimited(), {isIgnored: null}) === true);
-    check('isIgnored as a string excludes nothing',
-        isActionableBelowCapability(hubLimited(), {isIgnored: 'usb:4-1.1'}) === true);
-    check('isIgnored as an object excludes nothing',
-        isActionableBelowCapability(hubLimited(), {isIgnored: {}}) === true);
-    check('options null excludes nothing',
-        isActionableBelowCapability(hubLimited(), null) === true);
-    check('options omitted excludes nothing',
+    // The ignore marker (261209-l9k D-10, replacing l9j's isIgnored hook):
+    // DeviceStore.tileText marks an entry the user ignores with a synthetic
+    // `dataRateIgnored: true`, and the predicate reads it directly.
+    const marked = d => ({...d, dataRateIgnored: true});
+    check('a marked hub-limited device is excluded',
+        isActionableBelowCapability(marked(hubLimited())) === false);
+    check('a marked companion_missing device is excluded',
+        isActionableBelowCapability(marked(belowCapability())) === false);
+    check("a marker of 'true' (string) excludes nothing",
+        isActionableBelowCapability({...hubLimited(), dataRateIgnored: 'true'}) === true);
+    check('a marker of 1 excludes nothing',
+        isActionableBelowCapability({...hubLimited(), dataRateIgnored: 1}) === true);
+    check('a marker of false excludes nothing',
+        isActionableBelowCapability({...hubLimited(), dataRateIgnored: false}) === true);
+    check('no marker excludes nothing',
         isActionableBelowCapability(hubLimited()) === true);
+    check('the predicate takes no options parameter',
+        isActionableBelowCapability.length === 1);
 
     // The count.
     const companion = belowCapability();
@@ -542,8 +527,10 @@ print('# isActionableBelowCapability — the tile hint predicate');
     check('count of undefined is 0', countActionableBelowCapability(undefined) === 0);
     check('count of {} is 0', countActionableBelowCapability({}) === 0);
     check('count of [] is 0', countActionableBelowCapability([]) === 0);
-    check('an isIgnored matching one of the two gives 1',
-        countActionableBelowCapability(mixed, {isIgnored: d => d === hub}) === 1);
+    check('one of the two marked ignored gives 1',
+        countActionableBelowCapability(mixed.map(d => (d === hub ? marked(d) : d))) === 1);
+    check('both marked ignored gives 0',
+        countActionableBelowCapability([marked(hub), marked(companion)]) === 0);
 }
 
 // --- deriveHubInfo ----------------------------------------------------------

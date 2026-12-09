@@ -30,6 +30,27 @@
       </description>
     </key>
 
+    <key name="data-rate-ignores" type="a(ss)">
+      <default>[]</default>
+      <summary>Devices whose speed mismatch is ignored</summary>
+      <description>
+        (key, display name) pairs. The key is the device's USB identity in
+        lowercase lsusb form, "vvvv:pppp", followed by ":" and the serial
+        number when the device publishes one (for example
+        "0bda:8153:ABC123"). An entry without a serial covers every
+        identical device. The display name is the popover headline at the
+        time the device was ignored, stored so the preferences row can name
+        it. For a listed device, the data_rate verdict counts as nominal for
+        the tile and for the popover's issue marking, the link rate is shown
+        uncolored, and no data_rate notification is raised; the verdict's
+        text is unchanged. Written by the "Ignore speed mismatch on this
+        device" switch in a device's details, and removed from the
+        Notifications group of the preferences window. Read by extension.js
+        at enable and on every change. Independent of verdict-mutes, which
+        stay keyed by entry id.
+      </description>
+    </key>
+
     <key name="port-mutes" type="as">
       <default>[]</default>
       <summary>Muted USB-C ports (deprecated)</summary>

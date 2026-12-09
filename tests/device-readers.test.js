@@ -5,7 +5,8 @@
 // device rows show: deriveChargingTier (src/tile-policy.js), the token
 // decisions behind the tile's Tier 0 and Tier 1, and iconForDevice
 // (src/device-icon.js). Both modules load under bare gjs: tile-policy.js
-// imports only the zero-import wire-unpack.js and charging-policy.js, and
+// imports only the zero-import wire-unpack.js, charging-policy.js and
+// rate-ignores.js, and
 // device-icon.js imports only gi://Gio. device-store.js, which maps the tier
 // tokens to gettext strings, imports gnome-shell's extension resource and is
 // guarded at source level in tests/forward-compat.test.js and
@@ -147,6 +148,31 @@ print('# data_rate warning gives slow_link');
     check('slow link outranks an active port',
         deriveChargingTier([port(0, 'charging', {role: 'sink', requested_mw: 60000}), slow])
             ?.tier === 'slow_link');
+}
+
+// --- Tier 0: an ignored device (quick task 261209-l9k) ----------------------
+
+// DeviceStore.tileText marks the entries the user ignores with a synthetic
+// `dataRateIgnored: true` (src/rate-ignores.js markDataRateIgnored).
+print("# an ignored device's data_rate warning gives no Tier 0");
+{
+    const slow = dev('usb:2-1', 'usb_device', 'connected',
+        {verdicts: [verdict('data_rate', 'degraded', 'warning')]});
+    const ignored = {...slow, dataRateIgnored: true};
+    check('an ignored degraded device gives no tier',
+        deriveChargingTier([ignored]) === null);
+
+    const other = dev('usb:2-2', 'usb_device', 'connected',
+        {verdicts: [verdict('data_rate', 'degraded', 'warning')]});
+    const t = deriveChargingTier([ignored, other]);
+    check('an unmarked degraded device beside it still gives slow_link',
+        t?.tier === 'slow_link' && t.device === other);
+
+    check('ignored degraded plus an active charging port gives power',
+        deriveChargingTier([ignored, port(0, 'charging', {role: 'sink', requested_mw: 60000})])
+            ?.tier === 'power');
+    check("a string 'true' marker is no ignore",
+        deriveChargingTier([{...slow, dataRateIgnored: 'true'}])?.tier === 'slow_link');
 }
 
 // --- Tier 1: power ----------------------------------------------------------

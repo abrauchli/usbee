@@ -60,7 +60,8 @@ jobs:
       # imports only gi:// modules and the bare-gjs-loadable src/ modules.
       # Those are the zero-import modules src/charging-policy.js,
       # src/daemon-status.js, src/notify-policy.js, src/property-policy.js,
-      # src/renumber-coalescer.js and src/wire-unpack.js; the modules that
+      # src/rate-ignores.js, src/renumber-coalescer.js and
+      # src/wire-unpack.js; the modules that
       # import only those, src/link-verdict.js, src/store-mutations.js and
       # src/tile-policy.js, and src/entry-kinds.js on top of
       # charging-policy.js and link-verdict.js; the gi-only

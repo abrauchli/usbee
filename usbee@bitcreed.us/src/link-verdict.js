@@ -7,9 +7,9 @@
 // structured out: NO user-visible strings are produced here; src/popover.js
 // and src/verdict-text.js turn these tokens into translated prose.
 //
-// The only import is src/wire-unpack.js, which itself imports nothing. That
-// keeps this module loadable under bare gjs, so CI unit-tests every
-// decision here, including every "say nothing" case
+// The only imports are src/wire-unpack.js and src/rate-ignores.js, which
+// themselves import nothing. That keeps this module loadable under bare gjs,
+// so CI unit-tests every decision here, including every "say nothing" case
 // (tests/link-verdict.test.js).
 //
 // Wire contract: ../usbeehive/.planning/specs/DBUS-V6-CONSUMER-SPEC.md and
@@ -35,6 +35,7 @@
 // (`topology.peer_port_id`), which firmware gets wrong in the field and
 // which is not a fact about any receptacle.
 
+import {isDataRateIgnored} from './rate-ignores.js';
 import {verdictOf} from './wire-unpack.js';
 
 // data_rate codes this build understands (design spec table 4.7). Design
@@ -605,15 +606,14 @@ export function hasLinkIssue(device) {
  * Only `usb_device` entries count. Hub rows are hidden by default, and a
  * limit on a hub shows on the devices behind it anyway.
  *
- * `options.isIgnored`, when it is a function, is called with the entry
- * itself, and only for an entry that otherwise qualifies; a return of
- * exactly `true` excludes the entry. Anything else excludes nothing.
+ * An entry the user ignores (the `dataRateIgnored` marker DeviceStore.tileText
+ * sets, quick task 261209-l9k) never counts. The check comes last and is the
+ * one exclusion path; further exclusions go before it.
  *
- * @param {object} device  Unpacked store entry.
- * @param {{isIgnored?: function(object): boolean}} [options]
+ * @param {object} device  Unpacked store entry, possibly marked.
  * @returns {boolean}
  */
-export function isActionableBelowCapability(device, options = {}) {
+export function isActionableBelowCapability(device) {
     if (device?.category !== 'usb_device')
         return false;
     const info = deriveLinkInfo(device);
@@ -621,8 +621,7 @@ export function isActionableBelowCapability(device, options = {}) {
         return false;
     if (!(info.culprit === 'hub' || info.companionMissing))
         return false;
-    const isIgnored = options?.isIgnored;
-    if (typeof isIgnored === 'function' && isIgnored(device) === true)
+    if (isDataRateIgnored(device))
         return false;
     return true;
 }
@@ -631,14 +630,13 @@ export function isActionableBelowCapability(device, options = {}) {
  * How many entries isActionableBelowCapability() accepts. Returns a count,
  * never a string: src/device-store.js owns the tile's wording.
  *
- * @param {object[]} devices  Unpacked store entries.
- * @param {{isIgnored?: function(object): boolean}} [options]
+ * @param {object[]} devices  Unpacked store entries, possibly marked.
  * @returns {number}  0 for a non-array `devices`.
  */
-export function countActionableBelowCapability(devices, options = {}) {
+export function countActionableBelowCapability(devices) {
     if (!Array.isArray(devices))
         return 0;
-    return devices.filter(d => isActionableBelowCapability(d, options)).length;
+    return devices.filter(d => isActionableBelowCapability(d)).length;
 }
 
 /**

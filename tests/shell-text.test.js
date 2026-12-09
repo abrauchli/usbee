@@ -13,7 +13,10 @@
 //   - DeviceStore.tileText end to end for a device a hub keeps below its
 //     capability (quick task 261209-l9j);
 //   - that hint's place among the tile tiers, its plural, the popover-only
-//     case and the isIgnored hook.
+//     case and the ignore marker;
+//   - the per-device ignore list (quick task 261209-l9k): an ignored
+//     device's data rate is nominal for the tile, end to end through
+//     DeviceStore.setRateIgnores.
 //
 // tests/shell-stub.js loads the modules with extension.js replaced by a
 // stub whose gettext returns the English msgid, so every assertion below
@@ -307,12 +310,12 @@ print('# deriveTileText — below-capability hint precedence and plural');
     check('a charging warning outranks the hint (subtitle)',
         issue.subtitle.endsWith('— limited'));
 
-    // The isIgnored hook.
-    const ignored = deriveTileText([hubLimited()], {isIgnored: () => true});
-    check('isIgnored true falls through to Tier 2',
+    // The ignore marker (261209-l9k D-10 replaced the isIgnored hook).
+    const ignored = deriveTileText([{...hubLimited(), dataRateIgnored: true}]);
+    check('a marked device falls through to Tier 2',
         ignored.title === 'USB 5Gbps' && ignored.subtitle === 'linked at 480 Mb/s');
     const omitted = deriveTileText([hubLimited()]);
-    check('options omitted gives the hint',
+    check('an unmarked device gives the hint',
         omitted.title === 'USB' && omitted.subtitle === HINT1);
     check('hint: only title and subtitle', keysOf(omitted) === 'subtitle,title');
 
@@ -321,6 +324,106 @@ print('# deriveTileText — below-capability hint precedence and plural');
     check('the plural is an ngettext call',
         /ngettext\('%d device slower than it can go',\s*'%d devices slower than they can go'/
             .test(store));
+}
+
+// --- The ignore list reaches the tile (261209-l9k) -------------------------
+
+print("# the tile treats an ignored device's data rate as nominal");
+{
+    const usbDev = (id, verdicts, extra = {}) => ({
+        id, category: 'usb_device', status: 'connected', headline: 'Dev ' + id,
+        subtitle: '', icon: '',
+        sections: {link: {speed_mbps: 480, capable_speed_mbps: 5000}, verdicts},
+        ...extra,
+    });
+    const rate = (code, severity, culprit, facts = {}) =>
+        ({family: 'data_rate', code, severity, culprit, summary: '', facts});
+    const degradedDev = extra => usbDev('usb:2-1',
+        [rate('degraded', 'warning', 'unknown')], extra);
+    const hubLimited = (id, extra) => usbDev(id,
+        [rate('below_capability', 'info', 'hub', {limiting_hub_id: 'usb:5-2.1'})], extra);
+    const HINT1 = '1 device slower than it can go';
+
+    const marked = deriveTileText([degradedDev({dataRateIgnored: true})]);
+    check('an ignored degraded device is not "Slow USB link"',
+        marked.title !== 'Slow USB link');
+    check('an ignored degraded device reads the Tier 2 title', marked.title === 'USB 5Gbps');
+    check('an ignored degraded device reads the Tier 2 subtitle',
+        marked.subtitle === 'linked at 480 Mb/s');
+    check('the same device unmarked is "Slow USB link"',
+        deriveTileText([degradedDev()]).title === 'Slow USB link');
+
+    const hintMarked = deriveTileText([hubLimited('usb:5-2.1.1', {dataRateIgnored: true})]);
+    check('a marked hub-limited device gives no hint',
+        hintMarked.subtitle !== HINT1 && hintMarked.title === 'USB 5Gbps');
+    const hintUnmarked = deriveTileText([hubLimited('usb:5-2.1.1')]);
+    check('the same device unmarked gives the singular hint',
+        hintUnmarked.title === 'USB' && hintUnmarked.subtitle === HINT1);
+    const oneOfTwo = deriveTileText([hubLimited('usb:5-2.1.1', {dataRateIgnored: true}),
+        hubLimited('usb:5-2.1.2')]);
+    check('two hub-limited devices with one marked give the singular hint',
+        oneOfTwo.title === 'USB' && oneOfTwo.subtitle === HINT1);
+}
+
+// The tracer: a raw wire entry through the real store, ignored and restored.
+print('# DeviceStore.setRateIgnores — the ignore set reaches tileText');
+{
+    const v = (type, value) => new GLib.Variant(type, value);
+    // A raw entry exactly as makeProxyWrapper hands it over.
+    const raw = v('(ssssssa{sv})', [
+        'usb:5-2', 'usb_device', 'connected', 'USB LAN', '', '', {
+            identity: v('a{sv}', {
+                vendor_id:  v('u', 0x0bda),
+                product_id: v('u', 0x8153),
+                serial:     v('s', 'ABC123'),
+            }),
+            link: v('a{sv}', {
+                speed_mbps:         v('u', 480),
+                capable_speed_mbps: v('u', 5000),
+            }),
+            verdicts: v('aa{sv}', [{
+                family:   v('s', 'data_rate'),
+                code:     v('s', 'degraded'),
+                severity: v('s', 'warning'),
+                facts:    v('a{sv}', {}),
+            }]),
+        },
+    ]).deepUnpack();
+
+    const store = new DeviceStore();
+    store.setDaemonRunning(true);
+    store.setDevices([raw]);
+    check('the degraded device reads "Slow USB link"',
+        store.tileText.title === 'Slow USB link');
+
+    let emitted = 0;
+    store.connect('changed', () => emitted++);
+
+    store.setRateIgnores(new Set(['0bda:8153:ABC123']));
+    check('ignoring its key emits changed once', emitted === 1);
+    check('the ignored device no longer reads "Slow USB link"',
+        store.tileText.title !== 'Slow USB link');
+
+    store.setRateIgnores(new Set(['0bda:8153:ABC123']));
+    check('the same set again emits nothing', emitted === 1);
+
+    store.setRateIgnores('junk');
+    check('a non-Set clears the set and emits once', emitted === 2);
+    check('cleared, it reads "Slow USB link" again',
+        store.tileText.title === 'Slow USB link');
+
+    store.setRateIgnores(new Set(['0bda:8153:ABC123']));
+    check('the store data stays wire-pure (no marker on store.devices)',
+        store.devices[0].dataRateIgnored === undefined);
+    const copy = store.rateIgnoreKeys;
+    copy.add('ffff:ffff');
+    copy.delete('0bda:8153:ABC123');
+    check('rateIgnoreKeys returns a copy',
+        store.rateIgnoreKeys.has('0bda:8153:ABC123') && !store.rateIgnoreKeys.has('ffff:ffff'));
+    const input = new Set(['1111:2222']);
+    store.setRateIgnores(input);
+    input.add('3333:4444');
+    check('setRateIgnores copies its input', !store.rateIgnoreKeys.has('3333:4444'));
 }
 
 // --- Summary ----------------------------------------------------------------
