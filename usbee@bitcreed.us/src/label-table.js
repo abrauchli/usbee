@@ -85,6 +85,24 @@ const LABEL_SPECS = [
     // Translators: a workaround the Linux kernel applies to this specific
     // device. The values are kernel identifiers and are NOT translated.
     ['kernel.quirks',            () => _('Kernel workaround')],
+
+    // The battery block on a Type-C port (Phase 6, CHG-01). The summary
+    // row composes capacity, status and name, so only one key carries its
+    // label, as power.contract_mv carries the composite PD row's.
+    // Translators: the laptop battery's summary row, e.g. "80%, charging
+    // (BAT0)".
+    ['battery.capacity_pct',     () => _('Battery')],
+    // Translators: the battery charge window set in firmware, e.g. "starts
+    // at 75%, stops at 80%".
+    ['battery.charge_end_threshold_pct', () => _('Charge thresholds')],
+    // Translators: the kernel's battery charge behavior setting, e.g.
+    // "automatic" or "charging inhibited".
+    ['battery.charge_behaviour', () => _('Charge behavior')],
+    // Translators: the battery's charging algorithm, e.g. "fast" or "long
+    // life".
+    ['battery.charge_type',      () => _('Charge type')],
+    // Translators: whether the laptop's mains adapter is connected.
+    ['battery.ac_online',        () => _('AC power')],
 ];
 
 // Every key this build can label. Compared against property-policy.js's
@@ -220,6 +238,37 @@ function valueTable() {
                 ['gen2x2', _('Gen 2x2')],
                 ['gen3x1', _('Gen 3x1')],
                 ['gen3x2', _('Gen 3x2')],
+            ])],
+            // Design spec table 4.26. `unknown` stays unmapped: the battery
+            // block omits it (src/charging-policy.js).
+            ['battery.status', new Map([
+                ['charging',     _('charging')],
+                ['discharging',  _('discharging')],
+                ['not_charging', _('not charging')],
+                // Translators: battery status, the battery is fully charged.
+                ['full',         _('full')],
+            ])],
+            // Design spec table 4.27.
+            ['battery.charge_behaviour', new Map([
+                // Translators: battery charge behavior, the firmware decides.
+                ['auto',                 _('automatic')],
+                ['inhibit_charge',       _('charging inhibited')],
+                ['inhibit_charge_awake', _('charging inhibited while awake')],
+                ['force_discharge',      _('forced discharge')],
+            ])],
+            // Design spec table 4.28.
+            ['battery.charge_type', new Map([
+                ['trickle',   _('trickle')],
+                ['fast',      _('fast')],
+                // Translators: battery charge type, the normal charging
+                // algorithm (neither fast nor trickle).
+                ['standard',  _('standard')],
+                ['adaptive',  _('adaptive')],
+                ['custom',    _('custom')],
+                ['long_life', _('long life')],
+                // Translators: battery charge type, the battery is bypassed
+                // and the laptop runs from the adapter.
+                ['bypass',    _('bypass')],
             ])],
         ]);
     }

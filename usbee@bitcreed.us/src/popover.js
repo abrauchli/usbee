@@ -26,6 +26,7 @@ import {buildEmptyStateItem, buildEmptyStateDetailsItem,
     buildDaemonNotInstalledItem, buildDaemonOutOfDateItem,
     buildDaemonTooNewItem, buildServiceNotSetUpItem} from './empty-state.js';
 import {hasIssue, formatVolts, formatAmps, formatWatts} from './device-store.js';
+import {batteryRowParts} from './charging-policy.js';
 import {iconForDevice} from './device-icon.js';
 import {formatValueForKey, labelForKey} from './label-table.js';
 import {dataLinkForPort, deriveAltMode, deriveHubInfo, deriveLinkInfo,
@@ -186,9 +187,13 @@ function visibleDevices(store, flags) {
  * headline must still resolve for the culprit sentence, the tree-top walk
  * and the Type-C port's data-link lookup (consumer spec sections 6 and 7).
  *
+ * `battery` is the Features gate for the battery block (CHG-01): whether
+ * the running daemon lists `battery`, never a version check.
+ *
  * @param {DeviceStore} store
  * @param {object} flags  readFilterFlags() result.
- * @returns {{showTech: boolean, showHubs: boolean, byId: Map<string, object>}}
+ * @returns {{showTech: boolean, showHubs: boolean, battery: boolean,
+ *   byId: Map<string, object>}}
  */
 function buildRenderContext(store, flags) {
     const byId = new Map();
@@ -196,7 +201,12 @@ function buildRenderContext(store, flags) {
         if (typeof device?.id === 'string')
             byId.set(device.id, device);
     }
-    return {showTech: flags.showTech, showHubs: flags.showHubs, byId};
+    return {
+        showTech: flags.showTech,
+        showHubs: flags.showHubs,
+        battery: store.hasFeature('battery'),
+        byId,
+    };
 }
 
 /**
@@ -764,6 +774,8 @@ function rowFingerprint(device, ctx) {
         return JSON.stringify({
             device,
             showTech: ctx.showTech,
+            // The Features gate: a row repaints when it changes.
+            battery: ctx.battery,
             showHubs: ctx.showHubs,
             topo:     deriveTopologyInfo(device, ctx.byId),
             dataLink: device.category === 'typec_port'
@@ -957,6 +969,9 @@ function populateDeviceRowMenu(row, device, ctx) {
         }
     }
 
+    // The laptop battery on a Type-C port, gated on Features (CHG-01).
+    buildBatteryBlock(detailBox, device, ctx);
+
     // The cable data limit of a Type-C port, from the `data_link` verdict
     // that lives on the entry attached to it. Neutral, not amber, matching
     // the row v2.11.0 rendered (Plan 05-06 inferred decision).
@@ -1023,6 +1038,93 @@ function populateDeviceRowMenu(row, device, ctx) {
     buildPropertyLoop(detailBox, device, ctx);
 
     row.menu.addMenuItem(detailItem);
+}
+
+/**
+ * The battery block of a Type-C port (Phase 6, CHG-01): a "Battery" summary
+ * row composed from capacity, status and name, then one row per present
+ * detail (charge thresholds, charge behavior, charge type, AC power).
+ *
+ * Shows only when the daemon lists `battery` in Features (`ctx.battery`)
+ * and the entry carries a `battery` section; src/charging-policy.js
+ * batteryRowParts makes every presence and validity decision, so a missing
+ * or invalid key is omitted here, never shown as 0. Display only: no tier,
+ * verdict or notification derives from it. Every value reaches St through
+ * buildPropertyRow, as plain `.text`, never markup.
+ *
+ * @param {St.BoxLayout} detailBox
+ * @param {object} device  Unpacked store entry.
+ * @param {object} ctx  buildRenderContext() result.
+ */
+function buildBatteryBlock(detailBox, device, ctx) {
+    const parts = batteryRowParts(device, ctx.battery);
+    if (parts === null) return;
+
+    const status = parts.status === null
+        ? null : formatValueForKey('battery.status', parts.status);
+    let phrase = null;
+    if (parts.capacityPct !== null && status !== null) {
+        // Translators: battery charge level then status, e.g. "80%, not
+        // charging". %d is the percentage, %s the status.
+        phrase = _('%d%%, %s').format(parts.capacityPct, status);
+    } else if (parts.capacityPct !== null) {
+        // Translators: battery charge level, e.g. "80%".
+        phrase = _('%d%%').format(parts.capacityPct);
+    } else {
+        phrase = status;
+    }
+    let summary = phrase;
+    if (parts.name !== null) {
+        // Translators: the battery summary then the battery's kernel name,
+        // e.g. "80%, not charging (BAT0)".
+        summary = phrase === null ? parts.name : _('%s (%s)').format(phrase, parts.name);
+    }
+    if (summary !== null) {
+        detailBox.add_child(buildPropertyRow(
+            labelForKey('battery.capacity_pct'), summary, device.category));
+    }
+
+    let thresholds = null;
+    if (parts.startPct !== null && parts.endPct !== null) {
+        // Translators: the battery charge window, e.g. "starts at 75%, stops
+        // at 80%". The first %d is where charging starts, the second where
+        // it stops.
+        thresholds = _('starts at %d%%, stops at %d%%').format(parts.startPct, parts.endPct);
+    } else if (parts.endPct !== null) {
+        // Translators: the battery charge limit, e.g. "stops at 80%".
+        thresholds = _('stops at %d%%').format(parts.endPct);
+    } else if (parts.startPct !== null) {
+        // Translators: the level below which the battery starts charging,
+        // e.g. "starts at 75%".
+        thresholds = _('starts at %d%%').format(parts.startPct);
+    }
+    if (thresholds !== null) {
+        detailBox.add_child(buildPropertyRow(
+            labelForKey('battery.charge_end_threshold_pct'), thresholds,
+            device.category));
+    }
+
+    if (parts.behaviour !== null) {
+        detailBox.add_child(buildPropertyRow(
+            labelForKey('battery.charge_behaviour'),
+            formatValueForKey('battery.charge_behaviour', parts.behaviour),
+            device.category));
+    }
+    if (parts.chargeType !== null) {
+        detailBox.add_child(buildPropertyRow(
+            labelForKey('battery.charge_type'),
+            formatValueForKey('battery.charge_type', parts.chargeType),
+            device.category));
+    }
+    if (parts.acOnline !== null) {
+        detailBox.add_child(buildPropertyRow(
+            labelForKey('battery.ac_online'),
+            // Translators: AC power row value, the mains adapter is plugged in.
+            parts.acOnline ? _('connected')
+                // Translators: AC power row value, no mains adapter.
+                : _('not connected'),
+            device.category));
+    }
 }
 
 /**

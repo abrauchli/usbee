@@ -109,6 +109,18 @@ export const DEDICATED_KEYS = new Set([
     // Captions under the device row (Plan 05-06).
     'topology.via',
     'topology.hub_depth_external',
+    // Battery block (Phase 6, CHG-01): rendered only by the popover's
+    // battery rows, gated on Features. Without these the keys are unknown,
+    // hence technical, and would print raw beside the block, or raw with
+    // the feature off (RESEARCH Pitfall 3).
+    'battery.name',
+    'battery.status',
+    'battery.capacity_pct',
+    'battery.charge_end_threshold_pct',
+    'battery.charge_start_threshold_pct',
+    'battery.charge_behaviour',
+    'battery.charge_type',
+    'battery.ac_online',
 ]);
 
 /**
