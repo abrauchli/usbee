@@ -28,7 +28,8 @@ import {buildEmptyStateItem, buildEmptyStateDetailsItem,
 import {hasIssue, formatVolts, formatAmps, formatWatts} from './device-store.js';
 import {batteryRowParts, nonPdPowerMode, trustedPower} from './charging-policy.js';
 import {iconForDevice} from './device-icon.js';
-import {gateEntries, kindFlags, networkRowParts} from './entry-kinds.js';
+import {displayRowParts, gateEntries, kindFlags, networkRowParts}
+    from './entry-kinds.js';
 import {formatValueForKey, labelForKey} from './label-table.js';
 import {dataLinkForPort, deriveAltMode, deriveHubInfo, deriveLinkInfo,
     deriveTopologyInfo, formatRate, isBuiltInDevice, maxPdoIndex,
@@ -36,7 +37,8 @@ import {dataLinkForPort, deriveAltMode, deriveHubInfo, deriveLinkInfo,
 import {isTechnicalKey, shouldRenderProperty, shouldRenderPropertyValue}
     from './property-policy.js';
 import {chargingRowText, dataLinkRowText, dataRateCulpritText,
-    networkLinkRowText, trustFlagText} from './verdict-text.js';
+    displayVerdictText, formatMode, networkLinkRowText, trustFlagText}
+    from './verdict-text.js';
 import {flattenSections, verdictOf} from './wire-unpack.js';
 
 // The trust flags the trust row names, in the order it names them, so
@@ -991,6 +993,10 @@ function populateDeviceRowMenu(row, device, ctx) {
     // A USB network adapter's own link, gated on Features (NET-01).
     buildNetworkBlock(detailBox, device, ctx);
 
+    // A monitor's connector, modes and display verdict, gated on Features
+    // (DSP-01, DSP-03).
+    buildDisplayBlock(detailBox, device, ctx);
+
     // Charging rows from the daemon's `charging` verdict — rendered before
     // the property loop so the most actionable info sits at the top. The
     // verdict's severity alone decides the amber (design spec 7.1).
@@ -1174,6 +1180,70 @@ function buildNetworkBlock(detailBox, device, ctx) {
         detailBox.add_child(buildPropertyRow(
             // Translators: row label for a network adapter's error counters.
             _('Errors'), errors, device.category));
+    }
+}
+
+/**
+ * The display block of a monitor (Phase 7, DSP-01, DSP-03): Connector, PnP
+ * ID, Top mode and Live mode rows, then the `display` verdict as a "Display"
+ * row with a "Detail" row for the DisplayPort lane count.
+ *
+ * Shows only when the daemon lists `display` in Features (`ctx.kinds`) and
+ * the entry carries a `display` section; src/entry-kinds.js displayRowParts
+ * makes every presence and validity decision, so a missing or invalid key is
+ * omitted here, never shown as 0 (D-06). The Live mode row shows the live
+ * figures when they were read, else the neutral live-mode status. All four
+ * display codes are info or notice: neutral rows, never amber. The headline
+ * stays the row title through the existing path (D-09); every value reaches
+ * St through buildPropertyRow, as plain `.text`, never markup.
+ *
+ * @param {St.BoxLayout} detailBox
+ * @param {object} device  Gated store entry.
+ * @param {object} ctx  buildRenderContext() result.
+ */
+function buildDisplayBlock(detailBox, device, ctx) {
+    const parts = displayRowParts(device, ctx.kinds);
+    if (parts === null) return;
+
+    const addRow = (key, value) => {
+        if (typeof value === 'string' && value !== '')
+            detailBox.add_child(buildPropertyRow(key, value, device.category));
+    };
+
+    const typeLabel = parts.connectorType === null ? null
+        : formatValueForKey('display.connector_type', parts.connectorType);
+    let connector = parts.connector ?? typeLabel;
+    if (parts.connector !== null && typeLabel !== null) {
+        // Translators: a display connector then its type, e.g. "DP-1
+        // (DisplayPort)".
+        connector = _('%s (%s)').format(parts.connector, typeLabel);
+    }
+    addRow(_('Connector'), connector);
+
+    // Translators: row label for a monitor's three-letter manufacturer code
+    // from its EDID (Plug and Play ID), e.g. "SAM".
+    addRow(_('PnP ID'), parts.pnpId);
+
+    // Translators: row label for the best mode a monitor reports in its
+    // EDID, e.g. "3840x2160 @ 60 Hz".
+    addRow(_('Top mode'),
+        formatMode(parts.maxWidth, parts.maxHeight, parts.maxRefreshHz));
+
+    let liveMode = null;
+    if (parts.liveModeStatus === 'read')
+        liveMode = formatMode(parts.liveWidth, parts.liveHeight, parts.liveRefreshHz);
+    else if (parts.liveModeStatus !== null)
+        liveMode = formatValueForKey('display.live_mode_status', parts.liveModeStatus);
+    // Translators: row label for the mode a monitor is driven at right now.
+    addRow(_('Live mode'), liveMode);
+
+    const verdict = displayVerdictText(verdictOf(device, 'display'));
+    if (verdict !== null && verdict.value !== null) {
+        // Translators: row label for what USBee concluded about a monitor's
+        // mode, e.g. "Running at the top mode the monitor supports".
+        addRow(_('Display'), verdict.value);
+        if (verdict.detail !== null)
+            addRow(_('Detail'), verdict.detail);
     }
 }
 

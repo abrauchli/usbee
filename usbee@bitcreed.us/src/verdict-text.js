@@ -34,6 +34,7 @@ import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js'
 
 import {KNOWN_CHARGING_CODES, chargeThresholds, token} from './charging-policy.js';
 import {formatAmps, formatWatts} from './device-store.js';
+import {formatRefresh} from './entry-kinds.js';
 import {formatValueForKey} from './label-table.js';
 import {formatRate} from './link-verdict.js';
 
@@ -337,6 +338,112 @@ export function networkLinkRowText(base, verdict, headlineOf) {
     default:
         return {value: base, detail: daemonText(verdict.summary)};
     }
+}
+
+/**
+ * A display mode as "3840x2160 @ 60 Hz" (D-07), or "3840x2160" when the
+ * refresh rate is unknown.
+ *
+ * @param {*} width  Horizontal pixel count.
+ * @param {*} height  Vertical pixel count.
+ * @param {*} hz  Refresh rate in hertz.
+ * @returns {string}  '' unless width and height are positive integers.
+ */
+export function formatMode(width, height, hz) {
+    if (!Number.isInteger(width) || width <= 0
+        || !Number.isInteger(height) || height <= 0)
+        return '';
+    const refresh = formatRefresh(hz);
+    return refresh !== null
+        // Translators: a display mode. The two %d are the width and height
+        // in pixels, %s the refresh rate in hertz, e.g. "3840x2160 @ 60 Hz".
+        ? _('%dx%d @ %s Hz').format(width, height, refresh)
+        // Translators: a display mode without a known refresh rate. The two
+        // %d are the width and height in pixels, e.g. "3840x2160".
+        : _('%dx%d').format(width, height);
+}
+
+// The mode named by the `<prefix>_width_px`, `<prefix>_height_px` and
+// `<prefix>_refresh_hz` facts, or '' when the size is unknown.
+function modeFact(facts, prefix) {
+    return formatMode(numberFact(facts, `${prefix}_width_px`),
+        numberFact(facts, `${prefix}_height_px`),
+        numberFact(facts, `${prefix}_refresh_hz`));
+}
+
+/**
+ * The popover's "Display" row of a monitor, from the daemon's `display`
+ * verdict (DSP-01, DSP-03, D-07, D-08). The sentence is built from the code
+ * and its facts, never from the daemon's summary. All four known codes are
+ * info or notice, so the caller renders them neutrally, never amber.
+ *
+ * - `fine`: the monitor runs at its top mode.
+ * - `below_monitor_maximum`: the live mode is below the monitor's top mode.
+ * - `adapter_limit`: an adapter caps the mode; culprit `adapter` names it,
+ *   any other culprit stays neutral.
+ * - both below-top codes: the detail names the DisplayPort lane count from
+ *   the `dp_lanes` fact.
+ * - `unknown_mode`: the live mode could not be read.
+ * - any other code: the daemon summary verbatim, the plain-text fallback
+ *   this file allows for codes it does not know (DSP-04).
+ *
+ * @param {?object} verdict  The `display` verdict, plain JS.
+ * @returns {?{value: ?string, detail: ?string}}  null when there is no
+ *   verdict; `value` is null only for an unknown code without a summary.
+ */
+export function displayVerdictText(verdict) {
+    if (verdict === null || typeof verdict !== 'object') return null;
+    const facts = factsOf(verdict);
+    const top = modeFact(facts, 'max');
+    const live = modeFact(facts, 'live');
+    const bothModes = top !== '' && live !== '';
+
+    let value;
+    switch (verdict.code) {
+    case 'fine':
+        value = _('Running at the top mode the monitor supports');
+        return {value, detail: null};
+    case 'below_monitor_maximum':
+        value = bothModes
+            // Translators: the first %s is the display's current mode, the
+            // second its top mode, e.g. "Running at 2560x1440 @ 60 Hz,
+            // below the 3440x1440 @ 100 Hz the monitor supports".
+            ? _('Running at %s, below the %s the monitor supports').format(live, top)
+            : _('Running below the top mode the monitor supports');
+        break;
+    case 'adapter_limit':
+        if (!bothModes) {
+            value = _('Running below the top mode the monitor supports');
+        } else if (verdict.culprit === 'adapter') {
+            // Translators: the first %s is the display's current mode, the
+            // second its top mode, e.g. "The adapter limits this display to
+            // 2560x1440 @ 99.98 Hz; the monitor supports 3440x1440 @ 100 Hz".
+            value = _('The adapter limits this display to %s; the monitor supports %s')
+                .format(live, top);
+        } else {
+            // Translators: the first %s is the display's current mode, the
+            // second its top mode, e.g. "Limited to 2560x1440 @ 60 Hz; the
+            // monitor supports 3440x1440 @ 100 Hz".
+            value = _('Limited to %s; the monitor supports %s').format(live, top);
+        }
+        break;
+    case 'unknown_mode':
+        value = _('Current mode not known');
+        return {value, detail: null};
+    default:
+        return {value: daemonText(verdict.summary), detail: null};
+    }
+
+    const lanes = numberFact(facts, 'dp_lanes');
+    let detail = null;
+    if (lanes === 1)
+        // Translators: the picture travels over a single DisplayPort lane.
+        detail = _('DisplayPort on 1 lane');
+    else if (Number.isInteger(lanes) && lanes > 1)
+        // Translators: how many DisplayPort lanes carry the picture, e.g.
+        // "DisplayPort on 2 lanes".
+        detail = _('DisplayPort on %d lanes').format(lanes);
+    return {value, detail};
 }
 
 /**

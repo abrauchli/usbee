@@ -4,8 +4,9 @@
 // The decisions behind the entry kinds Phase 7 adds (KIND-01): which
 // Features name each new kind, section, key and verdict family needs, the
 // one gate that drops whatever the running daemon does not list, and the
-// parts of a USB network adapter's link row (NET-01), over Devices6 entries
-// as src/wire-unpack.js leaves them.
+// parts of the rows each new kind renders: a USB network adapter's link
+// (NET-01) and a monitor's connector and modes (DSP-01), over Devices6
+// entries as src/wire-unpack.js leaves them.
 //
 // Why a separate module: popover.js, label-table.js and device-store.js
 // import gnome-shell's extension resource for gettext, so they cannot load
@@ -79,6 +80,17 @@ function text(value) {
 // A non-negative integer, else null.
 function count(value) {
     return Number.isInteger(value) && value >= 0 ? value : null;
+}
+
+// A positive integer, else null (a pixel count of 0 is no reading).
+function positiveInt(value) {
+    return Number.isInteger(value) && value > 0 ? value : null;
+}
+
+// A finite number above 0, else null.
+function positive(value) {
+    return typeof value === 'number' && Number.isFinite(value) && value > 0
+        ? value : null;
 }
 
 /**
@@ -262,4 +274,68 @@ export function networkRowParts(device, flags) {
     const linkDown = fields.carrier === false
         || (fields.operstate !== null && fields.operstate !== 'up');
     return {...fields, linkDown};
+}
+
+/**
+ * A refresh rate as the number part of "60 Hz" (D-07): at most two
+ * decimals, trailing zeros and a trailing dot dropped, so 60 reads "60",
+ * 59.951 reads "59.95" and 99.98 reads "99.98". A number, not prose, so no
+ * gettext here; the caller adds the unit.
+ *
+ * @param {*} hz  Refresh rate in hertz (type d on the wire).
+ * @returns {?string}  null unless a finite number above 0.
+ */
+export function formatRefresh(hz) {
+    if (positive(hz) === null) return null;
+    return hz.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+}
+
+/**
+ * The parts of a monitor's rows (DSP-01, DSP-04, D-06, D-07).
+ *
+ * Every field is null when its key is absent or invalid:
+ * - `connector`, `pnpId`: non-empty strings (`display.connector`, e.g.
+ *   "DP-1"; `display.pnp_id`, e.g. "SAM")
+ * - `connectorType`, `liveModeStatus`: tokens (`display.connector_type`,
+ *   `display.live_mode_status`), non-empty and not `unknown`; an
+ *   unrecognized token is kept verbatim (DSP-04)
+ * - `maxWidth`, `maxHeight`, `liveWidth`, `liveHeight`: positive integer
+ *   pixel counts (`display.max_width_px` and so on)
+ * - `maxRefreshHz`, `liveRefreshHz`: finite numbers above 0
+ *   (`display.max_refresh_hz`, `display.live_refresh_hz`)
+ *
+ * The three live values need the `drm` flag. The gate already strips them
+ * without it; this is the second line of defense against a hand-built
+ * entry. `liveModeStatus` is kept either way (without `drm` the daemon
+ * sends `feature_disabled`, which reads neutrally, D-01).
+ *
+ * Never throws.
+ *
+ * @param {*} device  A gated store entry.
+ * @param {*} flags  kindFlags() result.
+ * @returns {?{connector: ?string, connectorType: ?string, pnpId: ?string,
+ *   maxWidth: ?number, maxHeight: ?number, maxRefreshHz: ?number,
+ *   liveModeStatus: ?string, liveWidth: ?number, liveHeight: ?number,
+ *   liveRefreshHz: ?number}}  null without the `display` flag or without a
+ *   `display` section.
+ */
+export function displayRowParts(device, flags) {
+    if (!isDict(flags) || flags.display !== true) return null;
+    if (!isDict(device)) return null;
+    const display = device.sections?.display;
+    if (!isDict(display)) return null;
+
+    const live = flags.drm === true;
+    return {
+        connector:      text(display.connector),
+        connectorType:  token(display.connector_type),
+        pnpId:          text(display.pnp_id),
+        maxWidth:       positiveInt(display.max_width_px),
+        maxHeight:      positiveInt(display.max_height_px),
+        maxRefreshHz:   positive(display.max_refresh_hz),
+        liveModeStatus: token(display.live_mode_status),
+        liveWidth:      live ? positiveInt(display.live_width_px) : null,
+        liveHeight:     live ? positiveInt(display.live_height_px) : null,
+        liveRefreshHz:  live ? positive(display.live_refresh_hz) : null,
+    };
 }
