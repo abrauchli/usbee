@@ -6,10 +6,10 @@ current_phase: 5
 current_phase_name: Migration core
 status: verifying
 stopped_at: Phase 8 complete, ready to verify Phase 5
-last_updated: "2026-12-09T04:58:20.064Z"
+last_updated: "2026-12-09T23:31:18.718Z"
 last_activity: 2026-12-09
 last_activity_desc: Phase 8 complete, transitioned to Phase 5
-state_head: 2d6ff85957f6406e1367112caf7b8afeb729a07b
+state_head: cf140c5f1e846ae5a0fc5d0a0254b816d5b2cd72
 progress:
   total_phases: 4
   completed_phases: 1
@@ -205,6 +205,7 @@ Consumer spec section 10 steps 1-10 give the dependency order for the plans insi
 | 261209-l9j | Quick batch item task-2 (usbee verdict color/hint/ignore) | 2026-12-09 | 0a2fcbd | .planning/quick/261209-l9j-task-2-tile-hint-for-actionable-slowness-in-src-link-verdict |
 | 261209-l9k | Quick batch item task-3 (usbee verdict color/hint/ignore) | 2026-12-09 | d1da512 | .planning/quick/261209-l9k-task-3-per-device-ignore-speed-mismatch-switch-add-a-per-dev |
 | 261209-l9l | Quick batch item task-4 (usbee verdict color/hint/ignore) | 2026-12-09 | 35a745e | .planning/quick/261209-l9l-task-4-forward-compatible-bandwidth-sensitive-fact-a-paralle |
+| fast | Shorten the tile's slow-device hint to '%d slow device(s)' so it is not ellipsized | 2026-12-09 | cf140c5 | — |
 
 ---
 *State initialized: 2026-05-11 after roadmap creation*
