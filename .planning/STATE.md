@@ -5,16 +5,16 @@ milestone_name: Devices6 (in progress)
 current_phase: 7
 current_phase_name: New entry kinds
 status: executing
-stopped_at: Completed 07-01-PLAN.md
-last_updated: "2026-12-09T03:00:37.858Z"
+stopped_at: Completed 07-02-PLAN.md
+last_updated: "2026-12-09T03:08:12.201Z"
 last_activity: 2026-12-08
 last_activity_desc: Phase 6 execution started
-state_head: d09b782f4e673b38fe90f8962735d2e12da3c879
+state_head: dd314652a6cfb16292bb5c78fd019fb129fb315e
 progress:
   total_phases: 4
   completed_phases: 0
   total_plans: 13
-  completed_plans: 10
+  completed_plans: 11
   percent: 0
 ---
 
@@ -32,10 +32,10 @@ progress:
 
 ## Current Position
 
-Phase: 7 (New entry kinds) — READY TO EXECUTE
-Plan: 2 of 2
-Status: Ready to execute
-Last activity: 2026-12-08 — Phase 6 execution started
+Phase: 7 (New entry kinds) — EXECUTING
+Plan: 3 of 4 (07-01, 07-02 complete)
+Status: Executing
+Last activity: 2026-12-09 — Completed 07-02 (renumber coalescing, KIND-02)
 
 Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 
@@ -64,6 +64,7 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 | Phase 06 P01 | 7min | 3 tasks | 11 files |
 | Phase 06 P02 | 5min | 3 tasks | 13 files |
 | Phase 7 P01 | 9min | 3 tasks | 10 files |
+| Phase 7 P02 | 6min | 2 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -113,8 +114,8 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 
 ## Session Continuity
 
-**Last session:** 2026-12-09T03:00:37.562Z
-**Stopped at:** Completed 07-01-PLAN.md
+**Last session:** 2026-12-09T03:08:11.918Z
+**Stopped at:** Completed 07-02-PLAN.md
 **Resume file:** None
 
 ### Latest Session
@@ -239,6 +240,10 @@ Consumer spec section 10 steps 1-10 give the dependency order for the plans insi
 - [Phase 7]: 07-01: usb_link_limits and below_adapter_maximum are notices counted in hasLinkIssue (row border, sort, header); tile Tier 0 stays warning-only
 - [Phase 7]: 07-01: Ethernet link wording uses formatRate over usb_speed_mbps ('limited by the 480 Mb/s USB link'); no USB version names
 - [Phase 7]: 07-01: D-04/D-11 detail tier read as the technical tier; No link when carrier false or operstate not up
+- [Phase 7]: 07-02 identity key: display = pnp_id + headline; Thunderbolt = vendor_id + (product, else headline); two non-empty parts or no coalescing; NUL-joined; never id or tb_route (inferred)
+- [Phase 7]: 07-02 onEntriesRemoved stays immediate for held removed events; open notifications and mutes move via onDevicesReconnected on a pair (inferred)
+- [Phase 7]: 07-02 a removed root missing from the pre-refetch store, or a same-kind re-offer, toasts at once (inferred)
+- [Phase 7]: 07-02 the renumber hold is dbus-client's only GLib timeout, registered with the SignalRegistry; vanish clears every hold
 
 ## Deferred Verification
 
