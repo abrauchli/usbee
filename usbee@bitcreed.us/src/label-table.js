@@ -103,6 +103,41 @@ const LABEL_SPECS = [
     ['battery.charge_type',      () => _('Charge type')],
     // Translators: whether the laptop's mains adapter is connected.
     ['battery.ac_online',        () => _('AC power')],
+
+    // Phase 7 keys (KIND-01, D-04, D-07, D-11).
+    // Translators: a network adapter's interface name, e.g. "enp0s20f0u1".
+    ['network.ifname',           () => _('Interface')],
+    // Translators: the fastest link rate the network adapter supports.
+    ['network.adapter_max_mbps', () => _('Adapter maximum')],
+    // Translators: the version of a monitor's EDID data block, e.g. "1.4".
+    ['display.edid_version',     () => _('EDID version')],
+    // Translators: the fastest data rate the computer's own port supports.
+    ['link.host_max_mbps',       () => _('Host maximum')],
+    // Translators: the fastest data rate the cable supports.
+    ['link.cable_max_mbps',      () => _('Cable maximum')],
+    // Translators: the kernel's address of a Thunderbolt router in the
+    // chain, a technical identifier.
+    ['topology.tb_route',        () => _('Thunderbolt route')],
+    // Translators: how many Thunderbolt routers deep the device sits.
+    ['topology.tb_depth',        () => _('Thunderbolt depth')],
+    // Translators: how many lanes of the USB-C port carry DisplayPort.
+    ['typec.dp_lanes',           () => _('DisplayPort lanes')],
+    // Translators: the DisplayPort alt mode pin assignment letter, e.g. "C".
+    ['typec.dp_pin_assignment',  () => _('DisplayPort pin assignment')],
+    // Translators: number of receive lanes of a Thunderbolt link.
+    ['link.rx_lanes',            () => _('Receive lanes')],
+    // Translators: number of transmit lanes of a Thunderbolt link.
+    ['link.tx_lanes',            () => _('Transmit lanes')],
+    // Translators: the data rate of one receive lane.
+    ['link.rx_lane_speed_mbps',  () => _('Receive lane speed')],
+    // Translators: the data rate of one transmit lane.
+    ['link.tx_lane_speed_mbps',  () => _('Transmit lane speed')],
+    // Translators: whether the link is a direct computer-to-computer
+    // Thunderbolt connection.
+    ['link.xdomain',             () => _('Host-to-host link')],
+    // Translators: whether the Thunderbolt device has been authorized to
+    // connect.
+    ['link.authorized',          () => _('Authorized')],
 ];
 
 // Every key this build can label. Compared against property-policy.js's
@@ -147,6 +182,11 @@ const WATT_KEYS = new Set([
 const RATE_KEYS = new Set([
     'link.functional_floor_mbps',
     'link.capable_speed_mbps',
+    'network.adapter_max_mbps',
+    'link.host_max_mbps',
+    'link.cable_max_mbps',
+    'link.rx_lane_speed_mbps',
+    'link.tx_lane_speed_mbps',
 ]);
 
 // Token-valued keys: every token comes from the design spec table named in
@@ -294,6 +334,44 @@ function valueTable() {
                 ['not_present',      _('not present')],
                 // Translators: network interface state, in a test mode.
                 ['testing',          _('testing')],
+            ])],
+            // Design spec table 4.36. Translators: display connector names,
+            // normally left as they are.
+            ['display.connector_type', new Map([
+                ['displayport', _('DisplayPort')],
+                // Translators: the internal laptop panel's connector.
+                ['edp',         _('Embedded DisplayPort')],
+                ['hdmi_a',      _('HDMI')],
+                ['hdmi_b',      _('HDMI type B')],
+                ['dvi_d',       _('DVI-D')],
+                ['dvi_i',       _('DVI-I')],
+                ['vga',         _('VGA')],
+                ['usb',         _('USB')],
+            ])],
+            // Design spec table 4.35. `read` and `unknown` stay unmapped: a
+            // read mode shows as the live figures themselves.
+            ['display.live_mode_status', new Map([
+                // Translators: the monitor's current mode could not be read
+                // because usbeehive was built without DRM support.
+                ['feature_disabled', _('not read: this usbeehive build has no DRM support')],
+                // Translators: the monitor's current mode could not be read
+                // because the display device refused access.
+                ['not_permitted',    _('not read: no access to the display device')],
+                // Translators: a monitor is plugged in but nothing is shown
+                // on it.
+                ['not_driven',       _('connected, not in use')],
+                // Translators: the data came from a recorded system tree, so
+                // the live mode was never read.
+                ['not_live',         _('not read from live hardware')],
+            ])],
+            // Design spec table 4.37. D-11: the word is "class", never a
+            // marketing generation name. `unknown` stays unmapped.
+            ['link.tb_class', new Map([
+                // Translators: original Thunderbolt and Thunderbolt 2 routers.
+                ['legacy',     _('legacy class')],
+                ['gen2_class', _('Gen 2 class, 10 Gb/s per lane')],
+                ['gen3_class', _('Gen 3 class, 20 Gb/s per lane')],
+                ['gen4_class', _('Gen 4 class, 40 Gb/s per lane')],
             ])],
         ]);
     }

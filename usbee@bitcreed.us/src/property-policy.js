@@ -125,6 +125,28 @@ export const DEDICATED_KEYS = new Set([
     // trustedPower, never rendered as a row. Unknown keys otherwise print
     // raw under technical details (RESEARCH Pitfall 3).
     'power.contract_trusted',
+    // Network, display and Thunderbolt blocks (Phase 7, KIND-01, D-04,
+    // D-07, D-11): rendered only by the popover's network, display and
+    // Thunderbolt blocks, gated on Features. Without these the keys are
+    // unknown, hence technical, and would print raw.
+    'network.speed_mbps',
+    'network.duplex',
+    'network.carrier',
+    'network.operstate',
+    'network.rx_errors_count',
+    'network.tx_errors_count',
+    'display.connector',
+    'display.connector_type',
+    'display.pnp_id',
+    'display.max_width_px',
+    'display.max_height_px',
+    'display.max_refresh_hz',
+    'display.live_width_px',
+    'display.live_height_px',
+    'display.live_refresh_hz',
+    'display.live_mode_status',
+    'link.tb_generation',
+    'link.tb_class',
 ]);
 
 /**
@@ -150,6 +172,22 @@ export const GATED_KEYS = new Set([
     'topology.connect_type',
     'power.source',
     'kernel.quirks',
+    // Phase 7 (KIND-01, D-04, D-11): the adapter's interface name and
+    // maximum, the EDID version, the Thunderbolt route and depth, the lane
+    // details and the DisplayPort pin assignment. "Detail tier" in D-04 and
+    // D-11 reads as this technical tier.
+    'network.ifname',
+    'network.adapter_max_mbps',
+    'display.edid_version',
+    'topology.tb_route',
+    'topology.tb_depth',
+    'link.rx_lanes',
+    'link.tx_lanes',
+    'link.rx_lane_speed_mbps',
+    'link.tx_lane_speed_mbps',
+    'link.xdomain',
+    'link.authorized',
+    'typec.dp_pin_assignment',
 ]);
 
 /**
@@ -176,6 +214,11 @@ export const KNOWN_KEYS = new Set([
     'topology.usb_device_id',
     'power.charger_max_mw',
     'power.declared_max_ma',
+    // Phase 7: the data-link ceilings and the DisplayPort lane count
+    // (RESEARCH F3, F4; in no set before, so they printed raw).
+    'link.host_max_mbps',
+    'link.cable_max_mbps',
+    'typec.dp_lanes',
     ...GATED_KEYS,
     ...DEDICATED_KEYS,
     ...HIDDEN_KEYS,
