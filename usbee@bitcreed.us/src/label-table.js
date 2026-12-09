@@ -270,6 +270,31 @@ function valueTable() {
                 // and the laptop runs from the adapter.
                 ['bypass',    _('bypass')],
             ])],
+            // Design spec table 4.33. `unknown` stays unmapped: the
+            // Ethernet block omits it (src/entry-kinds.js).
+            ['network.duplex', new Map([
+                // Translators: Ethernet duplex, follows a link rate, e.g.
+                // "1000 Mb/s full duplex".
+                ['full', _('full duplex')],
+                ['half', _('half duplex')],
+            ])],
+            // Design spec table 4.34. Linux interface operstates; `unknown`
+            // stays unmapped.
+            ['network.operstate', new Map([
+                // Translators: network interface state, it carries traffic.
+                ['up',               _('up')],
+                // Translators: network interface state, it carries none.
+                ['down',             _('down')],
+                // Translators: network interface state, waiting for an
+                // external event such as authentication.
+                ['dormant',          _('dormant')],
+                // Translators: network interface state, the device below it
+                // is down.
+                ['lower_layer_down', _('lower layer down')],
+                ['not_present',      _('not present')],
+                // Translators: network interface state, in a test mode.
+                ['testing',          _('testing')],
+            ])],
         ]);
     }
     return _valueTable;

@@ -28,10 +28,11 @@ import {buildEmptyStateItem, buildEmptyStateDetailsItem,
 import {hasIssue, formatVolts, formatAmps, formatWatts} from './device-store.js';
 import {batteryRowParts, nonPdPowerMode, trustedPower} from './charging-policy.js';
 import {iconForDevice} from './device-icon.js';
+import {gateEntries, kindFlags, networkRowParts} from './entry-kinds.js';
 import {formatValueForKey, labelForKey} from './label-table.js';
 import {dataLinkForPort, deriveAltMode, deriveHubInfo, deriveLinkInfo,
-    deriveTopologyInfo, isBuiltInDevice, maxPdoIndex, resolveHeadline,
-    usbIdRowText, verdictStyleClass} from './link-verdict.js';
+    deriveTopologyInfo, formatRate, isBuiltInDevice, maxPdoIndex,
+    resolveHeadline, usbIdRowText, verdictStyleClass} from './link-verdict.js';
 import {isTechnicalKey, shouldRenderProperty, shouldRenderPropertyValue}
     from './property-policy.js';
 import {chargingRowText, dataLinkRowText, dataRateCulpritText,
@@ -143,12 +144,16 @@ function readFilterFlags(settings) {
  * Extracted from populateDeviceRows verbatim so both render paths agree on
  * which devices are visible and in what order.
  *
- * @param {DeviceStore} store
+ * Takes the Features-gated entries (gatedSnapshot), not the store, so an
+ * entry whose kind the daemon does not list never reaches a filter, a row
+ * or the header count (KIND-01, D-02).
+ *
+ * @param {object[]} gated  gatedSnapshot().devices.
  * @param {object} flags  readFilterFlags() result.
  * @returns {object[]}  Filtered, sorted copy — never the store's own array.
  */
-function visibleDevices(store, flags) {
-    let devices = store.devices;
+function visibleDevices(gated, flags) {
+    let devices = gated;
     if (flags.hideEmpty)
         devices = devices.filter(d => !(d.category === 'typec_port' && d.status === 'empty'));
     // Quick task 260905-b0s: a hub with an issue is shown even when hubs are
@@ -188,16 +193,21 @@ function visibleDevices(store, flags) {
  * and the Type-C port's data-link lookup (consumer spec sections 6 and 7).
  *
  * `battery` is the Features gate for the battery block (CHG-01): whether
- * the running daemon lists `battery`, never a version check.
+ * the running daemon lists `battery`, never a version check. `kinds` is the
+ * same gate for the Phase 7 entry kinds (KIND-01): kindFlags() over
+ * Features. `byId` is built from the gated entries, so a culprit sentence or
+ * a tree walk never names an entry the gate dropped.
  *
  * @param {DeviceStore} store
  * @param {object} flags  readFilterFlags() result.
+ * @param {{kinds: object, devices: object[]}} snapshot  gatedSnapshot()
+ *   result for the same pass.
  * @returns {{showTech: boolean, showHubs: boolean, battery: boolean,
- *   byId: Map<string, object>}}
+ *   kinds: object, byId: Map<string, object>}}
  */
-function buildRenderContext(store, flags) {
+function buildRenderContext(store, flags, snapshot) {
     const byId = new Map();
-    for (const device of store.devices) {
+    for (const device of snapshot.devices) {
         if (typeof device?.id === 'string')
             byId.set(device.id, device);
     }
@@ -205,8 +215,24 @@ function buildRenderContext(store, flags) {
         showTech: flags.showTech,
         showHubs: flags.showHubs,
         battery: store.hasFeature('battery'),
+        kinds: snapshot.kinds,
         byId,
     };
+}
+
+/**
+ * The store entries as the running daemon's Features allow them, read once
+ * per render pass (KIND-01, D-02). Every reader of a pass (the filters, the
+ * byId map, the rows, the header count) takes its entries from here, so no
+ * row builder needs a flag check of its own.
+ *
+ * @param {DeviceStore} store
+ * @returns {{kinds: object, devices: object[]}}  kindFlags() result and the
+ *   gateEntries() view of store.devices.
+ */
+function gatedSnapshot(store) {
+    const kinds = kindFlags(name => store.hasFeature(name));
+    return {kinds, devices: gateEntries(store.devices, kinds)};
 }
 
 /**
@@ -290,14 +316,17 @@ export function populateDeviceRows(section, store, extension) {
     clearSection(section);
 
     const flags = readFilterFlags(extension.getSettings());
-    const devices = visibleDevices(store, flags);
+    const snapshot = gatedSnapshot(store);
+    const devices = visibleDevices(snapshot.devices, flags);
 
     if (devices.length === 0) {
         // An empty list after filtering is a different fact from an empty
         // bus. Saying "No USB devices attached" when the user's own filters
         // are what emptied the list is simply false, and the Options
         // switches that caused it are one row below — so name the cause.
-        const emptiedByFilters = store.devices.length > 0;
+        // Counted on the gated list: entries the Features gate dropped are
+        // not on screen for any filter to have hidden.
+        const emptiedByFilters = snapshot.devices.length > 0;
         const placeholder = new PopupMenu.PopupMenuItem(
             emptiedByFilters
                 ? _('All devices hidden by the current filters')
@@ -318,7 +347,7 @@ export function populateDeviceRows(section, store, extension) {
     }
 
     // Build one accordion row per device and wire the single-open constraint.
-    const ctx = buildRenderContext(store, flags);
+    const ctx = buildRenderContext(store, flags, snapshot);
     const rows = [];
     for (const device of devices) {
         const row = buildDeviceRow(device, ctx);
@@ -401,14 +430,15 @@ export function updateDeviceRowsInPlace(section, store, extension) {
         return populateDeviceRows(section, store, extension);
     }
 
-    const devices = visibleDevices(store, flags);
+    const snapshot = gatedSnapshot(store);
+    const devices = visibleDevices(snapshot.devices, flags);
     if (devices.length === 0) {
         // Delegate so the "hidden by the current filters" placeholder and its
         // wording live in exactly one place.
         return populateDeviceRows(section, store, extension);
     }
 
-    const ctx = buildRenderContext(store, flags);
+    const ctx = buildRenderContext(store, flags, snapshot);
     const wanted = new Map(devices.map(d => [d.id, d]));
 
     // Remove rows whose device is no longer visible. The order is the
@@ -776,6 +806,9 @@ function rowFingerprint(device, ctx) {
             showTech: ctx.showTech,
             // The Features gate: a row repaints when it changes.
             battery: ctx.battery,
+            // The Phase 7 Features flags: a late Features re-read
+            // (applyFeatures emits 'changed') repaints the open rows (D-03).
+            kinds: ctx.kinds,
             showHubs: ctx.showHubs,
             topo:     deriveTopologyInfo(device, ctx.byId),
             dataLink: device.category === 'typec_port'
@@ -955,6 +988,9 @@ function populateDeviceRowMenu(row, device, ctx) {
     // Link speed + data_rate verdict (quick task 260905-b0s §D-1/D-3/D-4).
     buildLinkBlock(detailBox, device, link, ctx);
 
+    // A USB network adapter's own link, gated on Features (NET-01).
+    buildNetworkBlock(detailBox, device, ctx);
+
     // Charging rows from the daemon's `charging` verdict — rendered before
     // the property loop so the most actionable info sits at the top. The
     // verdict's severity alone decides the amber (design spec 7.1).
@@ -1053,6 +1089,77 @@ function populateDeviceRowMenu(row, device, ctx) {
     buildPropertyLoop(detailBox, device, ctx);
 
     row.menu.addMenuItem(detailItem);
+}
+
+/**
+ * The Ethernet block of a USB network adapter (Phase 7, NET-01): one
+ * "Ethernet" row for the adapter's own link, then an "Errors" row only when
+ * a counter is above zero.
+ *
+ * Shows only when the daemon lists `network` in Features (`ctx.kinds`) and
+ * the entry carries a `network` section; src/entry-kinds.js networkRowParts
+ * makes every presence and validity decision, so a missing or invalid key is
+ * omitted here, never shown as 0 (D-06). A down link reads "No link"; an
+ * operstate other than `up` or `down` adds its label. Every value reaches St
+ * through buildPropertyRow, as plain `.text`, never markup.
+ *
+ * @param {St.BoxLayout} detailBox
+ * @param {object} device  Gated store entry.
+ * @param {object} ctx  buildRenderContext() result.
+ */
+function buildNetworkBlock(detailBox, device, ctx) {
+    const parts = networkRowParts(device, ctx.kinds);
+    if (parts === null) return;
+
+    let value = null;
+    if (parts.linkDown) {
+        if (parts.operstate !== null && parts.operstate !== 'up'
+            && parts.operstate !== 'down') {
+            // Translators: a network adapter without link, then its
+            // interface state, e.g. "No link (dormant)".
+            value = _('No link (%s)').format(
+                formatValueForKey('network.operstate', parts.operstate));
+        } else {
+            // Translators: a network adapter's cable is unplugged or the
+            // interface is down.
+            value = _('No link');
+        }
+    } else if (parts.speedMbps !== null) {
+        const rate = formatRate(parts.speedMbps);
+        if (rate !== '') {
+            value = parts.duplex === null ? rate
+                // Translators: a link rate then the duplex, e.g. "1000 Mb/s
+                // full duplex".
+                : _('%s %s').format(rate,
+                    formatValueForKey('network.duplex', parts.duplex));
+        }
+    }
+    if (value !== null) {
+        detailBox.add_child(buildPropertyRow(
+            // Translators: row label for a USB network adapter's own link.
+            _('Ethernet'), value, device.category));
+    }
+
+    const rx = parts.rxErrors;
+    const tx = parts.txErrors;
+    if ((rx ?? 0) > 0 || (tx ?? 0) > 0) {
+        let errors;
+        if (rx !== null && tx !== null) {
+            // Translators: network error counters, e.g. "0 received, 3
+            // sent". The first %d counts receive errors, the second send
+            // errors.
+            errors = _('%d received, %d sent').format(rx, tx);
+        } else if (rx !== null) {
+            // Translators: network receive error counter, e.g. "2 received".
+            errors = _('%d received').format(rx);
+        } else {
+            // Translators: network send error counter, e.g. "3 sent".
+            errors = _('%d sent').format(tx);
+        }
+        detailBox.add_child(buildPropertyRow(
+            // Translators: row label for a network adapter's error counters.
+            _('Errors'), errors, device.category));
+    }
 }
 
 /**

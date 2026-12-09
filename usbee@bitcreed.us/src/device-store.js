@@ -21,6 +21,7 @@ import GObject from 'gi://GObject';
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {DaemonState, isAwaitingFirstSnapshot} from './daemon-status.js';
+import {gateEntries, kindFlags} from './entry-kinds.js';
 import {deriveCapabilityTile, formatRate, hasLinkIssue,
     verdictTileStyleClass} from './link-verdict.js';
 import {applyVerdictTo, moveIdsIn, replaceDeviceIn} from './store-mutations.js';
@@ -458,7 +459,11 @@ export const DeviceStore = GObject.registerClass({
             // the pill asserts an absence nobody has measured.
             if (this.awaitingFirstSnapshot)
                 return {title: _('USB'), subtitle: _('Loading…')}; // U+2026
-            return deriveTileText(this._devices);
+            // The tile reads the same Features-gated view as the popover
+            // (KIND-01, D-02): it never counts or ranks an entry, section or
+            // verdict family the running daemon does not list.
+            return deriveTileText(gateEntries(this._devices,
+                kindFlags(name => this.hasFeature(name))));
         case DaemonState.OUT_OF_DATE:
             return {title: _('USB'), subtitle: _('Daemon out of date')};
         case DaemonState.TOO_NEW:
