@@ -135,6 +135,9 @@ export const DBusClient = GObject.registerClass({
         // Bumped on every vanish, so async work begun for one daemon
         // instance cannot act after it left.
         this._lifecycle = 0;
+        // The unique bus name whose Version read is in flight, so a
+        // coincident watch-appeared + owner-notify pair reads it once.
+        this._versionReadOwner = null;
     }
 
     /**
@@ -181,15 +184,14 @@ export const DBusClient = GObject.registerClass({
                 }
                 this._proxy = proxy;
 
-                // COMPAT-01: refuse to consume a daemon older than the
-                // pinned minimum. Applied here, at proxy-construction time,
-                // and deliberately NOT in _onProxyOwnerAcquired — the
-                // proxy's cached `Version` may not have refreshed when
-                // notify::g-name-owner fires, and a fail-closed read there
-                // would strand a healthy daemon in the out-of-date state
-                // with nothing left to re-drive it.
-                if (!this._applyVersionGate()) return;
-
+                // The lifecycle handlers are wired BEFORE the version gate,
+                // whatever it decides. A daemon the gate rejects still exits
+                // and gets replaced (the out-of-date state tells the user to
+                // upgrade and restart it), and only the owner-notify handler
+                // re-drives the client onto the new instance. Returning ahead
+                // of this wiring stranded every rejected daemon's successor in
+                // "Daemon not running", or RUNNING with no signal subscribed.
+                //
                 // D-07: notify::g-name-owner handles future owner transitions
                 // in BOTH directions. A daemon restart drives owner null ->
                 // new-owner; the bus_watch_name "appeared" callback often
@@ -205,15 +207,30 @@ export const DBusClient = GObject.registerClass({
                     () => this._onProxyOwnerChanged());
                 this._registry.addSignal(this._proxy, ownerId);
 
+                // Inert while the store is not RUNNING: both handlers drop
+                // events from a daemon the gate rejected.
                 this._subscribeSignals();
 
-                this._store.setDaemonRunning(true);
-                // A new daemon instance restarts its Generation at 1, so
-                // forget the old one and fetch unconditionally (D-11).
-                this._heldGeneration = 0;
-                this._snapshotImmediate();
-                this.emit('ready');
+                // COMPAT-01: refuse to consume a daemon older than the
+                // pinned minimum. The proxy's async constructor has just
+                // loaded its properties, so the cached Version is current
+                // here. Later owners are gated in _onProxyOwnerAcquired.
+                if (!this._applyVersionGate()) return;
+
+                this._markRunning();
             });
+    }
+
+    /**
+     * Mark the daemon running and take the first snapshot of this instance.
+     * A new daemon instance restarts its Generation at 1, so the held one is
+     * forgotten and the fetch is unconditional (D-11).
+     */
+    _markRunning() {
+        this._store.setDaemonRunning(true);
+        this._heldGeneration = 0;
+        this._snapshotImmediate();
+        this.emit('ready');
     }
 
     /**
@@ -262,10 +279,12 @@ export const DBusClient = GObject.registerClass({
      * the 'daemon-too-old' signal stays parameterless and is now only a
      * repaint trigger.
      *
+     * @param {*} [daemonVersion]  The version to judge. Defaults to the
+     *   proxy's cached `Version`; the owner-acquired path passes the value
+     *   it read from the new owner.
      * @returns {boolean} true when the daemon passed the gate.
      */
-    _applyVersionGate() {
-        const daemonVersion = this._proxy?.Version;
+    _applyVersionGate(daemonVersion = this._proxy?.Version) {
         if (isVersionAtLeast(daemonVersion, MIN_USBEEHIVE_VERSION))
             return true;
         this._store.setDaemonOutOfDate(
@@ -356,22 +375,75 @@ export const DBusClient = GObject.registerClass({
 
     /**
      * Owner-acquired path for an already-constructed proxy: the daemon is
-     * (back) on the bus with a live g-name-owner. Marks the store running,
-     * resets the held generation, takes an immediate snapshot, and signals
-     * 'ready' so the tile leaves the "daemon not running" empty state.
+     * (back) on the bus with a live g-name-owner. Every new owner is a new
+     * daemon instance, possibly a different version, so it passes the
+     * version gate again before the store is marked running. That is what
+     * lets a user who upgraded an out-of-date daemon recover without
+     * reloading the extension, and what keeps a downgrade from being
+     * accepted silently.
      *
      * Idempotent: reached from both the bus_watch_name "appeared" callback
      * and the proxy's notify::g-name-owner handler, which can fire in either
-     * order on a restart. The daemonRunning guard collapses a coincident pair
-     * to a single snapshot + 'ready'. (First-ever construction takes the
-     * inline path in _onAppeared's proxy callback, not this method.)
+     * order on a restart. It acts only from STOPPED (every owner change
+     * passes through _onVanished first), and at most one version read runs
+     * per owner, so a coincident pair yields one gate decision, one snapshot
+     * and one 'ready'. (First-ever construction takes the inline path in
+     * _onAppeared's proxy callback, not this method.)
      */
     _onProxyOwnerAcquired() {
-        if (this._store.daemonRunning) return;
-        this._store.setDaemonRunning(true);
-        this._heldGeneration = 0;
-        this._snapshotImmediate();
-        this.emit('ready');
+        if (this._store.daemonState !== DaemonState.STOPPED) return;
+        const owner = this._proxy?.gNameOwner ?? null;
+        if (owner === null || this._versionReadOwner === owner) return;
+        this._versionReadOwner = owner;
+        this._readDaemonVersion(owner, version => {
+            if (this._versionReadOwner === owner) this._versionReadOwner = null;
+            // The owner left (or was replaced) while the read was in flight:
+            // the answer is about an instance that is gone. Its successor
+            // runs its own read from its own owner notify.
+            if (this._proxy?.gNameOwner !== owner) return;
+            if (this._store.daemonState !== DaemonState.STOPPED) return;
+            if (!this._applyVersionGate(version)) return;
+            this._markRunning();
+        });
+    }
+
+    /**
+     * Read the `Version` property straight from one daemon instance with an
+     * asynchronous org.freedesktop.DBus.Properties.Get (D-15: never a sync
+     * call on the Shell's main loop), so the decision never rests on a
+     * cached value that may predate the owner change. A failed read passes
+     * undefined, which the gate treats as fail-closed — the same answer a
+     * daemon that does not serve this interface generation gets.
+     *
+     * The unit-test doubles have no connection; for them the cached property
+     * is passed synchronously, which also keeps this path off the bus in
+     * bare-gjs CI.
+     *
+     * @param {string} owner  The unique bus name of the instance to ask.
+     * @param {function(*)} callback  Receives the version, or undefined.
+     */
+    _readDaemonVersion(owner, callback) {
+        const conn = this._proxy?.get_connection?.();
+        if (!conn) {
+            callback(this._proxy?.Version);
+            return;
+        }
+        conn.call(
+            owner, OBJECT_PATH,
+            'org.freedesktop.DBus.Properties', 'Get',
+            new GLib.Variant('(ss)', [INTERFACE_NAME, 'Version']),
+            new GLib.VariantType('(v)'),
+            Gio.DBusCallFlags.NONE, 2000, null,
+            (source, res) => {
+                let version;
+                try {
+                    [version] = source.call_finish(res).recursiveUnpack();
+                } catch (_e) {
+                    // Recovery strategy: fail closed through the gate.
+                    version = undefined;
+                }
+                callback(version);
+            });
     }
 
     _onVanished() {
@@ -424,6 +496,9 @@ export const DBusClient = GObject.registerClass({
      * @param {object} verdict  Plain JS, already through unpackDict.
      */
     _onVerdictChanged(id, family, change, verdict) {
+        // A daemon the version gate rejected (or one still being gated) is
+        // not consumed: its events are dropped.
+        if (!this._store.daemonRunning) return;
         this._store.applyVerdict(id, family, change, verdict);
         const dev = this._store?.devices?.find(d => d.id === id);
         // Design 8.1: a change of facts alone fires nothing, so the verdict
@@ -505,6 +580,9 @@ export const DBusClient = GObject.registerClass({
      * @param {object} detail  Plain JS, already through unpackDict.
      */
     _onDevicesChanged(generation, kind, rootId, members, detail) {
+        // Not consumed unless RUNNING, like _onVerdictChanged. The snapshot
+        // taken when the daemon is marked running covers anything dropped.
+        if (!this._store.daemonRunning) return;
         const list = Array.isArray(members) ? members : [];
         const pairs = list.filter(m => Array.isArray(m)
             && typeof m[0] === 'string' && typeof m[1] === 'string');

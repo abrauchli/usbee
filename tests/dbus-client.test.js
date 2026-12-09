@@ -197,8 +197,9 @@ function makeProxy(owner, version, {entries = [], deferred = false} = {}) {
         },
         GetDeviceRemote(id, cb) { this.getDeviceCalls.push([id, cb]); },
         // GObject notify::g-name-owner hookup; the tests drive the routing
-        // through _onProxyOwnerChanged directly.
-        connect() { return 1; },
+        // through _onProxyOwnerChanged directly, and assert it was wired.
+        connected: [],
+        connect(name) { this.connected.push(name); return 1; },
         connectSignal(name, handler) {
             const id = nextSignalId++;
             signalHandlers[name] = handler;
@@ -253,7 +254,7 @@ print('# _onProxyOwnerAcquired — marks running, idempotent');
     const store = makeStore();
     const notifier = makeNotifier();
     const client = newClient(store, notifier);
-    client._proxy = makeProxy(':1.1');
+    client._proxy = makeProxy(':1.1', '0.13.0');
     let ready = 0;
     client.connect('ready', () => ready++);
 
@@ -295,7 +296,7 @@ print('# _onProxyOwnerChanged — routes both directions, null-proxy safe');
 {
     const store = makeStore();
     const client = newClient(store);
-    client._proxy = makeProxy(':1.7');
+    client._proxy = makeProxy(':1.7', '0.13.0');
 
     client._onProxyOwnerChanged();
     check('non-null owner routes to acquired', store.daemonRunning === true);
@@ -318,7 +319,7 @@ print('# daemon restart — the regression scenario');
     const store = makeStore();
     const notifier = makeNotifier();
     const client = newClient(store, notifier);
-    client._proxy = makeProxy(null); // owner not yet propagated
+    client._proxy = makeProxy(null, '0.13.0'); // owner not yet propagated
     let ready = 0;
     client.connect('ready', () => ready++);
 
@@ -338,7 +339,7 @@ print('# daemon restart — lucky ordering (owner already live at appeared)');
 {
     const store = makeStore();
     const client = newClient(store);
-    client._proxy = makeProxy(':1.5'); // owner already propagated
+    client._proxy = makeProxy(':1.5', '0.13.0'); // owner already propagated
     let ready = 0;
     client.connect('ready', () => ready++);
 
@@ -917,7 +918,7 @@ print('# the daemon reads RUNNING before any snapshot — the flash root cause')
     // reordering cannot silently reintroduce the "0 devices" flash.
     const store = makeStore();
     const client = newClient(store);
-    client._proxy = makeProxy(':1.42');
+    client._proxy = makeProxy(':1.42', '0.13.0');
 
     client._onProxyOwnerAcquired();
     check('the store is RUNNING but still awaiting its first snapshot',
@@ -936,6 +937,146 @@ print('# the daemon reads RUNNING before any snapshot — the flash root cause')
     check('the snapshot is recorded only after it', devIdx > runIdx);
     check('the snapshot clears the awaiting state',
         store.awaitingFirstSnapshot === false);
+}
+
+// A Gio.DBusConnection double for the owner-acquired Version read. call()
+// parks each request; reply(i, res) answers it, an Error making
+// call_finish throw as the real one does.
+function makeConnection() {
+    return {
+        calls: [],
+        call(name, path, iface, method, params, _replyType, _flags, _timeout,
+            _cancellable, cb) {
+            this.calls.push({name, path, iface, method, params, cb});
+        },
+        call_finish(res) {
+            if (res instanceof Error) throw res;
+            return res;
+        },
+        reply(i, res) { this.calls[i].cb(this, res); },
+    };
+}
+
+const verdictArgs = id => [id, 'data_rate', 'raised',
+    {family: v('s', 'data_rate'), severity: v('s', 'warning')}];
+
+print('# an out-of-date daemon replaced by an upgraded one recovers (CR-01)');
+{
+    const store = makeStore();
+    const proxy = makeProxy(':1.2', '0.12.1');
+    const {client, notifier} = await appeared(proxy, {store});
+    check('the 0.12.1 daemon parks in OUT_OF_DATE',
+        store.daemonState === DaemonState.OUT_OF_DATE);
+    check('the owner handler is wired although the gate failed',
+        proxy.connected.includes('notify::g-name-owner'));
+    check('both signals are subscribed although the gate failed',
+        JSON.stringify(proxy.subscribedSignals.slice().sort())
+            === JSON.stringify(['DevicesChanged', 'VerdictChanged']));
+    check('a rejected daemon is never snapshotted', proxy.listCalls === 0);
+
+    store.calls.length = 0;
+    proxy._emit('VerdictChanged', verdictArgs('usb:1'));
+    proxy._emit('DevicesChanged', devicesChanged(3, 'added', 'usb:1',
+        [['usb:1', 'Disk']], {notable: ['b', true]}));
+    await flush();
+    check("a rejected daemon's VerdictChanged is dropped",
+        store.callsOf('applyVerdict').length === 0 && notifier.verdictCalls.length === 0);
+    check("a rejected daemon's DevicesChanged is dropped",
+        proxy.listCalls === 0 && notifier.deviceChangeCalls.length === 0);
+
+    // The user upgrades and restarts the daemon: the old owner leaves, the
+    // new one arrives, and both the watch and the owner notify fire.
+    let ready = 0;
+    client.connect('ready', () => ready++);
+    proxy.gNameOwner = null;
+    client._onProxyOwnerChanged();
+    check('the old daemon exiting returns to STOPPED',
+        store.daemonState === DaemonState.STOPPED);
+    proxy.Version = '0.13.0';
+    proxy.gNameOwner = ':1.9';
+    client._onAppeared();
+    client._onProxyOwnerChanged();
+    await flush();
+    check('the upgraded daemon is RUNNING', store.daemonState === DaemonState.RUNNING);
+    check('the coincident pair emits one ready', ready === 1);
+    check('the coincident pair takes one snapshot', proxy.listCalls === 1);
+
+    proxy._emit('DevicesChanged', devicesChanged(2, 'changed', 'usb:1',
+        [['usb:1', 'Disk']], {notable: ['b', false]}));
+    await flush();
+    check('DevicesChanged now refetches', proxy.listCalls === 2);
+    proxy._emit('VerdictChanged', verdictArgs('usb:1'));
+    check('VerdictChanged now applies', store.callsOf('applyVerdict').length === 1);
+}
+
+print('# a restart into a too-old daemon is gated again (CR-01)');
+{
+    const proxy = makeProxy(':1.3', '0.13.0');
+    const {client, store} = await appeared(proxy);
+    let tooOld = 0;
+    client.connect('daemon-too-old', () => tooOld++);
+    proxy.gNameOwner = null;
+    client._onProxyOwnerChanged();
+    proxy.Version = '0.12.1';
+    proxy.gNameOwner = ':1.4';
+    client._onAppeared();
+    client._onProxyOwnerChanged();
+    await flush();
+    check('the downgraded daemon parks in OUT_OF_DATE',
+        store.daemonState === DaemonState.OUT_OF_DATE);
+    check('with its version recorded', store.daemonVersion === '0.12.1');
+    check("'daemon-too-old' fires once for the coincident pair", tooOld === 1);
+    check('the downgraded daemon is never snapshotted', proxy.listCalls === 1);
+}
+
+print('# the owner-acquired gate reads Version from the new owner (CR-01)');
+{
+    const store = makeStore();
+    const proxy = makeProxy(':1.3', '0.13.0');
+    const {client} = await appeared(proxy, {store});
+    const conn = makeConnection();
+    proxy.get_connection = () => conn;
+
+    proxy.gNameOwner = null;
+    client._onProxyOwnerChanged();
+    proxy.Version = '0.12.1';   // a stale cached value the read must not use
+    proxy.gNameOwner = ':1.5';
+    client._onAppeared();
+    client._onProxyOwnerChanged();
+    check('one Properties.Get for the coincident pair', conn.calls.length === 1);
+    const c = conn.calls[0];
+    check('the read goes to the new owner for Devices6.Version',
+        c?.name === ':1.5' && c?.iface === 'org.freedesktop.DBus.Properties'
+        && c?.method === 'Get'
+        && JSON.stringify(c?.params?.deepUnpack()) === JSON.stringify(
+            [`org.usbeehive.Devices${IFACE_GENERATION}`, 'Version']));
+    check('not RUNNING before the reply', store.daemonState === DaemonState.STOPPED);
+    conn.reply(0, new GLib.Variant('(v)', [new GLib.Variant('s', '0.13.2')]));
+    await flush();
+    check('the read version decides, not the cached one',
+        store.daemonState === DaemonState.RUNNING);
+
+    // A reply about an owner that has already left is dropped, and its
+    // successor gets a read of its own.
+    proxy.gNameOwner = null;
+    client._onProxyOwnerChanged();
+    proxy.gNameOwner = ':1.6';
+    client._onProxyOwnerChanged();
+    proxy.gNameOwner = null;
+    client._onProxyOwnerChanged();
+    proxy.gNameOwner = ':1.7';
+    client._onProxyOwnerChanged();
+    check('a new owner gets its own read',
+        conn.calls.length === 3 && conn.calls[2].name === ':1.7');
+    store.calls.length = 0;
+    conn.reply(1, new Error('GDBus.Error:org.freedesktop.DBus.Error.NameHasNoOwner'));
+    await flush();
+    check('the failed read of a departed owner changes nothing',
+        store.daemonState === DaemonState.STOPPED && store.calls.length === 0);
+    conn.reply(2, new GLib.Variant('(v)', [new GLib.Variant('s', '0.13.0')]));
+    await flush();
+    check('the live owner is gated on its own read',
+        store.daemonState === DaemonState.RUNNING);
 }
 
 // --- Summary ----------------------------------------------------------------
