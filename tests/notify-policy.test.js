@@ -215,6 +215,8 @@ print('# notifier.js has two event entry points and no old path');
         changeBody.includes('shouldToastDeviceChange(scope, rootInfo)'));
     check('device-change toasts stay out of the persistent map',
         !changeBody.includes('this._notifications.set('));
+    check('device-change toasts are marked transient (WR-04)',
+        changeBody.includes('isTransient: true'));
     const movedBody = methodBody(src, 'onDevicesReconnected(previousIds, ids) {');
     check('onDevicesReconnected moves the mutes through withMovedVerdictMuteIds',
         movedBody.includes('withMovedVerdictMuteIds('));

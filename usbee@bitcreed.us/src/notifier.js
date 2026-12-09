@@ -257,6 +257,9 @@ export class Notifier {
             body: '',
             iconName: ICON_NAME,
             urgency: MessageTray.Urgency.NORMAL,
+            // A banner only: without this every plug and unplug would also
+            // pile up in the calendar drawer's list for the user to clear.
+            isTransient: true,
         });
         // Deliberately NOT kept in this._notifications — device-change toasts
         // are transient. No actions either: there is no choice to offer for
