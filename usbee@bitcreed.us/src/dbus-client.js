@@ -609,8 +609,15 @@ export const DBusClient = GObject.registerClass({
         }
 
         if (typeof generation === 'number' && generation > this._heldGeneration) {
+            // A refetch that fails gives its generation back, so the next
+            // event of the same refresh retries instead of being skipped as
+            // already held. Only while no newer claim replaced it.
+            const previous = this._heldGeneration;
             this._heldGeneration = generation;
-            this._pendingSnapshot = this._snapshotImmediate();
+            this._pendingSnapshot = this._snapshotImmediate().then(ok => {
+                if (ok === false && this._heldGeneration === generation)
+                    this._heldGeneration = previous;
+            });
         }
 
         // A toast is titled from members[0]; without one there is nothing
@@ -651,9 +658,13 @@ export const DBusClient = GObject.registerClass({
      * new sequence number; a reply (success or failure) that arrives after a
      * newer call was issued, or after the daemon vanished, is dropped, so an
      * older snapshot never overwrites newer state (RESEARCH Pitfall 5).
+     *
+     * @returns {Promise<boolean|undefined>}  true when the reply was written
+     *   to the store, false when the call failed and was not stale, and
+     *   undefined when there was no proxy or the reply was dropped as stale.
      */
     async _snapshotImmediate() {
-        if (!this._proxy) return;
+        if (!this._proxy) return undefined;
         const seq = ++this._snapshotSeq;
         try {
             // GJS 1.80 (GNOME 46): makeProxyWrapper *Remote() is callback-style,
@@ -665,17 +676,20 @@ export const DBusClient = GObject.registerClass({
                     else resolve(result);
                 });
             });
-            if (seq !== this._snapshotSeq) return;
+            if (seq !== this._snapshotSeq) return undefined;
             this._store.setDevices(entries);
             // A verdict can leave without a `cleared` (design 8.1: a
             // `fault` on partner detach, an entry's removal); the fresh
             // snapshot is where its notification is found stale.
             this._notifier?.onDevicesSnapshot(this._store.devices);
             this.emit('devices-changed');
+            return true;
         } catch (e) {
-            if (seq !== this._snapshotSeq) return;
+            if (seq !== this._snapshotSeq) return undefined;
             // Per PITFALLS §7 — catch only because we have a recovery strategy:
-            // keep prior store state, log once, let next signal retry.
+            // keep prior store state, log once, let next signal retry (the
+            // `false` lets _onDevicesChanged give the generation back, so
+            // that retry is not skipped as already held).
             //
             // Conclude the loading state first (quick task 260915-ung D-02):
             // the store keeps its prior devices, but a surface that is still
@@ -685,6 +699,7 @@ export const DBusClient = GObject.registerClass({
             // the paths under test touch.
             this._store.noteSnapshotFailed?.();
             logError(e, 'USBee: ListDevices failed');
+            return false;
         }
     }
 });

@@ -1132,6 +1132,46 @@ print('# every applied snapshot reconciles the notifications (CR-02)');
     check('a failed snapshot does not reconcile', notifier.snapshotCalls.length === 1);
 }
 
+print('# a failed refetch gives its generation back (WR-01)');
+{
+    const store = makeStore();
+    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true});
+    const {client} = await appeared(proxy, {store});
+    proxy.pendingLists.shift()([[]], null); // the appearance snapshot
+    await flush();
+    client._heldGeneration = 2;
+
+    proxy._emit('DevicesChanged', devicesChanged(3, 'added', 'usb:7',
+        [['usb:7', 'Keyboard']], {notable: ['b', false]}));
+    check('generation 3 claims a refetch', proxy.pendingLists.length === 1
+        && client._heldGeneration === 3);
+    proxy.pendingLists.shift()(null, new Error('ListDevices exploded'));
+    await flush();
+    check('the failed refetch rolls the held generation back',
+        client._heldGeneration === 2);
+
+    proxy._emit('DevicesChanged', devicesChanged(3, 'added', 'usb:8',
+        [['usb:8', 'Mouse']], {notable: ['b', false]}));
+    check('the next event of the same generation retries',
+        proxy.pendingLists.length === 1);
+    proxy.pendingLists.shift()([[['usb:7', 'usb_device', 'connected', 'Keyboard', '', '', {}]]], null);
+    await flush();
+    check('the retry lands and keeps its generation',
+        client._heldGeneration === 3 && store.devices.length === 1);
+
+    // A newer claim made while the failing call was in flight is not undone.
+    proxy._emit('DevicesChanged', devicesChanged(4, 'changed', 'usb:7',
+        [['usb:7', 'Keyboard']], {notable: ['b', false]}));
+    proxy._emit('DevicesChanged', devicesChanged(5, 'changed', 'usb:7',
+        [['usb:7', 'Keyboard']], {notable: ['b', false]}));
+    proxy.pendingLists.shift()(null, new Error('ListDevices exploded'));
+    await flush();
+    check('a failure under a newer claim leaves the newer generation',
+        client._heldGeneration === 5);
+    proxy.pendingLists.shift()([[]], null);
+    await flush();
+}
+
 // --- Summary ----------------------------------------------------------------
 print('');
 if (failures === 0)
