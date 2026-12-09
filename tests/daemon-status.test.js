@@ -249,12 +249,18 @@ print('# dbus-client.js imports only gi:// plus zero-import modules (C4)');
     // Plan 05-02: the Devices6 signal handlers unpack through the single
     // boundary in wire-unpack.js, which, like daemon-status.js, imports
     // nothing, so dbus-client.js still loads under bare gjs.
-    const ZERO_IMPORT = ['./daemon-status.js', './wire-unpack.js'];
+    // Plan 07-02 adds notify-policy.js and renumber-coalescer.js (KIND-02);
+    // both import nothing.
+    const ZERO_IMPORT = ['./daemon-status.js', './wire-unpack.js',
+        './notify-policy.js', './renumber-coalescer.js'];
     check('dbus-client.js imports are all gi:// or zero-import modules',
         specs.length > 0 &&
         specs.every(s => s.startsWith('gi://') || ZERO_IMPORT.includes(s)));
     const wire = readSource('usbee@bitcreed.us/src/wire-unpack.js');
     check('wire-unpack.js really has no imports', importSpecifiers(wire).length === 0);
+    const coalescer = readSource('usbee@bitcreed.us/src/renumber-coalescer.js');
+    check('renumber-coalescer.js is readable and really has no imports',
+        coalescer.length > 0 && importSpecifiers(coalescer).length === 0);
     check('dbus-client.js no longer declares its own MIN_USBEEHIVE_VERSION',
         !src.includes('const MIN_USBEEHIVE_VERSION'));
     check('dbus-client.js no longer declares its own isVersionAtLeast',

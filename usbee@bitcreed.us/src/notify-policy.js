@@ -332,3 +332,66 @@ export function deviceChangeSubject(members) {
     const name = typeof headline === 'string' && headline !== '' ? headline : id;
     return {name, more: members.length - 1};
 }
+
+// --- renumber coalescing (KIND-02) ------------------------------------------
+
+/**
+ * How long a display or Thunderbolt device-change toast is held while usbee
+ * looks for its renumbered counterpart (D-15). The daemon already settles
+ * hot-plug bursts itself, so this is a pairing window, not a debounce.
+ */
+export const RENUMBER_HOLD_MS = 1500;
+
+/**
+ * Root categories whose `removed` / `added` toasts are held and paired by
+ * usbee. Their ids (`drm:<card>-<connector>`, `tb:<domain>-<route>`) change
+ * on re-enumeration and usbeehive never sends `reconnected` for them. USB
+ * devices, hubs and Type-C ports are left out: the daemon pairs those
+ * itself through `reconnected` (D-17).
+ */
+export const RENUMBER_CATEGORIES = Object.freeze(new Set([
+    'display', 'thunderbolt_device', 'thunderbolt_peer',
+]));
+
+// A part counts only as a string that is not empty after trimming.
+function identityPart(value) {
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    return trimmed === '' ? null : trimmed;
+}
+
+/**
+ * The identity a renumbered entry keeps across its old and new id (D-16,
+ * KIND-02), or null when the entry is not coalescible or too little is
+ * known about it to pair it safely.
+ *
+ *  - `display`: `sections.display.pnp_id` and the headline (the EDID name;
+ *    monitor serials are never published, so two identical monitors share
+ *    a key, which D-16 accepts).
+ *  - `thunderbolt_device` / `thunderbolt_peer`: `sections.identity.vendor_id`
+ *    and `sections.identity.product`, else the headline.
+ *
+ * Both parts must be present, else null and the toast is shown at once
+ * (fail toward showing a toast). The id is never parsed and
+ * `topology.tb_route` is never used: both renumber. Parts are joined with
+ * a NUL character, so no part can forge another's boundary.
+ *
+ * @param {*} entry  A store entry.
+ * @returns {?string}
+ */
+export function identityKey(entry) {
+    if (entry === null || typeof entry !== 'object') return null;
+    const category = entry.category;
+    if (!RENUMBER_CATEGORIES.has(category)) return null;
+    const sections = entry.sections !== null && typeof entry.sections === 'object'
+        ? entry.sections : {};
+    let parts;
+    if (category === 'display') {
+        parts = [identityPart(sections.display?.pnp_id), identityPart(entry.headline)];
+    } else {
+        parts = [identityPart(sections.identity?.vendor_id),
+            identityPart(sections.identity?.product) ?? identityPart(entry.headline)];
+    }
+    if (parts.some(p => p === null)) return null;
+    return [category, ...parts].join('\u0000');
+}

@@ -24,7 +24,8 @@ import GLib from 'gi://GLib';
 
 // The version gate lives in src/daemon-status.js — a module with zero
 // imports, so this file keeps importing ONLY gi:// modules plus zero-import
-// modules (that one and src/wire-unpack.js).
+// modules (that one, src/wire-unpack.js, src/notify-policy.js and
+// src/renumber-coalescer.js).
 // Pulling in device-store.js (which imports the gnome-shell extension
 // resource URI for gettext) would make tests/dbus-client.test.js
 // unloadable under bare-gjs CI.
@@ -32,6 +33,10 @@ import {DaemonState, IFACE_GENERATION, MIN_USBEEHIVE_VERSION, isVersionAtLeast}
     from './daemon-status.js';
 // The single unpack boundary; zero imports, so bare-gjs loading still holds.
 import {featureSet, unpackDict} from './wire-unpack.js';
+// KIND-02: the hold window, the coalescible categories, the identity key and
+// the hold-and-pair state machine. Both zero-import.
+import {RENUMBER_CATEGORIES, RENUMBER_HOLD_MS, identityKey} from './notify-policy.js';
+import {RenumberCoalescer} from './renumber-coalescer.js';
 
 // Devices6, the interface usbeehive serves from 0.13.0 on (consumer spec
 // section 9.4; the daemon declares it in ../usbeehive/src/dbus.rs). The
@@ -164,6 +169,48 @@ export const DBusClient = GObject.registerClass({
         // empty set it left is an accident, not the daemon's answer, so
         // refreshFeatures reads it again on the next popover open (WR-04).
         this._featuresRetry = false;
+        // KIND-02 (D-15): display and Thunderbolt toasts are held for
+        // RENUMBER_HOLD_MS so a renumbered entry reads as one device moving,
+        // not an unplug plus a plug. The schedule arrow late-binds
+        // _schedule, the test seam for the timer.
+        this._coalescer = new RenumberCoalescer({
+            holdMs: RENUMBER_HOLD_MS,
+            schedule: (ms, fn) => this._schedule(ms, fn),
+            onToast: (kind, pairs, info) => this._notifier?.onDeviceChange(kind, pairs, info),
+            onMove: (from, to) => {
+                this._store.moveIds([from], [to]);
+                this._notifier?.onDevicesReconnected([from], [to]);
+            },
+        });
+    }
+
+    /**
+     * Run `fn` once after `ms` milliseconds: the one GLib timeout of this
+     * file (the renumber hold, KIND-02). The source is registered with the
+     * SignalRegistry, so disable() removes it if it is still pending; the
+     * callback drops that record before running `fn`, so dispose() never
+     * removes a source that already fired.
+     *
+     * @param {number} ms
+     * @param {function()} fn
+     * @returns {function()}  Cancels the timeout if it has not fired yet.
+     */
+    _schedule(ms, fn) {
+        let done = false;
+        let unregister = null;
+        const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
+            done = true;
+            unregister?.();
+            fn();
+            return GLib.SOURCE_REMOVE;
+        });
+        unregister = this._registry.addTimeout(id);
+        return () => {
+            if (done) return;
+            done = true;
+            unregister();
+            GLib.Source.remove(id);
+        };
     }
 
     /**
@@ -538,6 +585,9 @@ export const DBusClient = GObject.registerClass({
         this._heldGeneration = 0;
         this._pendingSnapshot = null;
         this._recentHeadlines.clear();
+        // A held renumber toast is about the instance that left: cancel
+        // every hold and its timer, toasting nothing (KIND-02).
+        this._coalescer.clear();
         this._notifier?.onDaemonVanished(); // drop live notifications — they're stale
         this.emit('lost');
     }
@@ -682,6 +732,17 @@ export const DBusClient = GObject.registerClass({
     }
 
     /**
+     * The stored entry for an id, or null: what identityKey() reads to pair
+     * a renumbered display or Thunderbolt root (KIND-02, D-16).
+     *
+     * @param {string} rootId
+     * @returns {?object}
+     */
+    _rootIdentity(rootId) {
+        return this._store?.devices?.find(d => d.id === rootId) ?? null;
+    }
+
+    /**
      * DevicesChanged (design 8.2). Remembers the member headlines, then
      * refetches when the generation is newer than the one held. The held
      * value is raised BEFORE the refetch starts, so every other event of the
@@ -695,7 +756,10 @@ export const DBusClient = GObject.registerClass({
      * for `removed`, read synchronously before the refetch starts, and the
      * post-refetch one for `added`. `reconnected` moves per-id state and
      * never toasts. Nothing here runs at daemon appearance, so a daemon
-     * restart replays nothing (MIG-08).
+     * restart replays nothing (MIG-08). A display or Thunderbolt root's
+     * toast goes through the renumber coalescer, which drops a same-identity
+     * removed/added pair inside RENUMBER_HOLD_MS and moves per-id state
+     * instead (KIND-02, D-15 to D-17).
      *
      * @param {number} generation
      * @param {string} kind  'added' | 'removed' | 'changed' | 'reconnected'.
@@ -714,6 +778,9 @@ export const DBusClient = GObject.registerClass({
         const notable = detail?.notable === true;
 
         const removedRoot = kind === 'removed' && notable ? this._rootInfo(rootId) : null;
+        // The removed root's identity, from the same pre-refetch store
+        // (D-16); the added root's comes from the post-refetch one.
+        const rootEntry = kind === 'removed' && notable ? this._rootIdentity(rootId) : null;
 
         // Design 8.1: removed entries take their verdicts with them and no
         // `cleared` fires, so their notifications go now, notable or not.
@@ -747,20 +814,35 @@ export const DBusClient = GObject.registerClass({
         // A toast is titled from members[0]; without one there is nothing
         // to say.
         if (!notable || pairs.length === 0) return;
-        if (kind === 'removed')
-            this._notifier?.onDeviceChange('removed', pairs, removedRoot);
-        else if (kind === 'added')
+        if (kind === 'removed') {
+            // A display or Thunderbolt root may be renumbering: hold its
+            // toast for a counterpart (KIND-02, D-15). USB roots toast
+            // directly; the daemon pairs those itself (D-17).
+            if (RENUMBER_CATEGORIES.has(rootEntry?.category)) {
+                this._coalescer.offer('removed', identityKey(rootEntry),
+                    {rootId, pairs, info: removedRoot});
+            } else {
+                this._notifier?.onDeviceChange('removed', pairs, removedRoot);
+            }
+        } else if (kind === 'added') {
             this._toastAdded(rootId, pairs).catch(e => logError(e, 'USBee: added toast failed'));
+        }
     }
 
     // Wait for the refetch that brings the added entries, then toast with
-    // the root's post-refetch classification. Bails when the daemon left
-    // meanwhile.
+    // the root's post-refetch classification, through the renumber
+    // coalescer for a display or Thunderbolt root (KIND-02). Bails when the
+    // daemon left meanwhile.
     async _toastAdded(rootId, pairs) {
         const lifecycle = this._lifecycle;
         await this._pendingSnapshot;
         if (this._proxy === null || lifecycle !== this._lifecycle) return;
-        this._notifier?.onDeviceChange('added', pairs, this._rootInfo(rootId));
+        const entry = this._rootIdentity(rootId);
+        const info = this._rootInfo(rootId);
+        if (RENUMBER_CATEGORIES.has(entry?.category))
+            this._coalescer.offer('added', identityKey(entry), {rootId, pairs, info});
+        else
+            this._notifier?.onDeviceChange('added', pairs, info);
     }
 
     // Record each well-formed (id, headline) member, oldest dropped first.
