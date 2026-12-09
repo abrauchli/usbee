@@ -1750,7 +1750,9 @@ function buildTrustRow(detailBox, device) {
  * the Link row's VALUE label carries as of quick task 260917-i43 — an
  * ADDITIONAL channel over the prose, which is never removed or shortened to
  * make room for it, because colour must never be the only cue:
- *   at_capability    — neutral confirmation. Value label GREEN.
+ *   at_capability    — neutral confirmation in words ("— full capability").
+ *                      The value label carries no color class, so nominal
+ *                      keeps the default text color (261209-l9i).
  *   below_capability — informational: the bare rate on the Link row and the
  *                      device's own rating on the Capability row. On the
  *                      daemon's reference machine 2 of 2 BOS-bearing devices

@@ -26,9 +26,9 @@ import {
     dataLinkForPort, deriveAltMode, deriveCapabilityTile, deriveHubInfo,
     deriveLinkInfo, deriveTopologyInfo, formatCapabilityBrand, formatRate,
     formatUsbId, hasLinkIssue, isBuiltInDevice, maxPdoIndex, resolveHeadline,
-    usbIdRowText, verdictStyleClass, verdictTileStyleClass,
-    verdictTileStyleClasses,
+    usbIdRowText, verdictStyleClass,
 } from '../usbee@bitcreed.us/src/link-verdict.js';
+import * as linkVerdict from '../usbee@bitcreed.us/src/link-verdict.js';
 
 let failures = 0;
 function check(name, cond) {
@@ -161,7 +161,8 @@ const keyboardHub = () => device({
 });
 
 // The ICY BOX enclosure: SuperSpeed-capable and actually linked at 5000, so
-// the daemon says at_capability. The only live shape that renders green.
+// the daemon says at_capability. The only live at_capability shape, and it
+// renders uncolored.
 const atCapability = () => device({
     id: 'usb:2-1',
     headline: 'ICY BOX IB-1817M-C31',
@@ -925,16 +926,16 @@ print('# deriveCapabilityTile ranks by ceiling, tie-breaks on the negotiated lin
 }
 
 // --- Verdict color classes (quick task 260917-i43) --------------------------
-// `verdictStyleClass()` is a closed lookup: three data_rate codes map to
-// three literal class names and EVERYTHING else (absent, empty, a future
-// code, an old CamelCase name, a non-string) renders neutrally. The daemon's
+// `verdictStyleClass()` is a closed lookup: two data_rate codes map to two
+// literal class names and EVERYTHING else (at_capability, absent, empty, a
+// future code, an old CamelCase name, a non-string) renders neutrally. The daemon's
 // string never reaches the style engine, so a hostile or buggy code cannot
 // inject a class name or a selector.
 
 print('# verdictStyleClass — one data_rate code, one color class');
 {
-    check('at_capability is the green class',
-        verdictStyleClass('at_capability') === 'usbee-link-at-capability');
+    check('at_capability keeps the default text color (261209-l9i)',
+        verdictStyleClass('at_capability') === '');
     check('below_capability is the orange class',
         verdictStyleClass('below_capability') === 'usbee-link-below-capability');
     check('degraded is the red class',
@@ -977,74 +978,26 @@ print('# verdictStyleClass — one data_rate code, one color class');
         && hasLinkIssue(belowCapability()) === false);
 }
 
-print('# the tile carries the same verdict, in its own class family');
+print('# the tile carries no verdict color (261209-l9i)');
 {
-    check('at_capability is the green tile class',
-        verdictTileStyleClass('at_capability') === 'usbee-tile-at-capability');
-    check('below_capability is the orange tile class',
-        verdictTileStyleClass('below_capability')
-            === 'usbee-tile-below-capability');
-    check('degraded is the red tile class',
-        verdictTileStyleClass('degraded') === 'usbee-tile-degraded');
-    check('the tile helper says nothing for an absent code',
-        verdictTileStyleClass(null) === ''
-        && verdictTileStyleClass(undefined) === ''
-        && verdictTileStyleClass('') === '');
-    check('the tile helper says nothing for a future code',
-        verdictTileStyleClass('renegotiating') === '');
-    check('the tile helper says nothing for an old CamelCase name',
-        verdictTileStyleClass('AtCapability') === '');
-    check('the tile helper cannot throw on a non-string',
-        verdictTileStyleClass(5) === '' && verdictTileStyleClass({}) === '');
-    // The two families must never collide: a tile class matching a flat
-    // popover rule is exactly the title-bleed bug the split exists to avoid.
-    check('the two class families are disjoint',
-        !verdictTileStyleClasses().some(c => c.startsWith('usbee-link-')));
-    check('the strip list covers every class the tile helper can return',
-        verdictTileStyleClasses().length === 3
-        && ['at_capability', 'below_capability', 'degraded'].every(
-            v => verdictTileStyleClasses().includes(verdictTileStyleClass(v))));
-    check('the strip list is the v2.11.0 list, unchanged',
-        verdictTileStyleClasses().join(',') === ['usbee-tile-at-capability',
-            'usbee-tile-below-capability', 'usbee-tile-degraded'].join(','));
+    check('verdictTileStyleClass is gone', !('verdictTileStyleClass' in linkVerdict));
+    check('verdictTileStyleClasses is gone',
+        !('verdictTileStyleClasses' in linkVerdict));
 }
 
-print('# deriveCapabilityTile carries the WINNER\'s own verdict');
+print('# deriveCapabilityTile carries no verdict field (261209-l9i)');
 {
-    // The tile must never wear a verdict belonging to a different device.
-    check('the winner\'s code rides along',
-        deriveCapabilityTile([atCapability()])?.verdict === 'at_capability');
-    check('a below-capability winner carries its own code',
-        deriveCapabilityTile([belowCapability()])?.verdict
-            === 'below_capability');
-    check('a degraded winner carries its own code',
-        deriveCapabilityTile([degraded()])?.verdict === 'degraded');
-    check('a winner with no data_rate verdict carries none',
-        deriveCapabilityTile([noBos()])?.verdict === null);
-    // An unrecognised code must collapse identically here and in
-    // deriveLinkInfo, or the tile could color what the row does not.
-    const future = () => device({sections: {
-        link: {speed_mbps: 5000, capable_speed_mbps: 5000},
-        verdicts: [dataRate('renegotiating', 'info', 'unknown')],
-    }});
-    check('an unrecognised code collapses to null on the tile too',
-        deriveCapabilityTile([future()])?.verdict === null);
-    check('and therefore colors the tile with nothing',
-        verdictTileStyleClass(deriveCapabilityTile([future()])?.verdict) === '');
-    // Only the data_rate family colors the tile.
-    check('another family\'s code never colors the tile',
-        deriveCapabilityTile([device({sections: {
-            link: {speed_mbps: 480, capable_speed_mbps: 5000},
-            verdicts: [verdict('data_link', 'degraded', 'notice', 'unknown')],
-        }})])?.verdict === null);
-    // The ranked winner, not merely the sole entry: the ICY BOX outranks the
-    // 480 Mb/s hub on the negotiated tie-break, so the green must follow it.
+    check('an at_capability winner carries no verdict field',
+        !('verdict' in deriveCapabilityTile([atCapability()])));
+    check('a below_capability winner carries no verdict field',
+        !('verdict' in deriveCapabilityTile([belowCapability()])));
+    check('a degraded winner carries no verdict field',
+        !('verdict' in deriveCapabilityTile([degraded()])));
+    // The ICY BOX outranks the 480 Mb/s hub on the negotiated tie-break.
     const ranked = deriveCapabilityTile(
         [hubWithDeadCompanion(), atCapability(), belowCapability()]);
-    check('the color follows the ranked winner, not the list order',
-        ranked?.verdict === 'at_capability'
-        && verdictTileStyleClass(ranked?.verdict)
-            === 'usbee-tile-at-capability');
+    check('the ranked winner is the ICY BOX, not the list head',
+        ranked?.id === 'usb:2-1');
 }
 
 print('# the live device population, as the reporting machine presents it');
@@ -1053,23 +1006,21 @@ print('# the live device population, as the reporting machine presents it');
     // capability, the RTS5411 hub and the RTL8153 LAN adapter below theirs.
     // The other ten have no BOS descriptor, so the UNCOLORED path is the
     // majority path and is asserted as such.
-    check('the ICY BOX at its capability is green',
-        verdictStyleClass(deriveLinkInfo(atCapability()).verdict)
-            === 'usbee-link-at-capability');
+    check('the ICY BOX at its capability is uncolored',
+        verdictStyleClass(deriveLinkInfo(atCapability()).verdict) === '');
     const live = [atCapability(), hubWithDeadCompanion(), belowCapability(),
         noBos(), noBos(), noBos(), noBos(), noBos(), noBos(), noBos(),
         noBos(), noBos(), keyboardHub()];
     const colored = live
         .map(d => verdictStyleClass(deriveLinkInfo(d).verdict))
         .filter(c => c !== '');
-    check('exactly 3 of the 13 live entries are colored',
-        live.length === 13 && colored.length === 3);
-    check('the three live colors are one green and two orange',
-        colored.filter(c => c === 'usbee-link-at-capability').length === 1
-        && colored.filter(c => c === 'usbee-link-below-capability').length === 2);
+    check('exactly 2 of the 13 live entries are colored',
+        live.length === 13 && colored.length === 2);
+    check('both live colors are orange',
+        colored.every(c => c === 'usbee-link-below-capability'));
     check('no live entry reports degraded',
         !live.some(d => deriveLinkInfo(d).verdict === 'degraded'));
-    check('coloring three entries promoted none of them to a fault',
+    check('coloring two entries promoted none of them to a fault',
         live.filter(hasLinkIssue).length === 0);
 }
 
@@ -1312,38 +1263,33 @@ print('# every class the helper returns has a stylesheet rule behind it');
 {
     const css = readSource('usbee@bitcreed.us/stylesheet.css');
     check('stylesheet.css is readable', css.length > 0);
+    const rules = css.replace(/\/\*[\s\S]*?\*\//g, '');
     // Cross-file link: a typo on either side is a silent no-op, never an
     // error, so the pairing is pinned here rather than left to the eye.
-    for (const cls of ['usbee-link-at-capability',
-        'usbee-link-below-capability', 'usbee-link-degraded']) {
-        check(`stylesheet.css declares a rule for .${cls}`,
-            css.includes(`.${cls}`));
-    }
-    for (const hex of ['#2ec27e', '#e5a50a', '#e01b24']) {
-        check(`stylesheet.css declares ${hex}`, css.includes(hex));
-    }
+    check('.usbee-link-below-capability is exactly the orange',
+        /\.usbee-link-below-capability\s*\{\s*color:\s*#e5a50a;\s*\}/.test(rules));
+    check('.usbee-link-degraded is exactly the red',
+        /\.usbee-link-degraded\s*\{\s*color:\s*#e01b24;\s*\}/.test(rules));
 
     // Source order is load-bearing, not cosmetic. `.usbee-row-rate` and
     // `.usbee-detail-value` both set `color` at the same single-class
     // specificity, so a verdict rule placed EARLIER loses the cascade and
     // renders nothing at all.
-    for (const cls of ['.usbee-link-at-capability',
-        '.usbee-link-below-capability', '.usbee-link-degraded']) {
+    for (const cls of ['.usbee-link-below-capability', '.usbee-link-degraded']) {
         check(`${cls} sits after .usbee-row-rate in source order`,
             css.indexOf(cls) > css.indexOf('.usbee-row-rate'));
         check(`${cls} sits after .usbee-detail-value in source order`,
             css.indexOf(cls) > css.indexOf('.usbee-detail-value'));
     }
 
-    // The tile family, scoped to the subtitle by a DESCENDANT selector. A
-    // flat rule on the tile class would be inherited by the tile's title,
-    // which sets no colour of its own in the Shell's theme.
-    for (const cls of verdictTileStyleClasses()) {
-        check(`stylesheet.css scopes .${cls} to the tile subtitle`,
-            css.includes(`.${cls} .quick-toggle-subtitle`));
-        check(`.${cls} is never a flat colour rule`,
-            !new RegExp(`\\.${cls}\\s*\\{`).test(css));
-    }
+    // Nominal and the tile carry no verdict color (261209-l9i).
+    check('the removed hex appears nowhere, comments included',
+        !/2ec27e/i.test(css));
+    check('there is no at-capability rule',
+        !rules.includes('.usbee-link-at-capability'));
+    check('there is no tile-family selector', !rules.includes('usbee-tile-'));
+    check('there is no selector on the Shell\'s subtitle class',
+        !rules.includes('quick-toggle-subtitle'));
 }
 
 // --- Summary ----------------------------------------------------------------

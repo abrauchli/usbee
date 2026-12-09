@@ -23,8 +23,7 @@ import {gettext as _, ngettext} from 'resource:///org/gnome/shell/extensions/ext
 import {DaemonState, isAwaitingFirstSnapshot} from './daemon-status.js';
 import {countsAsUsbDevice, entryAllowed, gateEntries, kindFlags, verdictAllowed}
     from './entry-kinds.js';
-import {deriveCapabilityTile, formatRate, hasLinkIssue,
-    verdictTileStyleClass} from './link-verdict.js';
+import {deriveCapabilityTile, formatRate, hasLinkIssue} from './link-verdict.js';
 import {applyVerdictTo, moveIdsIn, replaceDeviceIn} from './store-mutations.js';
 import {deriveChargingTier} from './tile-policy.js';
 import {hasWarningVerdict, unpackDeviceEntry} from './wire-unpack.js';
@@ -295,15 +294,8 @@ export function deriveTileText(devices) {
             // attached. %s is an untranslated technical rate brand in USB-IF
             // form, like "5Gbps" or "480Mbps".
             title: _('USB %s').format(cap.brand),
+            // No verdict color on the tile; the words say it (261209-l9i).
             subtitle,
-            // The subtitle's verdict colour (quick task 260917-i43). Keyed on
-            // the WINNER's own usb_link_verdict and on nothing else — NOT on
-            // `subtitleKind` right above, which is derived from capable-vs-
-            // negotiated and would be the synthesised verdict BOS spec §6
-            // forbids. '' whenever the daemon asserted no verdict, which is
-            // the common case. This tier stays a pure mapping: the recognised
-            // set and the class name both belong to link-verdict.js.
-            verdictClass: verdictTileStyleClass(cap.verdict),
         };
     }
 

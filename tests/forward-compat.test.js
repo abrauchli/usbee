@@ -481,65 +481,40 @@ print('# the stylesheet bolds the ceiling VALUE, not its key');
         css.includes('.usbee-pdo-active .usbee-detail-key'));
 }
 
-// --- Verdict colour classes (quick task 260917-i43), source guards -------
+// --- The tile subtitle carries no verdict color (quick task 261209-l9i) ---
 
-print('# device-store.js delegates the tile colour and derives none of it');
+print('# device-store.js returns no verdict class with the tile text');
 {
     const src = readSource('usbee@bitcreed.us/src/device-store.js');
     check('device-store.js source is readable', src.length > 0);
-    check('Tier 2 gets the tile class from the shared helper',
-        src.includes('verdictTileStyleClass(cap.verdict)'));
-    check('device-store.js imports it from the zero-import module',
-        /import\s*\{[^}]*verdictTileStyleClass[^}]*\}\s*from\s*'\.\/link-verdict\.js'/s
-            .test(src));
-    // THE constraint-1 guard for this surface: subtitleKind is computed from
-    // capable-vs-negotiated, so keying a colour off it would synthesise the
-    // verdict the daemon alone is allowed to assert.
-    check('the tile colour is never keyed off subtitleKind',
-        !/verdictTileStyleClass\(\s*cap\.subtitleKind/.test(src)
-        && !/subtitleKind\s*===?\s*'[a-z]+'\s*\?\s*'usbee-tile/.test(src));
-    check('device-store.js hardcodes no verdict class name',
-        !src.includes('usbee-tile-at-capability')
-        && !src.includes('usbee-tile-below-capability')
-        && !src.includes('usbee-tile-degraded'));
+    check('no tile text carries a class field', !/verdictClass\s*:/.test(src));
+    check('device-store.js imports no tile class helper',
+        !/import\s*\{[^}]*verdictTileStyleClass[^}]*\}\s*from/s.test(src));
+    check('device-store.js names no tile class', !src.includes('usbee-tile-'));
     for (const hex of ['#2ec27e', '#e5a50a', '#e01b24']) {
         check(`device-store.js hardcodes no ${hex}`, !src.includes(hex));
     }
 }
 
-print('# tile.js strips the old verdict class before adding the new one');
+print('# tile.js puts no verdict class on its own toggle');
 {
     const src = readSource('usbee@bitcreed.us/src/tile.js');
     check('tile.js source is readable', src.length > 0);
-    check('tile.js applies the verdict class through one shared helper',
-        src.includes('_applyVerdictClass(txt)')
-        && src.includes('_applyVerdictClass(initTxt)'));
-    // T-i43-04 — the toggle is long-lived and rebound on every snapshot, so
-    // an add without a remove accumulates classes and lets stylesheet source
-    // order decide which verdict the tile reports.
-    const removeAt = src.indexOf('remove_style_class_name');
-    const addAt = src.indexOf('add_style_class_name(cls)');
-    check('the strip happens before the add',
-        removeAt > 0 && addAt > 0 && removeAt < addAt);
-    check('the strip list comes from link-verdict.js, not a local copy',
-        src.includes('for (const cls of verdictTileStyleClasses())')
-        && /import\s*\{[^}]*verdictTileStyleClasses[^}]*\}\s*from\s*'\.\/link-verdict\.js'/s
-            .test(src));
-    check('tile.js hardcodes no verdict class name',
-        !src.includes('usbee-tile-at-capability')
-        && !src.includes('usbee-tile-below-capability')
-        && !src.includes('usbee-tile-degraded'));
-    // CLAUDE.md forbids private Shell internals. The class goes on USBee's
-    // own toggle via public St.Widget API; nothing indexes into a
-    // Shell-owned widget to find the label being coloured.
+    check('the toggle gets no USBee style class added',
+        !src.includes('this.add_style_class_name('));
+    check('the toggle gets no style class removed',
+        !src.includes('this.remove_style_class_name('));
+    check('tile.js reads no class field off the tile text',
+        !/\.verdictClass\b/.test(src));
+    check('tile.js imports no tile class helper',
+        !/import\s*\{[^}]*verdictTileStyleClass/s.test(src));
+    check('the subtitle binding survives',
+        src.includes('this.subtitle = txt.subtitle;'));
+    // CLAUDE.md forbids private Shell internals.
     check('tile.js indexes into no Shell-owned child list for a label',
         !src.includes('get_children()'));
     check('tile.js reaches into no Main.panel private member',
         !/Main\.panel\._/.test(src));
-    // An absent class field (every daemon-state branch of tileText) must
-    // strip rather than leave a stale colour behind.
-    check('an absent class field is treated as no verdict',
-        src.includes("typeof cls === 'string' && cls !== ''"));
 }
 
 // --- Structural guards over the Shell-only modules --------------------------

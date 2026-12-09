@@ -181,20 +181,22 @@ export function formatCapabilityBrand(mbps) {
 // rule it collapses to null in deriveLinkInfo(). The two cannot drift.
 //
 // The keys are design spec table 4.7 tokens; the suffixes are the ones
-// v2.11.0 shipped, so stylesheet.css and the tile's strip list are unchanged
-// (consumer spec section 2 item 8).
+// v2.11.0 shipped, so stylesheet.css is unchanged for them (consumer spec
+// section 2 item 8).
 //
-// One table, two prefixes, because the two surfaces attach the class to
-// different KINDS of object: see verdictTileStyleClass() below.
+// One table, one prefix. at_capability is deliberately absent: nominal
+// renders in the default text color, and only the states that call for a
+// look are colored (261209-l9i). The orange for below_capability is
+// informational, not a fault (decision 260910-n10).
 const VERDICT_STYLE_SUFFIXES = new Map([
-    ['at_capability',    'at-capability'],
     ['below_capability', 'below-capability'],
     ['degraded',         'degraded'],
 ]);
 
 /**
  * Translate the daemon's data_rate code into the St style class that colors
- * a speed label: green at capability, orange below it, red degraded.
+ * a speed label: orange below capability, red degraded, and '' for
+ * at_capability and for everything else.
  *
  * This is a STRAIGHT TRANSLATION and derives no judgment of its own. It
  * never compares `link.capable_speed_mbps` with `link.speed_mbps`; that
@@ -207,12 +209,12 @@ const VERDICT_STYLE_SUFFIXES = new Map([
  * nobody asserted. Anything unrecognised (a future code, an old CamelCase
  * name, an empty string, a non-string) lands here too, which is also what
  * keeps a hostile or buggy token away from the style engine: the token
- * SELECTS one of three literal class names and is never itself interpolated
+ * SELECTS one of two literal class names and is never itself interpolated
  * into a class or a selector. Non-strings are handled by the Map lookup
  * rather than by coercion, so this cannot throw inside gnome-shell's own
  * process.
  *
- * The three returned strings are LOAD-BEARING: each is matched by a rule at
+ * The two returned strings are LOAD-BEARING: each is matched by a rule at
  * the end of `stylesheet.css`, where a typo on either side would be a silent
  * no-op rather than an error. tests/link-verdict.test.js pins the pairing
  * and the rules' source position.
@@ -228,47 +230,6 @@ export function verdictStyleClass(code) {
     if (!KNOWN_VERDICTS.has(code)) return '';
     const suffix = VERDICT_STYLE_SUFFIXES.get(code);
     return suffix ? `usbee-link-${suffix}` : '';
-}
-
-/**
- * The same verdict, for the Quick Settings tile: a SEPARATE class family
- * from verdictStyleClass() above, and deliberately so.
- *
- * The popover classes go straight onto the label being colored, so they can
- * set `color` flatly. The tile cannot: USBee owns the toggle, not the
- * subtitle label inside it, and reaching that label would mean a private
- * Shell member, which CLAUDE.md forbids. So the class goes on the toggle and
- * the stylesheet scopes the color down to the subtitle with a descendant
- * selector. A flat `color` on the toggle would be inherited by the TITLE as
- * well, which would paint the capability brand in the verdict's color and
- * say something the verdict does not.
- *
- * Same closed lookup, same KNOWN_VERDICTS gate, same '' for everything else,
- * and the same load-bearing-string contract with `stylesheet.css`.
- *
- * @param {?string} code  `deriveCapabilityTile().verdict`, or the raw code.
- * @returns {string}  '' when there is nothing to say.
- */
-export function verdictTileStyleClass(code) {
-    if (!KNOWN_VERDICTS.has(code)) return '';
-    const suffix = VERDICT_STYLE_SUFFIXES.get(code);
-    return suffix ? `usbee-tile-${suffix}` : '';
-}
-
-/**
- * Every tile class verdictTileStyleClass() can ever return.
- *
- * The toggle is a LONG-LIVED actor rebound on every snapshot, so the caller
- * must strip the previous verdict before adding the current one. Without
- * that, a device going orange → green carries both classes and the cascade
- * silently picks whichever rule sits later in the stylesheet. Exported so
- * tile.js cannot keep its own copy of the list and let it drift from the
- * table above.
- *
- * @returns {string[]}
- */
-export function verdictTileStyleClasses() {
-    return [...VERDICT_STYLE_SUFFIXES.values()].map(s => `usbee-tile-${s}`);
 }
 
 /**
@@ -642,16 +603,10 @@ export function hasLinkIssue(device) {
  *
  * @param {object[]} devices  Unpacked store entries.
  * @returns {?{id: string, ceiling: number, capableMbps: ?number,
- *   negotiatedMbps: ?number, brand: string, subtitleKind: string,
- *   verdict: ?string}}
+ *   negotiatedMbps: ?number, brand: string, subtitleKind: string}}
  *   `subtitleKind` is 'full' (reaching the ceiling), 'linked' (below it) or
  *   'unlinked' (capability known, no negotiated rate).
  *   `negotiatedMbps` is null when the daemon published no link speed.
- *   `verdict` is the WINNER's own data_rate code, or null when it has none
- *   or the daemon sent a code this build does not recognise. It is the only
- *   thing the tile's color may be keyed on: `subtitleKind` is computed from
- *   capable-vs-negotiated and using it to pick a color would be precisely
- *   the synthesised verdict BOS spec section 6 forbids.
  */
 export function deriveCapabilityTile(devices) {
     const ranked = (Array.isArray(devices) ? devices : [])
@@ -662,16 +617,11 @@ export function deriveCapabilityTile(devices) {
             const link = sectionOf(d, 'link') ?? {};
             const capableMbps = numberOrNull(link.capable_speed_mbps);
             const negotiatedMbps = numberOrNull(link.speed_mbps);
-            // Carried per entry so the RANKED WINNER keeps its own code: the
-            // tile must never wear a verdict belonging to some other device.
-            // Gated on KNOWN_VERDICTS exactly as deriveLinkInfo() gates it.
-            const code = verdictOf(d, 'data_rate')?.code;
             return {
                 id: typeof d?.id === 'string' ? d.id : '',
                 capableMbps,
                 negotiatedMbps,
                 ceiling: capableMbps ?? negotiatedMbps,
-                verdict: KNOWN_VERDICTS.has(code) ? code : null,
             };
         })
         // Besides not being a Thunderbolt entry (filtered above), a positive
