@@ -199,8 +199,13 @@ class USBeeToggle extends QuickSettings.QuickMenuToggle {
                 // through store.replaceDevice, whose 'changed' emission
                 // drives the in-place repaint (Plan 05-06): the capacity is
                 // fresh within one round trip. No timer, no polling.
-                this._dbusClient?.refreshEntries(batteryPortIds(
-                    this._store.devices, this._store.hasFeature('battery')));
+                const refreshBattery = () => this._dbusClient?.refreshEntries(
+                    batteryPortIds(this._store.devices, this._store.hasFeature('battery')));
+                refreshBattery();
+                // A Features read that failed transiently left the optional
+                // surfaces off; read it again, and once it lands, fetch the
+                // battery ports it may have just enabled (WR-04).
+                this._dbusClient?.refreshFeatures(refreshBattery);
             });
         registry.addSignal(this.menu, openId);
 

@@ -27,6 +27,7 @@
 
 import System from 'system';
 import GLib from 'gi://GLib';
+import Gio from 'gi://Gio';
 
 import {DBusClient} from '../usbee@bitcreed.us/src/dbus-client.js';
 import {DaemonState, IFACE_GENERATION, isAwaitingFirstSnapshot}
@@ -140,6 +141,10 @@ function makeStore() {
         setFeatures(set) {
             this.features = set;
             this.calls.push(['setFeatures', [...set]]);
+        },
+        applyFeatures(set) {
+            this.features = set;
+            this.calls.push(['applyFeatures', [...set]]);
         },
         hasFeature(name) { return this.features.has(name); },
         callsOf(name) { return this.calls.filter(c => c[0] === name); },
@@ -964,7 +969,8 @@ function makeConnection() {
             this.calls.push({name, path, iface, method, params, cb});
         },
         call_finish(res) {
-            if (res instanceof Error) throw res;
+            // A GLib.Error is not an instanceof Error in gjs.
+            if (res instanceof Error || res instanceof GLib.Error) throw res;
             return res;
         },
         reply(i, res) { this.calls[i].cb(this, res); },
@@ -1301,6 +1307,100 @@ print('# Features gate (CHG-01)');
     check('a rejected Version issues no Features read',
         conn.calls.length === before + 1 && readIndex(conn, ':1.23', 'Features') === -1
         && store.daemonState === DaemonState.OUT_OF_DATE);
+}
+
+print('# a transient Features failure is re-read on popover open (WR-04)');
+{
+    const store = makeStore();
+    const proxy = makeProxy(':1.3', '0.13.0', {features: ['battery']});
+    const {client} = await appeared(proxy, {store});
+    const conn = makeConnection();
+    proxy.get_connection = () => conn;
+    const restartTo = owner => {
+        proxy.gNameOwner = null;
+        client._onProxyOwnerChanged();
+        proxy.gNameOwner = owner;
+        client._onProxyOwnerChanged();
+    };
+    let applied = 0;
+    const onApplied = () => applied++;
+
+    // UnknownProperty is the daemon's answer: no re-read.
+    restartTo(':1.30');
+    conn.reply(readIndex(conn, ':1.30', 'Version'), sReply('0.13.0'));
+    await flush();
+    conn.reply(readIndex(conn, ':1.30', 'Features'),
+        new Error('GDBus.Error:org.freedesktop.DBus.Error.UnknownProperty'));
+    await flush();
+    let before = conn.calls.length;
+    client.refreshFeatures(onApplied);
+    check('UnknownProperty: refreshFeatures issues no read', conn.calls.length === before);
+
+    // The same answer as a mapped GLib.Error, the shape GDBus really gives.
+    restartTo(':1.29');
+    conn.reply(readIndex(conn, ':1.29', 'Version'), sReply('0.13.0'));
+    await flush();
+    conn.reply(readIndex(conn, ':1.29', 'Features'), new GLib.Error(Gio.DBusError,
+        Gio.DBusError.UNKNOWN_PROPERTY, 'No such property “Features”'));
+    await flush();
+    before = conn.calls.length;
+    client.refreshFeatures(onApplied);
+    check('a mapped UNKNOWN_PROPERTY GLib.Error: no re-read', conn.calls.length === before);
+
+    // A timeout is an accident: RUNNING empty, then one re-read on open.
+    restartTo(':1.31');
+    conn.reply(readIndex(conn, ':1.31', 'Version'), sReply('0.13.0'));
+    await flush();
+    conn.reply(readIndex(conn, ':1.31', 'Features'),
+        new Error('GDBus.Error:org.freedesktop.DBus.Error.Timeout: timed out'));
+    await flush();
+    check('a timed-out Features read still gives RUNNING with an empty set',
+        store.daemonState === DaemonState.RUNNING && store.features.size === 0);
+    before = conn.calls.length;
+    client.refreshFeatures(onApplied);
+    client.refreshFeatures(onApplied);
+    check('refreshFeatures reads Features once from the running owner',
+        conn.calls.length === before + 1
+        && conn.calls[before].name === ':1.31'
+        && conn.calls[before].params.deepUnpack()[1] === 'Features');
+
+    // The re-read fails transiently again: the next open tries again.
+    conn.reply(before, new Error('GDBus.Error:org.freedesktop.DBus.Error.NoReply'));
+    await flush();
+    check('a failing re-read stores nothing', store.callsOf('applyFeatures').length === 0
+        && applied === 0);
+    before = conn.calls.length;
+    client.refreshFeatures(onApplied);
+    check('a failing re-read flags the next open', conn.calls.length === before + 1);
+
+    // The re-read succeeds: applied, announced, callback run, flag cleared.
+    conn.reply(before, asReply(['battery']));
+    await flush();
+    check('a successful re-read applies the set with a changed emission',
+        store.hasFeature('battery') && store.callsOf('applyFeatures').length === 1);
+    check('the onApplied callback runs once', applied === 1);
+    before = conn.calls.length;
+    client.refreshFeatures(onApplied);
+    check('a successful re-read clears the flag', conn.calls.length === before);
+
+    // A re-read whose owner left is dropped.
+    restartTo(':1.32');
+    conn.reply(readIndex(conn, ':1.32', 'Version'), sReply('0.13.0'));
+    await flush();
+    conn.reply(readIndex(conn, ':1.32', 'Features'), new Error('timed out'));
+    await flush();
+    before = conn.calls.length;
+    client.refreshFeatures(onApplied);
+    const pending = before;
+    proxy.gNameOwner = null;
+    client._onProxyOwnerChanged();
+    store.calls.length = 0;
+    conn.reply(pending, asReply(['battery']));
+    await flush();
+    check("a departed owner's re-read is dropped",
+        store.calls.length === 0 && applied === 1);
+    client.refreshFeatures(onApplied);
+    check('a vanish clears the flag', conn.calls.length === pending + 1);
 }
 
 print('# featureSet normalizes the Features list');

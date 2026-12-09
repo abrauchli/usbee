@@ -399,6 +399,18 @@ export const DeviceStore = GObject.registerClass({
     }
 
     /**
+     * Store a feature set read after the daemon was already consumed (the
+     * re-read after a failed first read, DBusClient.refreshFeatures) and
+     * emit 'changed', since no lifecycle write follows to repaint.
+     *
+     * @param {Set<string>} features  Any non-Set value stores an empty set.
+     */
+    applyFeatures(features) {
+        this.setFeatures(features);
+        this.emit('changed');
+    }
+
+    /**
      * Whether the running daemon lists `name` in its Features property.
      * Optional UI (the battery block first, then Phases 7-8's network,
      * display, Thunderbolt and source surfaces) is gated on this, never on

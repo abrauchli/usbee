@@ -105,6 +105,20 @@ const UsbeehiveProxy = Gio.DBusProxy.makeProxyWrapper(IFACE_XML);
 // members (threat T-05-04: a signal flood cannot grow it without limit).
 const RECENT_HEADLINES_MAX = 64;
 
+// Whether a Properties.Get error is an answer rather than an accident: the
+// daemon has no such property (UnknownProperty), or the instance asked has
+// already left the bus (NameHasNoOwner; its successor runs its own reads).
+// GDBus maps both remote names to Gio.DBusError codes; the message match
+// covers an error that arrives unmapped.
+function isExpectedReadError(error) {
+    if (error?.matches?.(Gio.DBusError, Gio.DBusError.UNKNOWN_PROPERTY)
+        || error?.matches?.(Gio.DBusError, Gio.DBusError.NAME_HAS_NO_OWNER))
+        return true;
+    const message = String(error?.message ?? error);
+    return message.includes('org.freedesktop.DBus.Error.UnknownProperty')
+        || message.includes('org.freedesktop.DBus.Error.NameHasNoOwner');
+}
+
 export const DBusClient = GObject.registerClass({
     Signals: {
         'ready':           {},
@@ -145,6 +159,11 @@ export const DBusClient = GObject.registerClass({
         // each once. Held until the Features read returns, or until the
         // Version gate rejects the owner.
         this._versionReadOwner = null;
+        // Set when the Features read for the running owner failed for a
+        // reason other than UnknownProperty (a timeout, a busy bus): the
+        // empty set it left is an accident, not the daemon's answer, so
+        // refreshFeatures reads it again on the next popover open (WR-04).
+        this._featuresRetry = false;
     }
 
     /**
@@ -241,8 +260,11 @@ export const DBusClient = GObject.registerClass({
      *
      * @param {*} features  This instance's `Features` value as read; any
      *   unreadable or absent value means "no optional surface".
+     * @param {boolean} [retry]  The read failed transiently; refreshFeatures
+     *   reads it again on the next popover open.
      */
-    _markRunning(features) {
+    _markRunning(features, retry = false) {
+        this._featuresRetry = retry === true;
         this._store.setFeatures(featureSet(features));
         this._store.setDaemonRunning(true);
         this._heldGeneration = 0;
@@ -430,10 +452,10 @@ export const DBusClient = GObject.registerClass({
             // Version gate, never from a cache that may predate the owner
             // change (the CR-01 precedent). The in-flight marker stays set
             // until this read returns, so a coincident pair still reads once.
-            this._readDaemonProperty(owner, 'Features', features => {
+            this._readDaemonProperty(owner, 'Features', (features, transient) => {
                 release();
                 if (stale()) return;
-                this._markRunning(features);
+                this._markRunning(features, transient);
             });
         });
     }
@@ -451,9 +473,16 @@ export const DBusClient = GObject.registerClass({
      * is passed synchronously, which also keeps this path off the bus in
      * bare-gjs CI.
      *
+     * A failure other than UnknownProperty or NameHasNoOwner (a timeout, a
+     * busy bus) is an accident rather than an answer: it is logged, and the
+     * callback's second argument is true so a caller can read again later.
+     * The two expected errors are the cases the safe answer exists for and
+     * log nothing.
+     *
      * @param {string} owner  The unique bus name of the instance to ask.
      * @param {string} name  The Devices6 property, 'Version' or 'Features'.
-     * @param {function(*)} callback  Receives the value, or undefined.
+     * @param {function(*, boolean)} callback  Receives the value, or
+     *   undefined, and whether the read failed transiently.
      */
     _readDaemonProperty(owner, name, callback) {
         const conn = this._proxy?.get_connection?.();
@@ -469,14 +498,18 @@ export const DBusClient = GObject.registerClass({
             Gio.DBusCallFlags.NONE, 2000, null,
             (source, res) => {
                 let value;
+                let transient = false;
                 try {
                     [value] = source.call_finish(res).recursiveUnpack();
-                } catch (_e) {
+                } catch (e) {
                     // Recovery strategy: undefined, which every caller
                     // treats as the safe answer (gate closed, no surface).
                     value = undefined;
+                    transient = !isExpectedReadError(e);
+                    if (transient)
+                        logError(e, `USBee: ${name} read failed`);
                 }
-                callback(value);
+                callback(value, transient);
             });
     }
 
@@ -493,6 +526,7 @@ export const DBusClient = GObject.registerClass({
         if (this._store.daemonState === DaemonState.STOPPED) return;
         // The Features list belongs to the instance that left; the next one
         // publishes its own.
+        this._featuresRetry = false;
         this._store.setFeatures(new Set());
         this._store.setDaemonRunning(false);
         this._store.setDevices([]);
@@ -551,6 +585,41 @@ export const DBusClient = GObject.registerClass({
             headlineOf: other => this._headlineOf(other),
         };
         this._notifier?.onVerdictChanged(id, family, change, verdict, context);
+    }
+
+    /**
+     * Read Features again when the read for the running owner failed
+     * transiently (WR-04). Features is const for a daemon's lifetime, so
+     * without this a single timeout would hide every optional surface until
+     * usbeehived restarts. tile.js calls it on popover open; it does nothing
+     * unless the daemon is RUNNING and the last read was flagged. One read
+     * is in flight at a time, and a re-read that fails transiently again
+     * flags the next open.
+     *
+     * @param {function()} [onApplied]  Runs after a non-empty set was
+     *   stored and the store emitted 'changed'.
+     */
+    refreshFeatures(onApplied) {
+        if (!this._featuresRetry || !this._store.daemonRunning) return;
+        const owner = this._proxy?.gNameOwner ?? null;
+        if (owner === null) return;
+        this._featuresRetry = false;
+        const lifecycle = this._lifecycle;
+        this._readDaemonProperty(owner, 'Features', (features, transient) => {
+            // The owner left while the read was in flight: its successor
+            // reads its own Features on the owner-acquired path.
+            if (lifecycle !== this._lifecycle || this._proxy?.gNameOwner !== owner
+                || !this._store.daemonRunning)
+                return;
+            if (transient === true) {
+                this._featuresRetry = true;
+                return;
+            }
+            const set = featureSet(features);
+            if (set.size === 0) return;
+            this._store.applyFeatures(set);
+            onApplied?.();
+        });
     }
 
     /**

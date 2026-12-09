@@ -413,7 +413,9 @@ print('# structure: charging-policy.js and its consumers');
     check("tile.js imports from './charging-policy.js'",
         /from\s+'\.\/charging-policy\.js'/.test(tile));
     check('popover open refreshes the battery ports: refreshEntries(batteryPortIds(',
-        tile.includes('refreshEntries(batteryPortIds('));
+        /refreshEntries\(\s*batteryPortIds\(/.test(tile));
+    check('popover open re-reads a failed Features read: refreshFeatures(refreshBattery) (WR-04)',
+        tile.includes('refreshFeatures(refreshBattery)'));
     check('the refresh is gated on the Features flag',
         tile.includes("this._store.hasFeature('battery')"));
     check('no timer in tile.js drives the refresh',
