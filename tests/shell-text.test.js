@@ -11,7 +11,9 @@
 //   - the popover header's plural choice for USB-only and mixed lists;
 //   - a caption for every token in SOURCE_TOKENS, and none for others;
 //   - DeviceStore.tileText end to end for a device a hub keeps below its
-//     capability (quick task 261209-l9j).
+//     capability (quick task 261209-l9j);
+//   - that hint's place among the tile tiers, its plural, the popover-only
+//     case and the isIgnored hook.
 //
 // tests/shell-stub.js loads the modules with extension.js replaced by a
 // stub whose gettext returns the English msgid, so every assertion below
@@ -46,7 +48,7 @@ function readSource(relPath) {
 const {
     'verdict-text.js': {faultRowText, verdictNotificationText},
     'label-table.js': {formatValueForKey, labelForKey, sourceCaption},
-    'device-store.js': {DeviceStore, deriveTileText, popoverHeaderText},
+    'device-store.js': {DeviceStore, deriveSubtitle, deriveTileText, popoverHeaderText},
 } = await importWithShellStub(['verdict-text.js', 'label-table.js', 'device-store.js']);
 
 // --- The over-current notification (FLT-01, D-02) ---------------------------
@@ -229,6 +231,96 @@ print('# DeviceStore.tileText — below-capability hint end to end');
         txt.subtitle === '1 device slower than it can go');
     check('hub-limited device: no color class, no icon',
         Object.keys(txt).sort().join() === 'subtitle,title');
+}
+
+// --- deriveTileText: the hint's precedence and plural (261209-l9j) --------
+
+print('# deriveTileText — below-capability hint precedence and plural');
+{
+    const usbDev = (id, verdicts, link = {speed_mbps: 480, capable_speed_mbps: 5000}) => ({
+        id, category: 'usb_device', status: 'connected', headline: 'Dev ' + id,
+        subtitle: '', icon: '', sections: link === null ? {verdicts} : {link, verdicts},
+    });
+    const rate = (code, severity, culprit, facts = {}) =>
+        ({family: 'data_rate', code, severity, culprit, summary: '', facts});
+    const hubLimited = (id = 'usb:5-2.1.1', link) => usbDev(id,
+        [rate('below_capability', 'info', 'hub', {limiting_hub_id: 'usb:5-2.1'})], link);
+    const companion = (id = 'usb:5-2.1.2') => usbDev(id,
+        [rate('below_capability', 'info', 'unknown', {companion_missing: true})]);
+    const port = verdicts => ({
+        id: 'typec:port0', category: 'typec_port', status: 'charging',
+        headline: 'USB-C Port 0', subtitle: '', icon: '',
+        sections: {typec: {port_number: 0},
+            power: {role: 'sink', requested_mw: 45000, contract_mw: 45000},
+            ...(verdicts ? {verdicts} : {})},
+    });
+    const keysOf = txt => Object.keys(txt).sort().join(',');
+    const HINT1 = '1 device slower than it can go';
+
+    // Plural through ngettext.
+    const two = [hubLimited(), companion()];
+    const twoTxt = deriveTileText(two);
+    check('two qualifying devices: title USB', twoTxt.title === 'USB');
+    check('two qualifying devices: plural subtitle',
+        twoTxt.subtitle === '2 devices slower than they can go');
+    check('deriveSubtitle returns the same plural string',
+        deriveSubtitle(two) === '2 devices slower than they can go');
+    check('two qualifying devices: only title and subtitle',
+        keysOf(twoTxt) === 'subtitle,title');
+
+    const comp = deriveTileText([companion()]);
+    check('a companion_missing device alone gives the hint',
+        comp.title === 'USB' && comp.subtitle === HINT1);
+    check('companion hint: only title and subtitle', keysOf(comp) === 'subtitle,title');
+
+    // Unknown culprit, no companion_missing: popover-only, Tier 2 unchanged.
+    const unknown = deriveTileText([usbDev('usb:1-1',
+        [rate('below_capability', 'info', 'unknown')])]);
+    check('unknown culprit renders the Tier 2 title',
+        unknown.title === 'USB 5Gbps');
+    check('unknown culprit renders the Tier 2 subtitle',
+        unknown.subtitle === 'linked at 480 Mb/s');
+
+    // Above Tier 2 and Tier 3.
+    const atCap = usbDev('usb:2-1', [rate('at_capability', 'info', 'none')],
+        {speed_mbps: 10000, capable_speed_mbps: 10000});
+    const overCap = deriveTileText([atCap, hubLimited()]);
+    check('the hint outranks Tier 2 (not USB 10Gbps)',
+        overCap.title === 'USB' && overCap.subtitle === HINT1);
+    const noLink = deriveTileText([hubLimited('usb:5-2.1.1', null)]);
+    check('the hint outranks Tier 3 (no link section, not "1 device")',
+        noLink.title === 'USB' && noLink.subtitle === HINT1);
+
+    // Below every charging and warning tier.
+    check('a charging port outranks the hint',
+        deriveTileText([port(), hubLimited()]).title === 'Charging');
+    check('a calm battery state outranks the hint',
+        deriveTileText([port([{family: 'charging', code: 'battery_full',
+            severity: 'info'}]), hubLimited()]).title === 'Battery');
+    check('a degraded link (Tier 0 slow_link) outranks the hint',
+        deriveTileText([usbDev('usb:3-1.2',
+            [rate('degraded', 'warning', 'hub', {limiting_hub_id: 'usb:3-1'})]),
+        hubLimited()]).title === 'Slow USB link');
+    const issue = deriveTileText([port([{family: 'charging', code: 'cable_limit',
+        severity: 'warning'}]), hubLimited()]);
+    check('a charging warning outranks the hint (title)', issue.title === 'Charging');
+    check('a charging warning outranks the hint (subtitle)',
+        issue.subtitle.endsWith('— limited'));
+
+    // The isIgnored hook.
+    const ignored = deriveTileText([hubLimited()], {isIgnored: () => true});
+    check('isIgnored true falls through to Tier 2',
+        ignored.title === 'USB 5Gbps' && ignored.subtitle === 'linked at 480 Mb/s');
+    const omitted = deriveTileText([hubLimited()]);
+    check('options omitted gives the hint',
+        omitted.title === 'USB' && omitted.subtitle === HINT1);
+    check('hint: only title and subtitle', keysOf(omitted) === 'subtitle,title');
+
+    // Source guard: the plural goes through gettext, not a ternary.
+    const store = readSource('usbee@bitcreed.us/src/device-store.js');
+    check('the plural is an ngettext call',
+        /ngettext\('%d device slower than it can go',\s*'%d devices slower than they can go'/
+            .test(store));
 }
 
 // --- Summary ----------------------------------------------------------------

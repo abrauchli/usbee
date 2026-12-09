@@ -592,8 +592,12 @@ export function hasLinkIssue(device) {
  * task 261209-l9j).
  *
  * Only the daemon's finding is read: the data_rate code must be
- * `below_capability` and its culprit must be `hub` (a hub on the path runs
- * at 480 Mb/s or less, design spec 7.2). The link rates are never compared
+ * `below_capability`, and either its culprit is `hub` (a hub on the path
+ * runs at 480 Mb/s or less, design spec 7.2) or its facts carry
+ * `companion_missing: true`, whatever the culprit (only the USB 2 half of a
+ * SuperSpeed path enumerated, so the missing SuperSpeed link is the cable
+ * or the port). A `below_capability` with culprit `unknown` and no such
+ * fact stays popover-only. The link rates are never compared
  * (BOS spec section 6). The finding is informational, so the hint carries
  * no warning, no color and no icon (decision 260910-n10), and
  * `hasLinkIssue()` above still ignores it.
@@ -615,7 +619,7 @@ export function isActionableBelowCapability(device, options = {}) {
     const info = deriveLinkInfo(device);
     if (info.verdict !== 'below_capability')
         return false;
-    if (info.culprit !== 'hub')
+    if (!(info.culprit === 'hub' || info.companionMissing))
         return false;
     const isIgnored = options?.isIgnored;
     if (typeof isIgnored === 'function' && isIgnored(device) === true)
