@@ -911,6 +911,67 @@ print('# structure: grouped rows in popover.js and stylesheet.css (DSP-02, TB-02
         linkVerdict.includes('export const MAX_TREE_WALK'));
 }
 
+print('# structure: the data_link family and the cable trust row (TB-03, D-13)');
+{
+    const text = readSource('usbee@bitcreed.us/src/verdict-text.js');
+    const dataLink = between(text, 'export function dataLinkRowText(verdict)');
+    check('dataLinkRowText keeps its one-parameter signature',
+        text.includes('export function dataLinkRowText(verdict)'));
+    for (const code of ['cable_limit', 'host_limit', 'device_limit', 'hub_limit',
+        'degraded', 'unknown_cable', 'cable_contradicts_active',
+        'blocked_by_security', 'host_to_host']) {
+        check(`dataLinkRowText has case '${code}':`,
+            dataLink.includes(`case '${code}':`));
+    }
+    check("the cable_limit key _('Cable data limit') is kept",
+        dataLink.includes("_('Cable data limit')"));
+    check("the family key is _('Data link')", dataLink.includes("_('Data link')"));
+    check('degraded reuses the companion-missing msgid',
+        dataLink.includes('facts.companion_missing === true')
+        && dataLink.includes("_('The SuperSpeed half of the hub above did not connect; only its USB 2 half is linked')"));
+    check('an unknown data_link code shows the daemon summary',
+        dataLink.includes('daemonText(verdict.summary)'));
+
+    const flags = between(text, 'export function trustFlagText(code)');
+    for (const code of ['zero_vid', 'vid_unknown', 'reserved_bits',
+        'invalid_vdo_version', 'invalid_termination', 'epr_with_20v_max',
+        'reserved_latency', 'reserved_speed', 'reserved_current']) {
+        check(`trustFlagText has case '${code}':`, flags.includes(`case '${code}':`));
+    }
+    check('verdict-text.js exports trustStateText(state)',
+        text.includes('export function trustStateText(state)'));
+    check('verdict-text.js exports cableTrustVerdictText(verdict)',
+        text.includes('export function cableTrustVerdictText(verdict)'));
+    check("trustStateText has case 'not_read':",
+        between(text, 'export function trustStateText(state)').includes("case 'not_read':"));
+    check("verdictNotificationText has a family === 'cable_trust' branch",
+        between(text, 'export function verdictNotificationText(')
+            .includes("family === 'cable_trust'"));
+    check('the epr_contradiction text reads cable_max_vbus_mv',
+        between(text, 'export function cableTrustVerdictText(verdict)')
+            .includes("'cable_max_vbus_mv'"));
+    check('no template literal inside _( in verdict-text.js',
+        !/_\(\s*`/.test(text));
+    check('verdict-text.js still defines no code Set', !text.includes('new Set('));
+
+    const popover = readSource('usbee@bitcreed.us/src/popover.js');
+    check("popover.js renders data_link on the carrying entry: verdictOf(device, 'data_link')",
+        popover.includes("verdictOf(device, 'data_link')"));
+    check('the port keeps dataLinkRowText(dataLinkForPort(device, ctx.byId))',
+        popover.includes('dataLinkRowText(dataLinkForPort(device, ctx.byId))'));
+    const trustRow = between(popover, 'function buildTrustRow(');
+    check('buildTrustRow states the trust state through trustStateText(',
+        trustRow.includes('trustStateText('));
+    check('buildTrustRow reads epr_contradiction through cableTrustVerdictText(',
+        trustRow.includes('cableTrustVerdictText('));
+    check("buildTrustRow reads the cable_trust verdict",
+        trustRow.includes("verdictOf(device, 'cable_trust')"));
+    const order = between(popover, 'const TRUST_FLAG_ORDER', ';');
+    check("TRUST_FLAG_ORDER lists 'reserved_current'", order.includes("'reserved_current'"));
+    check('TRUST_FLAG_ORDER lists all nine codes',
+        (order.match(/'[a-z0-9_]+'/g) ?? []).length === 9);
+}
+
 // --- Summary -----------------------------------------------------------------
 print('');
 if (failures === 0)

@@ -1215,6 +1215,30 @@ print('# deriveTopologyInfo — hub depth and the tree top\'s via, no id parsing
             .viaId === null);
 }
 
+{
+    // Phase 7 (orchestrator ruling 6, RESEARCH Pitfall 2): a Type-C port's
+    // topology.via names the Thunderbolt router BEHIND it, so the port never
+    // reads "Through:" its own dock. A display's via names its port.
+    const port = device({id: 'typec:port0', category: 'typec_port',
+        headline: 'USB-C Port 0', sections: {topology: {via: 'tb:0-1'},
+            typec: {dp_lanes: 4}}});
+    const dock = device({id: 'tb:0-1', category: 'thunderbolt_device',
+        headline: 'TB3 Dock', sections: {topology: {tb_route: '0-1', tb_depth: 1}}});
+    const screen = device({id: 'drm:card0-DP-1', category: 'display',
+        headline: 'LS34A650U', sections: {topology: {via: 'typec:port0'}}});
+    const byId = new Map([port, dock, screen].map(d => [d.id, d]));
+    const p = deriveTopologyInfo(port, byId);
+    check('a typec_port with a downstream via has no anchor',
+        p.viaId === null && p.viaHeadline === null);
+    const parentless = device({id: 'typec:port1', category: 'typec_port',
+        sections: {topology: {via: 'tb:0-1', parent_id: 'typec:port9'}}});
+    check('a typec_port never walks a tree for an anchor',
+        deriveTopologyInfo(parentless, byId).viaId === null);
+    const s = deriveTopologyInfo(screen, byId);
+    check("the display still anchors to its port 'typec:port0'",
+        s.viaId === 'typec:port0' && s.viaHeadline === 'USB-C Port 0');
+}
+
 // --- dataLinkForPort --------------------------------------------------------
 
 print('# dataLinkForPort — the data_link verdict of the port\'s USB entry');
@@ -1250,6 +1274,38 @@ print('# dataLinkForPort — the data_link verdict of the port\'s USB entry');
     check('undefined in never throws',
         !throws(() => dataLinkForPort(undefined, undefined))
         && dataLinkForPort(undefined, undefined) === undefined);
+}
+{
+    // Phase 7 (TB-03, RESEARCH F2): with a Thunderbolt dock on the port, the
+    // dock carries the data_link verdict and the port names it through via.
+    const hostLimit = verdict('data_link', 'host_limit', 'info', 'host', {
+        active_mbps: 20000, host_max_mbps: 20000, device_max_mbps: 40000,
+    });
+    const dock = device({id: 'tb:0-1', category: 'thunderbolt_device',
+        headline: 'TB3 Dock', sections: {topology: {tb_route: '0-1', tb_depth: 1},
+            verdicts: [hostLimit]}});
+    const cableLimit = verdict('data_link', 'cable_limit', 'notice', 'cable', {
+        active_mbps: 480, cable_max_mbps: 480,
+    });
+    const usbWith = device({id: 'usb:3-1', sections: {verdicts: [cableLimit]}});
+    const usbWithout = device({id: 'usb:4-1', sections: {link: {speed_mbps: 480}}});
+    const usbVia = device({id: 'usb:5-1', sections: {verdicts: [cableLimit]}});
+    const byId = new Map([dock, usbWith, usbWithout, usbVia].map(d => [d.id, d]));
+    const port = topology => device({id: 'typec:port0', category: 'typec_port',
+        sections: {topology}});
+
+    check('usb_device_id with a cable_limit verdict is unchanged',
+        dataLinkForPort(port({usb_device_id: 'usb:3-1', via: 'tb:0-1'}), byId)
+            ?.code === 'cable_limit');
+    check('no usb_device_id: the via router carries the verdict',
+        dataLinkForPort(port({via: 'tb:0-1'}), byId)?.code === 'host_limit');
+    check('a via naming a stored usb_device gives undefined',
+        dataLinkForPort(port({via: 'usb:5-1'}), byId) === undefined);
+    check('a via the store does not hold gives undefined',
+        dataLinkForPort(port({via: 'tb:9-9'}), byId) === undefined);
+    check('a usb_device_id entry without data_link falls back to the router',
+        dataLinkForPort(port({usb_device_id: 'usb:4-1', via: 'tb:0-1'}), byId)
+            ?.code === 'host_limit');
 }
 
 print('# every class the helper returns has a stylesheet rule behind it');
