@@ -723,8 +723,10 @@ function rankNegotiated(entry) {
 // Upper bound on the parent_id walk in deriveTopologyInfo(). USB allows at
 // most 5 tiers of hubs below a root port, so 16 is far past any real tree;
 // a longer chain is a malformed wire, and the walk gives up rather than
-// keep the Shell's main loop busy (threat T-05-08).
-const MAX_TREE_WALK = 16;
+// keep the Shell's main loop busy (threat T-05-08). Exported because the
+// same bound caps the Thunderbolt parent_id walk and the group-root walk in
+// src/entry-kinds.js (threat T-07-10).
+export const MAX_TREE_WALK = 16;
 
 /**
  * Look an entry up in the store's id map, tolerating a missing map.

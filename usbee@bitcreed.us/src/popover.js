@@ -28,7 +28,7 @@ import {buildEmptyStateItem, buildEmptyStateDetailsItem,
 import {hasIssue, formatVolts, formatAmps, formatWatts} from './device-store.js';
 import {batteryRowParts, nonPdPowerMode, trustedPower} from './charging-policy.js';
 import {iconForDevice} from './device-icon.js';
-import {displayRowParts, gateEntries, kindFlags, networkRowParts,
+import {displayRowParts, gateEntries, groupOrder, kindFlags, networkRowParts,
     thunderboltRowParts} from './entry-kinds.js';
 import {formatValueForKey, labelForKey} from './label-table.js';
 import {dataLinkForPort, deriveAltMode, deriveHubInfo, deriveLinkInfo,
@@ -141,7 +141,8 @@ function readFilterFlags(settings) {
 }
 
 /**
- * Compose the three filters and the issue-first sort (quick task 260915-unh).
+ * Compose the three filters and the grouped, issue-first order (quick task
+ * 260915-unh; grouping since Phase 7, DSP-02, TB-02).
  *
  * Extracted from populateDeviceRows verbatim so both render paths agree on
  * which devices are visible and in what order.
@@ -150,11 +151,21 @@ function readFilterFlags(settings) {
  * entry whose kind the daemon does not list never reaches a filter, a row
  * or the header count (KIND-01, D-02).
  *
+ * The order comes from groupOrder() (src/entry-kinds.js): a dock, the
+ * devices behind it and a monitor are listed right after the USB-C port they
+ * hang off, and the issue-first rule applies per group, so an issue on any
+ * member lifts the whole group. A member whose port a filter hid stays at
+ * its own position, ungrouped.
+ *
  * @param {object[]} gated  gatedSnapshot().devices.
  * @param {object} flags  readFilterFlags() result.
- * @returns {object[]}  Filtered, sorted copy — never the store's own array.
+ * @param {Map<string, object>} byId  gatedSnapshot().byId (the whole gated
+ *   store, so a hidden entry still resolves a Thunderbolt chain).
+ * @returns {{devices: object[], anchors: Map<string, string>}}  Filtered,
+ *   ordered copy (never the store's own array), and each grouped member's
+ *   root id.
  */
-function visibleDevices(gated, flags) {
+function visibleDevices(gated, flags, byId) {
     let devices = gated;
     if (flags.hideEmpty)
         devices = devices.filter(d => !(d.category === 'typec_port' && d.status === 'empty'));
@@ -181,10 +192,10 @@ function visibleDevices(gated, flags) {
     if (flags.hideBuiltin)
         devices = devices.filter(d => !isBuiltInDevice(d) || hasIssue(d));
 
-    // UI-03 — Issue-first stable sort. hasIssue(b) - hasIssue(a) floats
-    // issue devices to the top; equal keys preserve insertion order.
-    return [...devices].sort((a, b) =>
-        Number(hasIssue(b)) - Number(hasIssue(a)));
+    // UI-03 — Issue-first stable sort, now per group (DSP-02, TB-02): a
+    // group with an issue anywhere floats to the top; equal keys preserve
+    // insertion order.
+    return groupOrder(devices, byId, hasIssue);
 }
 
 /**
@@ -200,25 +211,25 @@ function visibleDevices(gated, flags) {
  * Features. `byId` is built from the gated entries, so a culprit sentence or
  * a tree walk never names an entry the gate dropped.
  *
+ * `anchors` maps each grouped member's id to the id of the row it is listed
+ * under (visibleDevices); a member row is indented (applyRowGrouping).
+ *
  * @param {DeviceStore} store
  * @param {object} flags  readFilterFlags() result.
- * @param {{kinds: object, devices: object[]}} snapshot  gatedSnapshot()
- *   result for the same pass.
+ * @param {{kinds: object, devices: object[], byId: Map<string, object>}}
+ *   snapshot  gatedSnapshot() result for the same pass.
+ * @param {Map<string, string>} anchors  visibleDevices().anchors.
  * @returns {{showTech: boolean, showHubs: boolean, battery: boolean,
- *   kinds: object, byId: Map<string, object>}}
+ *   kinds: object, byId: Map<string, object>, anchors: Map<string, string>}}
  */
-function buildRenderContext(store, flags, snapshot) {
-    const byId = new Map();
-    for (const device of snapshot.devices) {
-        if (typeof device?.id === 'string')
-            byId.set(device.id, device);
-    }
+function buildRenderContext(store, flags, snapshot, anchors) {
     return {
         showTech: flags.showTech,
         showHubs: flags.showHubs,
         battery: store.hasFeature('battery'),
         kinds: snapshot.kinds,
-        byId,
+        byId: snapshot.byId,
+        anchors: anchors instanceof Map ? anchors : new Map(),
     };
 }
 
@@ -229,12 +240,19 @@ function buildRenderContext(store, flags, snapshot) {
  * row builder needs a flag check of its own.
  *
  * @param {DeviceStore} store
- * @returns {{kinds: object, devices: object[]}}  kindFlags() result and the
- *   gateEntries() view of store.devices.
+ * @returns {{kinds: object, devices: object[], byId: Map<string, object>}}
+ *   kindFlags() result, the gateEntries() view of store.devices, and that
+ *   view by id.
  */
 function gatedSnapshot(store) {
     const kinds = kindFlags(name => store.hasFeature(name));
-    return {kinds, devices: gateEntries(store.devices, kinds)};
+    const devices = gateEntries(store.devices, kinds);
+    const byId = new Map();
+    for (const device of devices) {
+        if (typeof device?.id === 'string')
+            byId.set(device.id, device);
+    }
+    return {kinds, devices, byId};
 }
 
 /**
@@ -319,7 +337,7 @@ export function populateDeviceRows(section, store, extension) {
 
     const flags = readFilterFlags(extension.getSettings());
     const snapshot = gatedSnapshot(store);
-    const devices = visibleDevices(snapshot.devices, flags);
+    const {devices, anchors} = visibleDevices(snapshot.devices, flags, snapshot.byId);
 
     if (devices.length === 0) {
         // An empty list after filtering is a different fact from an empty
@@ -349,7 +367,7 @@ export function populateDeviceRows(section, store, extension) {
     }
 
     // Build one accordion row per device and wire the single-open constraint.
-    const ctx = buildRenderContext(store, flags, snapshot);
+    const ctx = buildRenderContext(store, flags, snapshot, anchors);
     const rows = [];
     for (const device of devices) {
         const row = buildDeviceRow(device, ctx);
@@ -433,14 +451,14 @@ export function updateDeviceRowsInPlace(section, store, extension) {
     }
 
     const snapshot = gatedSnapshot(store);
-    const devices = visibleDevices(snapshot.devices, flags);
+    const {devices, anchors} = visibleDevices(snapshot.devices, flags, snapshot.byId);
     if (devices.length === 0) {
         // Delegate so the "hidden by the current filters" placeholder and its
         // wording live in exactly one place.
         return populateDeviceRows(section, store, extension);
     }
 
-    const ctx = buildRenderContext(store, flags, snapshot);
+    const ctx = buildRenderContext(store, flags, snapshot, anchors);
     const wanted = new Map(devices.map(d => [d.id, d]));
 
     // Remove rows whose device is no longer visible. The order is the
@@ -497,6 +515,7 @@ export function updateDeviceRowsInPlace(section, store, extension) {
         if (fingerprint !== null && fingerprint === row._usbeeFingerprint)
             continue;
         applyRowHeader(row, device);
+        applyRowGrouping(row, ctx.anchors.has(device.id));
         populateDeviceRowMenu(row, device, ctx);
         row._usbeeFingerprint = fingerprint;
     }
@@ -777,6 +796,7 @@ function buildDeviceRow(device, ctx) {
     // in-place update invents no new identity.
     row._usbeeDeviceId = device.id;
     applyRowHeader(row, device);
+    applyRowGrouping(row, ctx.anchors.has(device.id));
     populateDeviceRowMenu(row, device, ctx);
     row._usbeeFingerprint = rowFingerprint(device, ctx);
     return row;
@@ -815,6 +835,9 @@ function rowFingerprint(device, ctx) {
             topo:     deriveTopologyInfo(device, ctx.byId),
             dataLink: device.category === 'typec_port'
                 ? dataLinkForPort(device, ctx.byId) ?? null : null,
+            // The group a row is listed under: a regroup repaints the
+            // indent and the caption (RESEARCH Pitfall 10).
+            anchor: ctx.anchors?.get(device.id) ?? null,
             limitingHub: limitingHubId === null
                 ? null : headlineResolver(ctx)(limitingHubId),
         });
@@ -901,6 +924,25 @@ function applyRowHeader(row, device) {
         row.add_child(rateLabel);
     }
     row._usbeeRateLabel = rateLabel;
+}
+
+/**
+ * Indent a row listed under a USB-C port or Thunderbolt dock (DSP-02,
+ * TB-02), or take the indent off again.
+ *
+ * Idempotent like applyRowHeader, so the in-place refresh can call it on a
+ * surviving row whose group changed. Grouping is list order plus this one
+ * style class (RESEARCH A4): a submenu inside a PopupSubMenu is not a
+ * supported Shell pattern.
+ *
+ * @param {PopupMenu.PopupSubMenuMenuItem} row
+ * @param {boolean} isMember  Whether the row is listed under another row.
+ */
+function applyRowGrouping(row, isMember) {
+    if (isMember)
+        row.add_style_class_name('usbee-device-row-child');
+    else
+        row.remove_style_class_name('usbee-device-row-child');
 }
 
 /**
@@ -1398,7 +1440,10 @@ function buildBatteryBlock(detailBox, device, ctx) {
  *   says nothing, and no id is ever parsed (consumer spec section 7).
  *   usbeehive 0.13.0 publishes `topology.via` on no USB entry, so this stays
  *   inert on USB rows until the daemon joins a dock tree to its router
- *   (Plan 05-06 inferred decision).
+ *   (Plan 05-06 inferred decision). A monitor names the USB-C port it runs
+ *   over; a Type-C port gets no caption (its `via` is the router behind it).
+ * - A Thunderbolt entry carries no `via`, so it is captioned with the
+ *   headline of the row it is listed under (`ctx.anchors`, DSP-02, TB-02).
  *
  * @param {St.BoxLayout} detailBox
  * @param {object} device
@@ -1418,12 +1463,23 @@ function buildTopologyCaptions(detailBox, device, ctx) {
             _('Path'), depthText, device.category));
     }
 
-    if (typeof topo.viaHeadline === 'string' && topo.viaHeadline !== '') {
+    // A Thunderbolt entry carries no `via`: it is captioned with the row it
+    // is listed under (groupOrder), the USB-C port or the top of its chain.
+    let throughHeadline = topo.viaHeadline;
+    if ((typeof throughHeadline !== 'string' || throughHeadline === '')
+        && (device.category === 'thunderbolt_device'
+            || device.category === 'thunderbolt_peer')) {
+        const rootId = ctx.anchors?.get(device.id);
+        const root = rootId === undefined ? undefined : ctx.byId.get(rootId);
+        throughHeadline = typeof root?.headline === 'string' ? root.headline : null;
+    }
+
+    if (typeof throughHeadline === 'string' && throughHeadline !== '') {
         detailBox.add_child(buildPropertyRow(
             _('Path'),
             // Translators: %s is the name of the dock, Thunderbolt router or
             // USB-C port this device's USB tree is connected through.
-            _('Through: %s').format(topo.viaHeadline),
+            _('Through: %s').format(throughHeadline),
             device.category));
     }
 }

@@ -9,13 +9,18 @@
 // router's generation and class (TB-01), over Devices6 entries as
 // src/wire-unpack.js leaves them.
 //
+// It also decides how the list groups those kinds under the USB-C port or
+// Thunderbolt dock they hang off (DSP-02, TB-02): anchorOf() and
+// groupOrder() below.
+//
 // Why a separate module: popover.js, label-table.js and device-store.js
 // import gnome-shell's extension resource for gettext, so they cannot load
 // under bare gjs and could only be guarded at source level. This module
-// imports only another zero-import module (charging-policy.js), so
-// tests/entry-kinds.test.js really runs it. It returns tokens, numbers and
-// filtered entries only; the gettext modules map them to strings and must
-// not re-derive any of them.
+// imports only charging-policy.js and link-verdict.js, which load under
+// bare gjs themselves (link-verdict.js imports only the zero-import
+// wire-unpack.js), so tests/entry-kinds.test.js really runs it. It returns
+// tokens, numbers and filtered entries only; the gettext modules map them
+// to strings and must not re-derive any of them.
 //
 // One gate point (D-01, D-02): gateEntries() returns a copy-on-write view of
 // the store entries. The popover (list, byId map, rows) and the tile both
@@ -27,6 +32,7 @@
 // from the display, never shown as 0 (D-06).
 
 import {token} from './charging-policy.js';
+import {deriveTopologyInfo, MAX_TREE_WALK} from './link-verdict.js';
 
 // Features token per flag. kindFlags() reads exactly these names.
 const FEATURE_NAMES = new Map([
@@ -378,4 +384,214 @@ export function thunderboltRowParts(device, flags) {
         hostMaxMbps: positive(link.host_max_mbps),
         xdomain:     typeof link.xdomain === 'boolean' ? link.xdomain : null,
     };
+}
+
+// --- Grouping under a port or dock (DSP-02, TB-02) ---------------------------
+
+// The `topology` section of an entry, when it is a dictionary, else null.
+function topologyOf(entry) {
+    const topology = isDict(entry) ? entry.sections?.topology : undefined;
+    return isDict(topology) ? topology : null;
+}
+
+// Look an id up in the store's id map, tolerating a missing map.
+function lookup(byId, id) {
+    return byId !== null && typeof byId?.get === 'function'
+        ? byId.get(id) : undefined;
+}
+
+// The anchor of a Thunderbolt router or peer: the Type-C port whose
+// `topology.via` names the top of its chain, else that top, else null.
+function thunderboltAnchor(device, byId) {
+    const ownId = text(device.id);
+    if (ownId === null) return null;
+
+    const visited = new Set([ownId]);
+    let top = device;
+    for (let step = 0; ; step++) {
+        const parentId = text(topologyOf(top)?.parent_id);
+        if (parentId === null) break;
+        if (step >= MAX_TREE_WALK || visited.has(parentId)) return null;
+        visited.add(parentId);
+        const parent = lookup(byId, parentId);
+        if (!isDict(parent)) return null;
+        top = parent;
+    }
+
+    const topId = text(top.id);
+    if (topId === null) return null;
+    if (typeof byId?.values === 'function') {
+        for (const entry of byId.values()) {
+            if (isDict(entry) && entry.category === 'typec_port'
+                && topologyOf(entry)?.via === topId && text(entry.id) !== null)
+                return entry.id;
+        }
+    }
+    return top === device ? null : topId;
+}
+
+/**
+ * The id of the entry this one is listed under, or null (DSP-02, TB-02,
+ * D-10, D-12).
+ *
+ * `topology.via` points a different way per category (usbeehive 0.13.0,
+ * RESEARCH F2), so the rule is per category:
+ * - `typec_port`: null. A port's `via` names the Thunderbolt router BEHIND
+ *   it (downstream), so a port is only ever an anchor, never a member.
+ * - `display`: its own `topology.via` (the Type-C port it runs over) when
+ *   the store holds that id, else null. No anchor is guessed (D-10).
+ * - `thunderbolt_device`, `thunderbolt_peer`: these carry no `via`. Walk
+ *   `topology.parent_id` up to the chain top; the anchor is the Type-C port
+ *   whose `topology.via` names that top, else the top itself, else null when
+ *   the entry is its own top. A cycle, a chain longer than MAX_TREE_WALK or a
+ *   parent the store does not hold give null.
+ * - `usb_device`, `hub`: the `topology.via` of the entry or its USB tree top
+ *   (deriveTopologyInfo). A dock with its own xHCI puts that on its tree top
+ *   (consumer spec section 7); usbeehive 0.13.0 publishes it on no USB
+ *   entry. A via naming a stored Thunderbolt router resolves to that
+ *   router's own anchor (its port), falling back to the router; any other
+ *   stored via is the anchor; a via the store does not hold gives null.
+ *   Plain USB trees are not regrouped through `typec_port_id` (RESEARCH A2).
+ * - Any other category: null.
+ *
+ * Ids are opaque keys: nothing here parses one, and no bus number is read.
+ * Never throws.
+ *
+ * @param {*} device  A gated store entry.
+ * @param {?Map<string, object>} byId  The gated entries by id.
+ * @returns {?string}
+ */
+export function anchorOf(device, byId) {
+    if (!isDict(device)) return null;
+
+    switch (device.category) {
+    case 'display': {
+        const via = text(topologyOf(device)?.via);
+        return via !== null && isDict(lookup(byId, via)) ? via : null;
+    }
+    case 'thunderbolt_device':
+    case 'thunderbolt_peer':
+        return thunderboltAnchor(device, byId);
+    case 'usb_device':
+    case 'hub': {
+        const via = text(deriveTopologyInfo(device, byId).viaId);
+        if (via === null) return null;
+        const target = lookup(byId, via);
+        if (!isDict(target)) return null;
+        if (THUNDERBOLT_CATEGORIES.includes(target.category))
+            return thunderboltAnchor(target, byId) ?? via;
+        return via;
+    }
+    default:
+        // typec_port included: its `via` is downstream.
+        return null;
+    }
+}
+
+/**
+ * The list order with each port or dock group kept together (DSP-02, TB-02,
+ * D-12).
+ *
+ * Each entry's anchorOf() counts only when it names another entry in
+ * `devices`: an anchor a filter hid leaves its members ungrouped, at their
+ * own position. An anchor that is itself a member is followed to its root,
+ * so there is one indent level; that walk is bounded by MAX_TREE_WALK and a
+ * visited set, and a cycle drops the membership.
+ *
+ * Roots are the entries that are not members, in input order. A group has
+ * an issue when `isIssue` holds for its root or any member; groups with an
+ * issue come first, and the sort is stable, so the issue-first rule (UI-03)
+ * now applies per group. Each root is followed by its members in input
+ * order.
+ *
+ * The result holds every input entry exactly once (a permutation). Never
+ * throws for a malformed list: entries without a string id are roots.
+ *
+ * @param {*} devices  The filtered, gated list.
+ * @param {?Map<string, object>} byId  The gated entries by id (the whole
+ *   store, so a hidden entry still resolves a chain).
+ * @param {function(object): boolean} isIssue  Usually hasIssue.
+ * @returns {{devices: object[], anchors: Map<string, string>}}  `anchors`
+ *   maps each member id to its root id.
+ */
+export function groupOrder(devices, byId, isIssue) {
+    if (!Array.isArray(devices)) return {devices: [], anchors: new Map()};
+
+    const idOf = d => (isDict(d) ? text(d.id) : null);
+    const present = new Set();
+    for (const d of devices) {
+        const id = idOf(d);
+        if (id !== null) present.add(id);
+    }
+
+    // Direct anchors that name another listed entry.
+    const direct = new Map();
+    for (const d of devices) {
+        const id = idOf(d);
+        if (id === null) continue;
+        const anchor = anchorOf(d, byId);
+        if (anchor !== null && anchor !== id && present.has(anchor))
+            direct.set(id, anchor);
+    }
+
+    // Follow each anchor to its root.
+    const anchors = new Map();
+    for (const [id, first] of direct) {
+        const visited = new Set([id]);
+        let root = first;
+        let ok = true;
+        for (let step = 0; direct.has(root); step++) {
+            if (step >= MAX_TREE_WALK || visited.has(root)) {
+                ok = false;
+                break;
+            }
+            visited.add(root);
+            root = direct.get(root);
+        }
+        if (ok && root !== id)
+            anchors.set(id, root);
+    }
+
+    const issue = d => {
+        if (typeof isIssue !== 'function') return false;
+        try {
+            return isIssue(d) === true;
+        } catch (_e) {
+            return false;
+        }
+    };
+
+    const roots = [];
+    const members = new Map();
+    for (const d of devices) {
+        const id = idOf(d);
+        const root = id === null ? undefined : anchors.get(id);
+        if (root === undefined) {
+            roots.push(d);
+            continue;
+        }
+        if (!members.has(root)) members.set(root, []);
+        members.get(root).push(d);
+    }
+
+    const groupIssue = new Map();
+    for (const [root, list] of members)
+        groupIssue.set(root, list.some(issue));
+    const rank = d => {
+        const id = idOf(d);
+        return issue(d) || (id !== null && groupIssue.get(id) === true) ? 1 : 0;
+    };
+    const ranked = roots.map(d => ({d, r: rank(d)}));
+    ranked.sort((a, b) => b.r - a.r);
+
+    const out = [];
+    const emitted = new Set();
+    for (const {d} of ranked) {
+        out.push(d);
+        const id = idOf(d);
+        if (id === null || emitted.has(id)) continue;
+        emitted.add(id);
+        out.push(...(members.get(id) ?? []));
+    }
+    return {devices: out, anchors};
 }

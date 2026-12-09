@@ -144,6 +144,18 @@
     padding-left: 4px;
 }
 
+/* DSP-02 / TB-02: a row listed under a USB-C port or Thunderbolt dock is
+ * indented by about one icon width. Layout only, no color. */
+.usbee-device-row-child {
+    padding-left: 28px;
+}
+
+/* A grouped row with the amber border keeps the same indent: the 3px border
+ * plus 25px padding lines its icon up with the other member rows. */
+.usbee-device-row-child.usbee-row-warning {
+    padding-left: 25px;
+}
+
 /* Warning accent on charging diagnostic key labels in the detail panel. */
 .usbee-detail-warning {
     color: #e5a50a;
