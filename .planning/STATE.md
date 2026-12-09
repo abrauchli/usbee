@@ -4,17 +4,17 @@ milestone: v3.0
 milestone_name: Devices6 (in progress)
 current_phase: 7
 current_phase_name: New entry kinds
-status: executing
-stopped_at: Completed 07-03-PLAN.md
-last_updated: "2026-12-09T03:16:18.936Z"
+status: verifying
+stopped_at: Completed 07-04-PLAN.md
+last_updated: "2026-12-09T03:29:12.151Z"
 last_activity: 2026-12-09
-last_activity_desc: Phase 6 execution started
-state_head: 4c1e935e88adffdd3bfbe600d387091e4156f25a
+last_activity_desc: Completed 07-04, Phase 7 ready for verification
+state_head: ae8005feb4a10bb547fcafd79724f65225da893c
 progress:
   total_phases: 4
   completed_phases: 0
   total_plans: 13
-  completed_plans: 12
+  completed_plans: 13
   percent: 0
 ---
 
@@ -32,10 +32,10 @@ progress:
 
 ## Current Position
 
-Phase: 7 (New entry kinds) — EXECUTING
-Plan: 4 of 4 (07-01, 07-02, 07-03 complete)
-Status: Ready to execute
-Last activity: 2026-12-09 — Completed 07-03 (display and Thunderbolt rows, icons; DSP-01, DSP-03, DSP-04, TB-01)
+Phase: 7 (New entry kinds) — all plans executed
+Plan: 4 of 4 (07-01, 07-02, 07-03, 07-04 complete)
+Status: Phase complete — ready for verification
+Last activity: 2026-12-09 — Completed 07-04 (grouping under the port, data_link family, cable trust state, phase close-out; DSP-02, TB-02, TB-03)
 
 Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 
@@ -66,6 +66,7 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 | Phase 7 P01 | 9min | 3 tasks | 10 files |
 | Phase 7 P02 | 6min | 2 tasks | 7 files |
 | Phase 7 P03 | 6min | 3 tasks | 9 files |
+| Phase 07 P04 | 10min | 3 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -115,8 +116,8 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 
 ## Session Continuity
 
-**Last session:** 2026-12-09T03:16:18.644Z
-**Stopped at:** Completed 07-03-PLAN.md
+**Last session:** 2026-12-09T03:29:11.851Z
+**Stopped at:** Completed 07-04-PLAN.md
 **Resume file:** None
 
 ### Latest Session
@@ -249,6 +250,11 @@ Consumer spec section 10 steps 1-10 give the dependency order for the plans insi
 - [Phase 7]: 07-03: thunderbolt-symbolic SVG bundled in icons/ and BUNDLED_ICONS for GNOME 46 (RESEARCH A1, inferred)
 - [Phase 7]: 07-03: Thunderbolt entries never win the USB nGbps tile and get no USB ID row (RESEARCH A3, inferred)
 - [Phase 7]: 07-03: Mode format '3840x2160 @ 60 Hz', refresh at most two decimals; 'DisplayPort on 1 lane' singular msgid (inferred)
+- [Phase 07]: 07-04: grouping is list order plus one indent class (applyRowGrouping), no nested submenus; one indent level (RESEARCH A4, inferred)
+- [Phase 07]: 07-04: grouping reads topology.via and parent_id only; plain USB trees are not regrouped through typec_port_id (RESEARCH A2, D-12, inferred)
+- [Phase 07]: 07-04: a typec_port's topology.via is downstream: never its anchor, never a 'Through:' caption; dataLinkForPort falls back to the Thunderbolt router it names (orchestrator ruling 6)
+- [Phase 07]: 07-04: surviving rows keep their position on an in-place update; indent and caption repaint through the anchor in the fingerprint (RESEARCH Pitfall 10, inferred)
+- [Phase 07]: 07-04: dataLinkRowText keeps one parameter, so hub_limit names no hub; trust state and flag sentences join with '%s — %s'; epr_contradiction replaces the state and forces amber (inferred)
 
 ## Deferred Verification
 
