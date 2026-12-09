@@ -33,6 +33,7 @@ import {DBusClient} from '../usbee@bitcreed.us/src/dbus-client.js';
 import {DaemonState, IFACE_GENERATION, isAwaitingFirstSnapshot}
     from '../usbee@bitcreed.us/src/daemon-status.js';
 import {featureSet, unpackDeviceEntry} from '../usbee@bitcreed.us/src/wire-unpack.js';
+import {RENUMBER_HOLD_MS, identityKey} from '../usbee@bitcreed.us/src/notify-policy.js';
 
 let failures = 0;
 function check(name, cond) {
@@ -264,6 +265,38 @@ function devicesChanged(generation, kind, rootId, members, detail = {}) {
 
 function newClient(store, notifier) {
     return new DBusClient(registry, store ?? makeStore(), notifier ?? makeNotifier());
+}
+
+// Plan 07-02: a fake clock for the renumber coalescer. Installed through the
+// client._schedule seam (like _constructProxy), so no GLib timeout runs under
+// bare gjs. fire() runs every record not yet fired or cancelled.
+function makeScheduler() {
+    const records = [];
+    return {
+        records,
+        schedule(ms, fn) {
+            const record = {ms, fn, cancelled: false, fired: false};
+            records.push(record);
+            return () => { record.cancelled = true; };
+        },
+        get live() { return records.filter(r => !r.cancelled && !r.fired); },
+        fire() {
+            for (const r of records.filter(x => !x.cancelled && !x.fired)) {
+                r.fired = true;
+                r.fn();
+            }
+        },
+    };
+}
+
+// A display entry as ListDevices sends it (Plan 07-02 fixtures).
+function displayTuple(id, {pnp = 'DEL', headline = 'DELL U2720Q'} = {}) {
+    return [id, 'display', 'connected', headline, '', '',
+        {display: v('a{sv}', {pnp_id: v('s', pnp)})}];
+}
+function displayEntry(id, {pnp = 'DEL', headline = 'DELL U2720Q'} = {}) {
+    return {id, category: 'display', status: 'connected', headline,
+        subtitle: '', icon: '', sections: {display: {pnp_id: pnp}}};
 }
 
 // --- Tests ------------------------------------------------------------------
@@ -720,12 +753,105 @@ print('# a daemon restart replays nothing');
     check('the restart snapshot landed', store.devices.length === 1);
 }
 
+print('# identityKey: the display key the coalescer pairs on (KIND-02, D-16)');
+{
+    const dell = {category: 'display', headline: 'DELL U2720Q',
+        sections: {display: {pnp_id: 'DEL'}}};
+    const key = identityKey({id: 'drm:card1-DP-1', ...dell});
+    check('a display with pnp_id and headline has a string key', typeof key === 'string');
+    check('the same identity under another id gives the same key',
+        key === identityKey({id: 'drm:card1-DP-3', ...dell}));
+    check('no pnp_id gives null',
+        identityKey({...dell, sections: {display: {}}}) === null);
+    check('an empty pnp_id gives null',
+        identityKey({...dell, sections: {display: {pnp_id: ''}}}) === null);
+    check('no headline gives null',
+        identityKey({category: 'display', sections: {display: {pnp_id: 'DEL'}}}) === null);
+    check('an empty headline gives null', identityKey({...dell, headline: ''}) === null);
+}
+
+print('# a renumbered display: no toast, per-id state moves (KIND-02, D-15)');
+{
+    const store = makeStore();
+    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true});
+    const {client, notifier} = await appeared(proxy, {store});
+    const fake = makeScheduler();
+    client._schedule = fake.schedule;
+    proxy.pendingLists.shift()([[displayTuple('drm:card1-DP-1')]], null);
+    await flush();
+    store.calls.length = 0;
+
+    proxy._emit('DevicesChanged', devicesChanged(2, 'removed', 'drm:card1-DP-1',
+        [['drm:card1-DP-1', 'DELL U2720Q']], {notable: ['b', true]}));
+    proxy._emit('DevicesChanged', devicesChanged(3, 'added', 'drm:card1-DP-3',
+        [['drm:card1-DP-3', 'DELL U2720Q']], {notable: ['b', true]}));
+    await flush();
+    check('the removed is held: one timer, no toast',
+        fake.live.length === 1 && notifier.deviceChangeCalls.length === 0);
+    // Generation 2's reply is stale once 3 was asked for; 3 brings the
+    // renumbered entry.
+    proxy.pendingLists.shift()([[]], null);
+    proxy.pendingLists.shift()([[displayTuple('drm:card1-DP-3')]], null);
+    await flush();
+    check('the pair raises no toast', notifier.deviceChangeCalls.length === 0);
+    check('the held timer was cancelled', fake.live.length === 0);
+    const moves = store.callsOf('moveIds');
+    check('store.moveIds([old], [new]) once',
+        moves.length === 1 && JSON.stringify(moves[0].slice(1))
+            === JSON.stringify([['drm:card1-DP-1'], ['drm:card1-DP-3']]));
+    check('notifier.onDevicesReconnected([old], [new]) once',
+        notifier.reconnectedCalls.length === 1
+        && JSON.stringify(notifier.reconnectedCalls[0])
+            === JSON.stringify([['drm:card1-DP-1'], ['drm:card1-DP-3']]));
+    fake.fire();
+    check('nothing toasts later either', notifier.deviceChangeCalls.length === 0);
+}
+
+print('# an unpaired display unplug toasts when the hold expires (D-15)');
+{
+    const store = makeStore();
+    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true});
+    const {client, notifier} = await appeared(proxy, {store});
+    const fake = makeScheduler();
+    client._schedule = fake.schedule;
+    proxy.pendingLists.shift()([[displayTuple('drm:card1-DP-1')]], null);
+    await flush();
+
+    const members = [['drm:card1-DP-1', 'DELL U2720Q']];
+    proxy._emit('DevicesChanged', devicesChanged(2, 'removed', 'drm:card1-DP-1',
+        members, {notable: ['b', true]}));
+    proxy.pendingLists.shift()([[]], null);
+    await flush();
+    check('no toast before the hold expires', notifier.deviceChangeCalls.length === 0);
+    check('the hold is RENUMBER_HOLD_MS',
+        fake.records.length === 1 && fake.records[0].ms === RENUMBER_HOLD_MS);
+    fake.fire();
+    check("one 'removed' toast once the timer runs",
+        notifier.deviceChangeCalls.length === 1
+        && notifier.deviceChangeCalls[0][0] === 'removed');
+    check('the toast carries the members and the pre-refetch rootInfo',
+        JSON.stringify(notifier.deviceChangeCalls[0][1]) === JSON.stringify(members)
+        && notifier.deviceChangeCalls[0][2]?.category === 'display');
+    check('no move without a counterpart', store.callsOf('moveIds').length === 0
+        && notifier.reconnectedCalls.length === 0);
+}
+
 print('# dbus-client.js structure: the old event path is gone');
 {
     const src = readSource('usbee@bitcreed.us/src/dbus-client.js');
     check('dbus-client.js source is readable', src.length > 0);
     check('defines no kindOf helper', !/function\s+kindOf\b/.test(src));
-    check('starts no GLib timeout', !src.includes('GLib.timeout_add'));
+    // Plan 07-02: the renumber hold is the one timeout of this file, and it
+    // is registered with the SignalRegistry so disable() releases it.
+    check('exactly one GLib.timeout_add( in the source',
+        src.split('GLib.timeout_add(').length - 1 === 1);
+    const schedStart = src.indexOf('    _schedule(ms, fn) {');
+    const schedEnd = schedStart < 0 ? -1 : src.indexOf('\n    }\n', schedStart);
+    const schedBody = schedStart < 0 || schedEnd < 0 ? '' : src.slice(schedStart, schedEnd);
+    check('the timeout sits inside _schedule(ms, fn)',
+        schedBody.includes('GLib.timeout_add('));
+    check('_schedule registers it through this._registry.addTimeout(',
+        schedBody.includes('this._registry.addTimeout('));
     for (const name of ['DeviceAdded', 'DeviceRemoved', 'DeviceChanged',
         'CapabilityDegraded', 'CapabilityRestored', 'DataRateDegraded',
         'DataRateRestored']) {
