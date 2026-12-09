@@ -92,3 +92,29 @@ export function batteryRowParts(device, batteryFeature) {
     };
     return Object.values(parts).every(v => v === null) ? null : parts;
 }
+
+/**
+ * The ids of the entries whose battery figures go stale while the popover
+ * is closed: the `typec_port` entries carrying a `battery` section, and only
+ * while Features lists `battery`. Design spec 8.1: a change of facts alone
+ * (a capacity tick) fires nothing; a client that wants current facts calls
+ * GetDevice. tile.js asks for these on popover open.
+ *
+ * @param {*} devices  The store's device list.
+ * @param {*} batteryFeature  Exactly `true` when Features lists `battery`.
+ * @returns {string[]}  In list order; [] for a non-array list or a flag
+ *   other than `true`. Entries without a string id are skipped.
+ */
+export function batteryPortIds(devices, batteryFeature) {
+    if (batteryFeature !== true || !Array.isArray(devices)) return [];
+    const ids = [];
+    for (const device of devices) {
+        if (device === null || typeof device !== 'object') continue;
+        if (device.category !== 'typec_port' || typeof device.id !== 'string')
+            continue;
+        const battery = device.sections?.battery;
+        if (battery !== null && typeof battery === 'object' && !Array.isArray(battery))
+            ids.push(device.id);
+    }
+    return ids;
+}

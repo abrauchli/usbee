@@ -554,6 +554,24 @@ export const DBusClient = GObject.registerClass({
     }
 
     /**
+     * Refetch the given entries with GetDevice, one asynchronous call per id
+     * (CHG-01 freshness). Design spec 8.1: a change of facts alone, such as
+     * a battery capacity tick, fires no signal; a client that wants current
+     * facts calls GetDevice. The replies land through store.replaceDevice.
+     * Does nothing unless the daemon is RUNNING; non-string ids and a
+     * non-array argument are ignored.
+     *
+     * @param {string[]} ids
+     */
+    refreshEntries(ids) {
+        if (!this._store.daemonRunning || !Array.isArray(ids)) return;
+        for (const id of ids) {
+            if (typeof id === 'string')
+                this._refreshEntry(id);
+        }
+    }
+
+    /**
      * Fetch one entry with GetDevice and replace it in the store. An unknown
      * id (org.usbeehive.Error.NoSuchDevice) means the entry is gone and is
      * not news (consumer spec section 2 item 4). A reply that arrives after

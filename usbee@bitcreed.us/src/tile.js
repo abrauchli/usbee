@@ -24,6 +24,7 @@ import {buildOptionsSection, populateDeviceRows, populateEmptyState,
     updateDeviceRowsInPlace} from './popover.js';
 import {InstallState, probeInstallState, refreshInstallStateAsync}
     from './service-probe.js';
+import {batteryPortIds} from './charging-policy.js';
 import {DaemonState, showsOptionsSubmenu} from './daemon-status.js';
 import {verdictTileStyleClasses} from './link-verdict.js';
 
@@ -191,7 +192,15 @@ class USBeeToggle extends QuickSettings.QuickMenuToggle {
         // Lazy popover rebuild on open (D-11). Tracked via SignalRegistry.
         const openId = this.menu.connect(
             'open-state-changed', (_menu, open) => {
-                if (open) this._rebuildPopover();
+                if (!open) return;
+                this._rebuildPopover();
+                // Battery figures change without a signal (design spec 8.1),
+                // so ask for the battery-carrying ports now. The replies land
+                // through store.replaceDevice, whose 'changed' emission
+                // drives the in-place repaint (Plan 05-06): the capacity is
+                // fresh within one round trip. No timer, no polling.
+                this._dbusClient?.refreshEntries(batteryPortIds(
+                    this._store.devices, this._store.hasFeature('battery')));
             });
         registry.addSignal(this.menu, openId);
 
