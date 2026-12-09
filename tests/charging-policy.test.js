@@ -2,7 +2,8 @@
 // tests/charging-policy.test.js
 //
 // Unit tests for src/charging-policy.js, the token and number decisions
-// behind the popover's battery block (Phase 6, CHG-01), plus structural
+// behind the popover's battery block (Phase 6, CHG-01), the charging code
+// sets, contract trust and non-PD detection (CHG-02 to CHG-05), plus structural
 // guards over its gettext consumers. charging-policy.js has zero imports and
 // property-policy.js likewise, so both load under bare gjs. popover.js,
 // label-table.js and device-store.js import gnome-shell's extension resource
@@ -22,7 +23,9 @@
 import System from 'system';
 import GLib from 'gi://GLib';
 
-import {batteryPortIds, batteryRowParts} from '../usbee@bitcreed.us/src/charging-policy.js';
+import {CALM_BATTERY_CODES, KNOWN_CHARGING_CODES, NON_PD_POWER_MODES,
+    batteryPortIds, batteryRowParts, nonPdPowerMode, trustedPower}
+    from '../usbee@bitcreed.us/src/charging-policy.js';
 import {DEDICATED_KEYS, propertyTier} from '../usbee@bitcreed.us/src/property-policy.js';
 
 let failures = 0;
@@ -232,6 +235,104 @@ print('# batteryPortIds: the entries refreshed on popover open');
         batteryPortIds([port({status: 'unknown'})], true)[0] === 'typec:port0');
 }
 
+// --- Charging code sets (CHG-02) --------------------------------------------
+
+print('# CALM_BATTERY_CODES and KNOWN_CHARGING_CODES');
+{
+    const CALM = ['battery_full', 'charge_limit_reached', 'charge_paused',
+        'firmware_charge_limit', 'charging_on_hold', 'not_charging'];
+    check('CALM is a Set', CALM_BATTERY_CODES instanceof Set);
+    check('CALM has exactly six members', CALM_BATTERY_CODES.size === 6);
+    for (const code of CALM)
+        check(`CALM has ${code}`, CALM_BATTERY_CODES.has(code));
+    for (const code of ['on_battery_with_charger', 'charger_held_back',
+        'cable_limit', 'cable_no_emarker', 'device_limit', 'sink_limit', 'fine'])
+        check(`CALM excludes ${code}`, !CALM_BATTERY_CODES.has(code));
+
+    const KNOWN = ['cable_limit', 'cable_no_emarker', 'device_limit', 'sink_limit',
+        'fine', ...CALM, 'on_battery_with_charger', 'charger_held_back'];
+    check('KNOWN is a Set', KNOWN_CHARGING_CODES instanceof Set);
+    check('KNOWN has 13 members', KNOWN_CHARGING_CODES.size === 13);
+    for (const code of KNOWN)
+        check(`KNOWN has ${code}`, KNOWN_CHARGING_CODES.has(code));
+    check('KNOWN excludes an unknown future code',
+        !KNOWN_CHARGING_CODES.has('quantum_charge'));
+}
+
+// --- trustedPower (CHG-04) --------------------------------------------------
+
+print('# trustedPower');
+{
+    const distrusted = Object.freeze({
+        role: 'sink', contract_trusted: false, requested_mw: 27000,
+        contract_mv: 9000, requested_ma: 3000, contract_mw: 65000,
+        charger_max_mw: 65000, pdos: [1, 2],
+    });
+    const out = trustedPower(distrusted);
+    check('contract_trusted false strips requested_mw', !('requested_mw' in out));
+    check('contract_trusted false strips contract_mv', !('contract_mv' in out));
+    check('contract_trusted false strips requested_ma', !('requested_ma' in out));
+    check('exactly the other keys pass through',
+        JSON.stringify(Object.keys(out).sort()) === JSON.stringify(
+            ['charger_max_mw', 'contract_mw', 'contract_trusted', 'pdos', 'role']));
+    check('contract_trusted itself passes through', out.contract_trusted === false);
+    check('the input object is left unmodified',
+        distrusted.requested_mw === 27000 && distrusted.contract_mv === 9000
+        && distrusted.requested_ma === 3000);
+
+    const trusted = {contract_trusted: true, requested_mw: 27000, contract_mv: 9000,
+        requested_ma: 3000};
+    const t = trustedPower(trusted);
+    check('contract_trusted true keeps every key',
+        t.requested_mw === 27000 && t.contract_mv === 9000 && t.requested_ma === 3000);
+    const absent = {requested_mw: 27000, contract_mv: 9000, requested_ma: 3000};
+    const a = trustedPower(absent);
+    check('an absent contract_trusted is unknown and keeps every key',
+        a.requested_mw === 27000 && a.contract_mv === 9000 && a.requested_ma === 3000);
+    for (const notFalse of [0, null, 'false', undefined]) {
+        check(`contract_trusted ${String(notFalse)} keeps requested_mw`,
+            trustedPower({contract_trusted: notFalse, requested_mw: 5})
+                .requested_mw === 5);
+    }
+
+    for (const [label, value] of [['null', null], ['undefined', undefined],
+        ['a number', 42], ['a string', 'power'], ['an array', [1, 2]]]) {
+        let r;
+        check(`${label} does not throw`, doesNotThrow(() => { r = trustedPower(value); }));
+        check(`${label} gives an empty object`,
+            r !== null && typeof r === 'object' && !Array.isArray(r)
+            && Object.keys(r).length === 0);
+    }
+}
+
+// --- nonPdPowerMode (CHG-05) ------------------------------------------------
+
+print('# NON_PD_POWER_MODES and nonPdPowerMode');
+{
+    check('NON_PD_POWER_MODES has exactly three members', NON_PD_POWER_MODES.size === 3);
+    const withMode = (mode, category = 'typec_port') =>
+        dev('typec:port0', category, 'charging', {typec: {port_number: 0, power_op_mode: mode}});
+    for (const mode of ['default', 'typec_1_5a', 'typec_3_0a']) {
+        check(`${mode} is non-PD`, NON_PD_POWER_MODES.has(mode));
+        check(`nonPdPowerMode gives ${mode}`, nonPdPowerMode(withMode(mode)) === mode);
+    }
+    for (const mode of ['usb_power_delivery', 'unknown', 'typec_9a', '', 3, null]) {
+        check(`nonPdPowerMode(${JSON.stringify(mode)}) is null`,
+            nonPdPowerMode(withMode(mode)) === null);
+    }
+    check('an absent power_op_mode gives null',
+        nonPdPowerMode(dev('typec:port0', 'typec_port', 'charging', {typec: {}})) === null);
+    check('an absent typec section gives null',
+        nonPdPowerMode(dev('typec:port0', 'typec_port', 'charging', {})) === null);
+    check('a usb_device gives null', nonPdPowerMode(withMode('default', 'usb_device')) === null);
+    for (const [label, device] of [['null', null], ['undefined', undefined], ['42', 42],
+        ['{sections: null}', {category: 'typec_port', sections: null}]]) {
+        let r;
+        check(`device ${label} does not throw`, doesNotThrow(() => { r = nonPdPowerMode(device); }));
+        check(`device ${label} gives null`, r === null);
+    }
+}
+
 // --- Property tiers ---------------------------------------------------------
 
 print('# the battery keys are dedicated (never a raw row)');
@@ -281,6 +382,17 @@ print('# structure: charging-policy.js and its consumers');
     const store = readSource('usbee@bitcreed.us/src/device-store.js');
     check('device-store.js has hasFeature(name)', store.includes('hasFeature(name)'));
     check('device-store.js has setFeatures(', store.includes('setFeatures('));
+    for (const needle of ["tier?.tier === 'on_battery'", "tier?.tier === 'battery'",
+        "_('Charging paused')", "_('Charge limit reached')", "_('On battery')",
+        "_('USB default power')", "_('Full')"]) {
+        check(`device-store.js contains ${needle}`, store.includes(needle));
+    }
+    check('device-store.js imports neither verdict-text.js nor label-table.js',
+        !/from\s+'\.\/(verdict-text|label-table)\.js'/.test(store));
+
+    const tilePolicy = readSource('usbee@bitcreed.us/src/tile-policy.js');
+    check("tile-policy.js imports from './charging-policy.js'",
+        /from\s+'\.\/charging-policy\.js'/.test(tilePolicy));
 
     const tile = readSource('usbee@bitcreed.us/src/tile.js');
     check("tile.js imports from './charging-policy.js'",

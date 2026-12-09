@@ -5,10 +5,11 @@
 // device rows show: deriveChargingTier (src/tile-policy.js), the token
 // decisions behind the tile's Tier 0 and Tier 1, and iconForDevice
 // (src/device-icon.js). Both modules load under bare gjs: tile-policy.js
-// imports only the zero-import wire-unpack.js, and device-icon.js imports
-// only gi://Gio. device-store.js, which maps the tier tokens to gettext
-// strings, imports gnome-shell's extension resource and is guarded at source
-// level in tests/forward-compat.test.js instead.
+// imports only the zero-import wire-unpack.js and charging-policy.js, and
+// device-icon.js imports only gi://Gio. device-store.js, which maps the tier
+// tokens to gettext strings, imports gnome-shell's extension resource and is
+// guarded at source level in tests/forward-compat.test.js and
+// tests/charging-policy.test.js instead.
 //
 // Devices are built inline in the shape src/wire-unpack.js leaves them: six
 // core strings plus a plain-JS `sections` object (usbeehive
@@ -235,6 +236,130 @@ print('# ranking');
     const withNum = port(9, 'charging', {role: 'sink', requested_mw: 20000});
     check('absent port_number ranks last',
         deriveChargingTier([noNum, withNum])?.device === withNum);
+}
+
+// --- Phase 6: battery states (CHG-02) ---------------------------------------
+
+// The golden battery_charge_paused rig: a charging sink requesting 7 W of a
+// 140 W contract.
+const PAUSED_POWER = Object.freeze({role: 'sink', requested_mw: 7000, contract_mw: 140000});
+
+function batteryPort(n, code, severity = 'info', extraSections = {}) {
+    return port(n, 'charging', {...PAUSED_POWER},
+        {verdicts: [verdict('charging', code, severity)], ...extraSections});
+}
+
+const CALM = [
+    ['battery_full', 'info'], ['charge_limit_reached', 'info'],
+    ['charge_paused', 'info'], ['firmware_charge_limit', 'info'],
+    ['charging_on_hold', 'notice'], ['not_charging', 'info'],
+];
+
+print('# a calm battery code gives the battery tier, not a low wattage');
+{
+    for (const [code, severity] of CALM) {
+        const p = batteryPort(0, code, severity);
+        const t = deriveChargingTier([p]);
+        check(`${code} (${severity}) gives tier battery`, t?.tier === 'battery');
+        check(`${code} carries its code`, t?.code === code);
+        check(`${code} carries the port`, t?.device === p);
+    }
+}
+
+print('# warnings outrank a calm battery code');
+{
+    const calm = batteryPort(0, 'charge_paused');
+    const cable = port(1, 'charging', {role: 'sink', requested_mw: 30000},
+        {verdicts: [verdict('charging', 'cable_limit', 'warning')]});
+    const t = deriveChargingTier([calm, cable]);
+    check('a cable_limit warning gives charging_issue', t?.tier === 'charging_issue');
+    check('charging_issue carries code cable_limit', t?.code === 'cable_limit');
+
+    const slow = dev('usb:2-1', 'usb_device', 'connected',
+        {verdicts: [verdict('data_rate', 'degraded', 'warning')]});
+    check('a data_rate warning gives slow_link over a calm code',
+        deriveChargingTier([calm, slow])?.tier === 'slow_link');
+
+    const noCode = port(2, 'charging', {requested_mw: 1000},
+        {verdicts: [{family: 'charging', severity: 'warning'}]});
+    check('a charging warning without a code carries code null',
+        deriveChargingTier([noCode])?.code === null);
+}
+
+print('# battery tier port ordering');
+{
+    const p3 = batteryPort(3, 'charge_paused');
+    const p1 = batteryPort(1, 'battery_full');
+    check('the lower port_number wins', deriveChargingTier([p3, p1])?.device === p1);
+
+    const noNum = dev('typec:portX', 'typec_port', 'charging', {
+        power: {...PAUSED_POWER},
+        verdicts: [verdict('charging', 'charge_paused', 'info')],
+    });
+    check('an absent port_number sorts last',
+        deriveChargingTier([noNum, p3])?.device === p3);
+
+    const onDevice = dev('usb:1-1', 'usb_device', 'connected',
+        {verdicts: [verdict('charging', 'charge_paused', 'info')]});
+    check('a calm code on a usb_device gives no battery tier',
+        deriveChargingTier([onDevice]) === null);
+}
+
+print('# non-calm notices give no battery tier');
+{
+    for (const code of ['device_limit', 'charger_held_back']) {
+        const t = deriveChargingTier([batteryPort(0, code, 'notice')]);
+        check(`${code} at notice gives the power tier`, t?.tier === 'power');
+    }
+}
+
+print('# on_battery_with_charger (CHG-03, CHG-04)');
+{
+    const p = port(0, 'charging', {role: 'sink', requested_mw: 27000, contract_trusted: true},
+        {verdicts: [verdict('charging', 'on_battery_with_charger', 'warning')]});
+    const t = deriveChargingTier([p]);
+    check('tier is on_battery', t?.tier === 'on_battery');
+    check('on_battery carries the port', t?.device === p);
+    check('on_battery carries no watts', t !== null && !('watts' in t));
+}
+
+print('# contract trust (CHG-04)');
+{
+    const distrusted = port(0, 'charging', {role: 'sink', requested_mw: 27000,
+        contract_mw: 65000, contract_trusted: false});
+    const td = deriveChargingTier([distrusted]);
+    check('a distrusted sink gives the power tier', td?.tier === 'power');
+    check('a distrusted sink has watts null', td?.watts === null);
+    check('a distrusted sink is not limited', td?.sinkLimited === false);
+
+    const trusted = port(0, 'charging', {role: 'sink', requested_mw: 27000, contract_trusted: true});
+    check('contract_trusted true keeps 27 W', deriveChargingTier([trusted])?.watts === 27);
+    const absent = port(0, 'charging', {role: 'sink', requested_mw: 27000});
+    check('an absent contract_trusted keeps 27 W', deriveChargingTier([absent])?.watts === 27);
+
+    const issue = port(1, 'charging', {requested_mw: 27000, contract_trusted: false},
+        {verdicts: [verdict('charging', 'cable_limit', 'warning')]});
+    check('a distrusted charging_issue has watts null',
+        deriveChargingTier([issue])?.watts === null);
+}
+
+print('# non-PD current level (CHG-05)');
+{
+    for (const mode of ['default', 'typec_1_5a', 'typec_3_0a']) {
+        const p = port(0, 'charging', {role: 'sink'},
+            {typec: {port_number: 0, power_op_mode: mode}});
+        const t = deriveChargingTier([p]);
+        check(`${mode} gives the power tier`, t?.tier === 'power');
+        check(`${mode} gives nonPdMode ${mode}`, t?.nonPdMode === mode);
+        check(`${mode} gives watts null`, t?.watts === null);
+    }
+    for (const [label, typec] of [
+        ['usb_power_delivery', {port_number: 0, power_op_mode: 'usb_power_delivery'}],
+        ['an unknown token', {port_number: 0, power_op_mode: 'typec_9a'}],
+        ['an absent key', {port_number: 0}]]) {
+        const p = port(0, 'charging', {role: 'sink', requested_mw: 5000}, {typec});
+        check(`${label} gives nonPdMode null`, deriveChargingTier([p])?.nonPdMode === null);
+    }
 }
 
 // --- Forward compat ---------------------------------------------------------
