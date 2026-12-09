@@ -8,6 +8,41 @@ unrelated.
 
 ## [Unreleased]
 
+### Added
+
+- **The tile says when a device runs slower than it can, for a reason you
+  can act on.** When a USB 2 hub on the path holds a device back, or only
+  the USB 2 half of its connection came up (often the cable or the port),
+  the Quick Settings tile reads "USB" over "1 device slower than it can go"
+  (or "2 devices slower than they can go"). The note has no color and no
+  warning icon, and any charging, battery or warning state takes the tile
+  first. A device that is only below its own top speed, with no named
+  cause, is still mentioned only in the popover.
+- **An "Ignore speed mismatch on this device" switch.** It appears at the
+  bottom of the details of a device whose link is below its capability or
+  degraded. An ignored device no longer turns the tile into "Slow USB link"
+  or counts toward "slower than it can go", gets no issue border, shows its
+  speed without color and raises no data-rate notification. The setting
+  follows the device by vendor, product and serial number; a device without
+  a serial number is ignored together with every identical device, and its
+  details say so. Ignored devices are listed under Notifications in
+  Preferences, where they can be removed.
+- **Devices that do not need a faster link stay quiet about it.** When
+  usbeehive reports that a device has no use for its higher rate (an audio
+  or input device, for example), that device no longer counts toward the
+  tile's "slower than it can go" note, and its speed is shown without color.
+  A degraded link still warns. usbeehive releases that do not report this
+  change nothing.
+
+### Changed
+
+- **Only link states that need a look are colored.** A device running at
+  its full capability now shows its speed in the normal text color instead
+  of green. In the popover, a link below the device's capability stays
+  orange and a degraded link stays red. The Quick Settings tile's second
+  line is never colored, since no color reads well on the tile's accent
+  fill.
+
 ## [3.0.0] — 2026-12-08
 
 USBee 3.0 moves to usbeehive's `org.usbeehive.Devices6` interface and
