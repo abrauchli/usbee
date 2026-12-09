@@ -114,10 +114,10 @@ Plans:
   2. While the battery is full, at its charge limit, paused or held by firmware (any of the seven new `charging` codes), the tile and the port row read "Charging paused", "Charge limit reached" or the matching state, in gettext text built from `code` and `facts`, instead of a low-wattage "slow charger" diagnosis.
   3. Running on battery with a charger attached raises one `on_battery_with_charger` notification through the single verdict path; muting it for that (`id`, `family`) silences it and the mute appears in the preferences window.
   4. A port whose `power.contract_trusted` is false shows no negotiated wattage, and a port without USB PD shows "USB default power", "1.5 A" or "3.0 A" with no contract, `contract_trusted` or PD-revision row.
-**Plans**: 2 plans
+**Plans**: 1/2 plans executed
 
 Plans:
-- [ ] 06-01-PLAN.md — Tracer: the `Features` gate from the daemon to the store, then the battery row on Type-C ports and a GetDevice refresh on popover open (CHG-01)
+- [x] 06-01-PLAN.md — Tracer: the `Features` gate from the daemon to the store, then the battery row on Type-C ports and a GetDevice refresh on popover open (CHG-01)
 - [ ] 06-02-PLAN.md — Tracer: honest tile tiers (battery states, on-battery warning, trusted wattage, non-PD level), popover power rows, gettext text for the eight charging codes, CHANGELOG and .pot (CHG-02..05)
 **UI hint**: yes
 
@@ -158,7 +158,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8
 | 3. Popover UI Rework | v1.1 | 1/1 | Complete | 2026-05-13 |
 | 4. Devices2 wire-shape migration | v2.0 | 3/3 | Complete | 2026-05-14 |
 | 5. Migration core | v3.0 | 7/7 | In Progress | - |
-| 6. Charging | v3.0 | 0/2 | Planned | - |
+| 6. Charging | v3.0 | 1/2 | In Progress | - |
 | 7. New entry kinds | v3.0 | 0/TBD | Not started | - |
 | 8. Faults and source labels | v3.0 | 0/TBD | Not started | - |
 

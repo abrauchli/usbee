@@ -31,7 +31,7 @@ here; the coordinator cuts it after the phases.
 
 ### Charging (CHG)
 
-- [ ] **CHG-01**: The `battery` section (`name`, `status`, `capacity_pct`, charge thresholds, `charge_behaviour`, `charge_type`, `ac_online`) renders as a battery row on a Type-C port when the daemon lists `battery` in `Features`
+- [x] **CHG-01**: The `battery` section (`name`, `status`, `capacity_pct`, charge thresholds, `charge_behaviour`, `charge_type`, `ac_online`) renders as a battery row on a Type-C port when the daemon lists `battery` in `Features`
 - [ ] **CHG-02**: The new `charging` codes (`battery_full`, `charge_limit_reached`, `charge_paused`, `firmware_charge_limit`, `charging_on_hold`, `not_charging`, `on_battery_with_charger`) have gettext text built from `code` and `facts`; the tile and row read "Charging paused" or "Charge limit reached" instead of a misleading low-wattage diagnosis
 - [ ] **CHG-03**: `on_battery_with_charger` (severity `warning`) raises a notification through the single verdict path and is mutable per (`id`, `family`)
 - [ ] **CHG-04**: When `power.contract_trusted` is false, no "negotiated" wattage is shown (`requested_mw`, `contract_mv` and `requested_ma` are absent and treated as unknown)
@@ -299,7 +299,7 @@ All v1.0, v1.1, v2.0 and v3.0 requirements are mapped to exactly one phase by th
 | MIG-09 | Phase 5 | Complete |
 | MIG-10 | Phase 5 | Complete |
 | MIG-11 | Phase 5 | Complete |
-| CHG-01 | Phase 6 | Pending |
+| CHG-01 | Phase 6 | Complete |
 | CHG-02 | Phase 6 | Pending |
 | CHG-03 | Phase 6 | Pending |
 | CHG-04 | Phase 6 | Pending |

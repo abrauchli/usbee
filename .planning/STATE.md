@@ -2,19 +2,19 @@
 gsd_state_version: "1.0"
 milestone: v3.0
 milestone_name: Devices6 (in progress)
-current_phase: 05
-current_phase_name: Migration core
-status: verifying
-stopped_at: Phase 6 context gathered
-last_updated: "2026-12-09T00:19:01.803Z"
+current_phase: 6
+current_phase_name: Charging
+status: executing
+stopped_at: Completed 06-01-PLAN.md
+last_updated: "2026-12-09T01:06:35.982Z"
 last_activity: 2026-12-08
-last_activity_desc: Phase 05 execution started
-state_head: 7a0f7b15e0aaebef9b315d36f796e95791555885
+last_activity_desc: Phase 6 execution started
+state_head: 76ea35f5bfabc8022962e4bf97e85662c64a2d8a
 progress:
   total_phases: 4
   completed_phases: 0
-  total_plans: 7
-  completed_plans: 7
+  total_plans: 9
+  completed_plans: 8
   percent: 0
 ---
 
@@ -32,10 +32,10 @@ progress:
 
 ## Current Position
 
-Phase: 05 (Migration core) — EXECUTING
-Plan: 7 of 7
-Status: Phase complete — ready for verification
-Last activity: 2026-12-08 — Phase 05 execution started
+Phase: 6 (Charging) — EXECUTING
+Plan: 2 of 2
+Status: Ready to execute
+Last activity: 2026-12-08 — Phase 6 execution started
 
 Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 
@@ -61,6 +61,7 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 | Phase 05 P05 | 9min | 3 tasks | 8 files |
 | Phase 05 P06 | 9min | 3 tasks | 3 files |
 | Phase 05 P07 | 5min | 2 tasks | 5 files |
+| Phase 06 P01 | 7min | 3 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -110,9 +111,9 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 
 ## Session Continuity
 
-**Last session:** 2026-12-09T00:19:01.407Z
-**Stopped at:** Phase 6 context gathered
-**Resume file:** .planning/phases/06-charging/06-CONTEXT.md
+**Last session:** 2026-12-09T01:06:35.791Z
+**Stopped at:** Completed 06-01-PLAN.md
+**Resume file:** None
 
 ### Latest Session
 
@@ -223,6 +224,10 @@ Consumer spec section 10 steps 1-10 give the dependency order for the plans insi
 - [Phase 05]: 05-06: the via caption ships inert on USB entries with 0.13.0; the data_link cable_limit row stays neutral (inferred)
 - [Phase 05]: 05-06: tile.js repaints an open RUNNING device list in place on every store change; only fingerprint-changed rows are touched
 - [Phase 05]: 05-07: interface-sweep test computes both names from IFACE_GENERATION; the TOO_NEW comment names no generation so the sweep survives the next bump
+- [Phase 06]: store.hasFeature(name) is the Features read-side gate (read once per daemon instance; owner changes read it from the gate-passing owner); Phases 7-8 reuse it
+- [Phase 06]: [inferred] Battery block shows on every typec_port with a battery section while Features lists battery, empty ports included
+- [Phase 06]: [inferred] unknown battery tokens, start threshold 0, and start >= end are omitted from the battery block
+- [Phase 06]: [inferred] Popover open refreshes battery-carrying Type-C entries with GetDevice (refreshEntries), no polling
 
 ## Deferred Verification
 
