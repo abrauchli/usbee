@@ -8,8 +8,8 @@
 // verdict-text.js owns the network sentences.
 //
 // Runtime — plain GJS, NOT node:test (see tests/forward-compat.test.js for
-// why). entry-kinds.js imports only zero-import modules
-// (charging-policy.js, wire-unpack.js), so it loads under bare gjs in CI;
+// why). entry-kinds.js imports only modules that load under bare gjs
+// (charging-policy.js, link-verdict.js, wire-unpack.js), so it runs in CI;
 // popover.js, device-store.js and verdict-text.js import gnome-shell's
 // gettext resource and are only read as text.
 //
@@ -20,8 +20,8 @@
 import System from 'system';
 import GLib from 'gi://GLib';
 
-import {displayRowParts, formatRefresh, gateEntries, kindFlags, networkRowParts,
-    thunderboltRowParts}
+import {anchorOf, displayRowParts, formatRefresh, gateEntries, groupOrder,
+    kindFlags, networkRowParts, thunderboltRowParts}
     from '../usbee@bitcreed.us/src/entry-kinds.js';
 
 let failures = 0;
@@ -693,6 +693,222 @@ print('# structure: the network verdict text (NET-02)');
         block.length > 0 && !block.includes('usbee-detail-warning'));
     check('no template literal inside _( in buildNetworkBlock',
         block.length > 0 && !/_\(\s*`/.test(block));
+}
+
+// --- anchorOf / groupOrder (DSP-02, TB-02, D-10, D-12) -----------------------
+
+// Daemon-real topology (RESEARCH F2 and "Pattern 2"): the port's `via` names
+// the router BEHIND it, the display's `via` names its port, and Thunderbolt
+// entries carry no `via`, only route, depth and parent_id.
+function gPort() {
+    return {id: 'typec:port0', category: 'typec_port', status: 'connected',
+        headline: 'USB-C Port 0',
+        sections: {topology: {via: 'tb:0-1'}, typec: {dp_lanes: 4}}};
+}
+
+function gDock() {
+    return {id: 'tb:0-1', category: 'thunderbolt_device', status: 'connected',
+        headline: 'TB3 Dock',
+        sections: {topology: {tb_route: '0-1', tb_depth: 1}}};
+}
+
+function gSsd() {
+    return {id: 'tb:0-301', category: 'thunderbolt_device', status: 'connected',
+        headline: 'TB SSD',
+        sections: {topology: {tb_route: '0-301', tb_depth: 2, parent_id: 'tb:0-1'}}};
+}
+
+function gScreen() {
+    return {id: 'drm:card0-DP-1', category: 'display', status: 'connected',
+        headline: 'LS34A650U',
+        sections: {topology: {via: 'typec:port0'}}};
+}
+
+function gUsbX() {
+    return {id: 'usb:1-1', category: 'usb_device', status: 'connected',
+        headline: 'Keyboard', sections: {topology: {parent_id: 'usb:1'}}};
+}
+
+// A dock with its own xHCI (consumer spec section 7): the USB tree top
+// carries `via`. usbeehive 0.13.0 never publishes this shape.
+function gXhciHub() {
+    return {id: 'usb:3', category: 'hub', status: 'connected',
+        headline: 'Dock hub', sections: {topology: {via: 'tb:0-1'}}};
+}
+
+function gXhciDisk() {
+    return {id: 'usb:3-1', category: 'usb_device', status: 'connected',
+        headline: 'Dock disk', sections: {topology: {parent_id: 'usb:3'}}};
+}
+
+function mapOf(list) {
+    return new Map(list.map(d => [d.id, d]));
+}
+
+function idsOf(list) {
+    return list.map(d => d.id);
+}
+
+function sameIdSet(a, b) {
+    return JSON.stringify([...idsOf(a)].sort()) === JSON.stringify([...idsOf(b)].sort());
+}
+
+const noIssue = () => false;
+
+print('# entry-kinds — anchorOf');
+{
+    const all = mapOf([gPort(), gDock(), gSsd(), gScreen()]);
+    check('a typec_port never has an anchor (its via is downstream)',
+        anchorOf(gPort(), all) === null);
+    check("a display anchors to the port its via names: 'typec:port0'",
+        anchorOf(gScreen(), all) === 'typec:port0');
+    check('a display whose port the store does not hold has no anchor',
+        anchorOf(gScreen(), mapOf([gScreen()])) === null);
+    const bare = gScreen();
+    delete bare.sections.topology.via;
+    check('a display without via has no anchor (D-10, no guess)',
+        anchorOf(bare, all) === null);
+
+    check("the dock anchors to the port whose via names it: 'typec:port0'",
+        anchorOf(gDock(), all) === 'typec:port0');
+    check("a device behind the dock anchors to the port: 'typec:port0'",
+        anchorOf(gSsd(), all) === 'typec:port0');
+    const noPort = mapOf([gDock(), gSsd()]);
+    check("without the port, the SSD anchors to its chain top 'tb:0-1'",
+        anchorOf(gSsd(), noPort) === 'tb:0-1');
+    check('without the port, the chain top itself has no anchor',
+        anchorOf(gDock(), noPort) === null);
+
+    const xhci = mapOf([gPort(), gDock(), gXhciHub(), gXhciDisk()]);
+    check("an own-xHCI dock hub (via on the tree top) anchors to 'typec:port0'",
+        anchorOf(gXhciHub(), xhci) === 'typec:port0');
+    check("a device in that USB tree anchors to 'typec:port0'",
+        anchorOf(gXhciDisk(), xhci) === 'typec:port0');
+    const xhciNoPort = mapOf([gDock(), gXhciHub(), gXhciDisk()]);
+    check("without the port, that USB tree anchors to the router 'tb:0-1'",
+        anchorOf(gXhciDisk(), xhciNoPort) === 'tb:0-1');
+    check('a USB entry with no via anywhere on its tree has no anchor',
+        anchorOf(gUsbX(), mapOf([gUsbX(), gPort(), gDock()])) === null);
+    const lostVia = gXhciHub();
+    lostVia.sections.topology.via = 'tb:9-9';
+    check('a USB via the store does not hold gives no anchor',
+        anchorOf(lostVia, mapOf([lostVia, gPort()])) === null);
+    check('an unknown category has no anchor',
+        anchorOf({id: 'x:1', category: 'future_kind',
+            sections: {topology: {via: 'typec:port0'}}}, all) === null);
+    check('a non-object entry has no anchor', anchorOf(null, all) === null);
+    check('a missing byId map gives no anchor and does not throw',
+        anchorOf(gSsd(), undefined) === null);
+
+    const tbA = {id: 'tb:a', category: 'thunderbolt_device',
+        sections: {topology: {parent_id: 'tb:b'}}};
+    const tbB = {id: 'tb:b', category: 'thunderbolt_device',
+        sections: {topology: {parent_id: 'tb:a'}}};
+    check('a cyclic Thunderbolt parent_id chain gives null',
+        anchorOf(tbA, mapOf([tbA, tbB])) === null);
+    const usbA = {id: 'usb:c1', category: 'usb_device',
+        sections: {topology: {parent_id: 'usb:c2'}}};
+    const usbB = {id: 'usb:c2', category: 'hub',
+        sections: {topology: {parent_id: 'usb:c1', via: 'tb:0-1'}}};
+    check('a cyclic USB parent_id chain gives null',
+        anchorOf(usbA, mapOf([usbA, usbB, gDock(), gPort()])) === null);
+
+    const chain = [];
+    for (let i = 0; i < 20; i++) {
+        chain.push({id: `tb:n${i}`, category: 'thunderbolt_device',
+            sections: {topology: i === 0 ? {} : {parent_id: `tb:n${i - 1}`}}});
+    }
+    const chainMap = mapOf(chain);
+    check("a short Thunderbolt chain reaches its top 'tb:n0'",
+        anchorOf(chain[3], chainMap) === 'tb:n0');
+    check('a chain longer than MAX_TREE_WALK gives null',
+        anchorOf(chain[19], chainMap) === null);
+}
+
+print('# entry-kinds — groupOrder');
+{
+    const all = mapOf([gPort(), gDock(), gSsd(), gScreen(), gUsbX()]);
+
+    const plain = [gPort(), gDock(), gSsd(), gScreen()];
+    const a = groupOrder(plain, all, noIssue);
+    check('port, dock, ssd, screen (the RESEARCH expected order)',
+        JSON.stringify(idsOf(a.devices))
+            === JSON.stringify(['typec:port0', 'tb:0-1', 'tb:0-301', 'drm:card0-DP-1']));
+    check('the plain case returns a permutation', sameIdSet(a.devices, plain));
+
+    const mixed = [gScreen(), gPort(), gUsbX(), gDock(), gSsd()];
+    const b = groupOrder(mixed, all, noIssue);
+    check('roots in input order, members in input order after their root',
+        JSON.stringify(idsOf(b.devices)) === JSON.stringify(
+            ['typec:port0', 'drm:card0-DP-1', 'tb:0-1', 'tb:0-301', 'usb:1-1']));
+    check('anchors maps the dock, the SSD and the screen to the port',
+        b.anchors.get('tb:0-1') === 'typec:port0'
+        && b.anchors.get('tb:0-301') === 'typec:port0'
+        && b.anchors.get('drm:card0-DP-1') === 'typec:port0');
+    check('anchors holds no entry for the port or the unrelated USB device',
+        !b.anchors.has('typec:port0') && !b.anchors.has('usb:1-1'));
+    check('the mixed case returns a permutation', sameIdSet(b.devices, mixed));
+
+    const lifted = [gUsbX(), gPort(), gDock(), gSsd(), gScreen()];
+    const c = groupOrder(lifted, all, d => d.id === 'drm:card0-DP-1');
+    check('an issue on one member lifts the whole port group',
+        JSON.stringify(idsOf(c.devices)) === JSON.stringify(
+            ['typec:port0', 'tb:0-1', 'tb:0-301', 'drm:card0-DP-1', 'usb:1-1']));
+    const d = groupOrder(lifted, all, noIssue);
+    check('with no issue the groups keep their input order (stable)',
+        JSON.stringify(idsOf(d.devices)) === JSON.stringify(
+            ['usb:1-1', 'typec:port0', 'tb:0-1', 'tb:0-301', 'drm:card0-DP-1']));
+    check('the issue case returns a permutation', sameIdSet(c.devices, lifted));
+
+    const filtered = [gDock(), gSsd(), gScreen()];
+    const e = groupOrder(filtered, all, noIssue);
+    check('with the port filtered away its members stay ungrouped',
+        JSON.stringify(idsOf(e.devices))
+            === JSON.stringify(['tb:0-1', 'tb:0-301', 'drm:card0-DP-1']));
+    check('with the port filtered away anchors is empty for them',
+        e.anchors.size === 0);
+    check('the filtered case returns a permutation', sameIdSet(e.devices, filtered));
+
+    const xhci = [gXhciDisk(), gPort(), gXhciHub(), gDock()];
+    const f = groupOrder(xhci, mapOf(xhci), noIssue);
+    check('an own-xHCI dock tree groups under the router port',
+        JSON.stringify(idsOf(f.devices))
+            === JSON.stringify(['typec:port0', 'usb:3-1', 'usb:3', 'tb:0-1']));
+
+    const g = groupOrder('not a list', all, noIssue);
+    check('a non-array gives an empty list',
+        Array.isArray(g.devices) && g.devices.length === 0);
+    check('a non-array gives an empty anchors map',
+        g.anchors instanceof Map && g.anchors.size === 0);
+    const h = groupOrder([], all, noIssue);
+    check('an empty list gives an empty list', h.devices.length === 0);
+}
+
+print('# structure: grouped rows in popover.js and stylesheet.css (DSP-02, TB-02)');
+{
+    const popover = readSource('usbee@bitcreed.us/src/popover.js');
+    check('popover.js orders the list through groupOrder(',
+        popover.includes('groupOrder('));
+    check('popover.js defines function applyRowGrouping(row, isMember)',
+        popover.includes('function applyRowGrouping(row, isMember)'));
+    check('applyRowGrouping(row, is called in both render paths',
+        popover.split('applyRowGrouping(row,').length - 1 >= 2);
+    check('rowFingerprint covers anchor: ctx.anchors',
+        between(popover, 'function rowFingerprint(').includes('anchor: ctx.anchors'));
+    check('both render paths keep issues: devices.filter(hasIssue).length',
+        popover.split('issues: devices.filter(hasIssue).length').length - 1 >= 2);
+    check('applyRowHeader keeps its signature',
+        popover.includes('function applyRowHeader(row, device)'));
+
+    const css = readSource('usbee@bitcreed.us/stylesheet.css');
+    check('stylesheet.css defines .usbee-device-row-child',
+        css.includes('.usbee-device-row-child'));
+    check('a grouped warning row keeps the indent',
+        css.includes('.usbee-device-row-child.usbee-row-warning'));
+
+    const linkVerdict = readSource('usbee@bitcreed.us/src/link-verdict.js');
+    check('link-verdict.js exports MAX_TREE_WALK',
+        linkVerdict.includes('export const MAX_TREE_WALK'));
 }
 
 // --- Summary -----------------------------------------------------------------
