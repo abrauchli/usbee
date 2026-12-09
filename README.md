@@ -101,6 +101,6 @@ GPL-3.0-or-later. See [LICENSE](LICENSE).
 
 - [`usbeehive`](https://github.com/abrauchli/usbeehive) — the daemon
   that owns all USB / `/sys` / udev knowledge and publishes
-  `org.usbeehive.Devices2` on the session bus.
+  `org.usbeehive.Devices6` on the session bus (0.13.0 or later).
 - [WhatCable](https://github.com/darrylmorley/whatcable) — the macOS
   menu-bar app USBee is conceptually modeled on.

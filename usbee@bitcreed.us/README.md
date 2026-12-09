@@ -16,7 +16,7 @@ Install the USBee extension from extensions.gnome.org or
 ## Requirements
 
 GNOME Shell 46, 47, or 48; usbeehive running on the session bus as
-`org.usbeehive.Devices1`.
+`org.usbeehive.Devices6` (usbeehive 0.13.0 or later).
 
 ## License
 
