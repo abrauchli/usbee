@@ -7,3 +7,6 @@ usbee@bitcreed.us/schemas/gschemas.compiled
 
 # Local Python virtualenv
 venv/
+
+# GSD machine-readable state contract, regenerated at every step boundary
+.planning/state.json
