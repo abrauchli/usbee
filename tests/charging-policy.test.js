@@ -1,0 +1,257 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// tests/charging-policy.test.js
+//
+// Unit tests for src/charging-policy.js, the token and number decisions
+// behind the popover's battery block (Phase 6, CHG-01), plus structural
+// guards over its gettext consumers. charging-policy.js has zero imports and
+// property-policy.js likewise, so both load under bare gjs. popover.js,
+// label-table.js and device-store.js import gnome-shell's extension resource
+// for gettext and cannot load here; their wiring is checked on the source.
+//
+// Devices are built inline in the shape src/wire-unpack.js leaves them: six
+// core strings plus a plain-JS `sections` object (usbeehive
+// DBUS-V6-CONSUMER-SPEC.md section 5). The battery fixture is usbeehive's
+// tests/battery_scenarios.rs BAT0 payload.
+//
+// Runtime — plain GJS, NOT node:test.
+//
+// Run from the repo root:
+//     gjs -m tests/charging-policy.test.js
+// Exit status is non-zero if any assertion fails.
+
+import System from 'system';
+import GLib from 'gi://GLib';
+
+import {batteryRowParts} from '../usbee@bitcreed.us/src/charging-policy.js';
+import {DEDICATED_KEYS, propertyTier} from '../usbee@bitcreed.us/src/property-policy.js';
+
+let failures = 0;
+function check(name, cond) {
+    if (cond) {
+        print(`  ok   - ${name}`);
+    } else {
+        failures++;
+        print(`  FAIL - ${name}`);
+    }
+}
+
+function doesNotThrow(fn) {
+    try {
+        fn();
+        return true;
+    } catch (e) {
+        print(`    threw: ${e}`);
+        return false;
+    }
+}
+
+function readSource(relPath) {
+    const [ok, raw] = GLib.file_get_contents(
+        GLib.build_filenamev([GLib.get_current_dir(), relPath]));
+    return ok ? new TextDecoder().decode(raw) : '';
+}
+
+// The body of the function declared by `head`, up to its closing brace at
+// column 0.
+function between(src, head, tail = '\n}\n') {
+    const at = src.indexOf(head);
+    if (at < 0) return '';
+    const end = src.indexOf(tail, at);
+    return end < 0 ? src.slice(at) : src.slice(at, end);
+}
+
+// A Devices6-shaped device: the six core strings plus `sections`.
+function dev(id, category, status, sections = {}) {
+    return {id, category, status, headline: id, subtitle: '', icon: '', sections};
+}
+
+// usbeehive tests/battery_scenarios.rs:1824-1836.
+const BAT0 = Object.freeze({
+    name: 'BAT0',
+    status: 'not_charging',
+    capacity_pct: 80,
+    charge_end_threshold_pct: 80,
+    charge_type: 'standard',
+    ac_online: true,
+});
+
+function port(battery, {n = 0, status = 'empty'} = {}) {
+    return dev(`typec:port${n}`, 'typec_port', status, {
+        typec: {port_number: n},
+        ...(battery === undefined ? {} : {battery}),
+    });
+}
+
+// The parts of `port(battery)` with the feature on.
+const parts = battery => batteryRowParts(port(battery), true);
+
+// --- batteryRowParts --------------------------------------------------------
+
+print('# batteryRowParts: the gate');
+{
+    check('a false feature flag gives null', batteryRowParts(port(BAT0), false) === null);
+    check('a truthy non-true flag gives null', batteryRowParts(port(BAT0), 1) === null);
+    check('a missing flag gives null', batteryRowParts(port(BAT0)) === null);
+    check('a usb_device carrying a battery section gives null',
+        batteryRowParts(dev('usb:1', 'usb_device', 'connected', {battery: BAT0}), true) === null);
+    check('a port without a battery section gives null', parts(undefined) === null);
+    check('a null battery section gives null', parts(null) === null);
+    check('an array battery section gives null', parts([BAT0]) === null);
+    check('a string battery section gives null', parts('BAT0') === null);
+    check('a number battery section gives null', parts(80) === null);
+    for (const [label, device] of [['null', null], ['undefined', undefined],
+        ['42', 42], ["'x'", 'x'], ['[]', []], ['{sections: null}', {sections: null}],
+        ['{category} only', {category: 'typec_port'}]]) {
+        let out;
+        check(`device ${label} does not throw`,
+            doesNotThrow(() => { out = batteryRowParts(device, true); }));
+        check(`device ${label} gives null`, out === null);
+    }
+}
+
+print('# batteryRowParts: the BAT0 fixture');
+{
+    const p = parts(BAT0);
+    check('name is BAT0', p?.name === 'BAT0');
+    check('status is the raw token not_charging', p?.status === 'not_charging');
+    check('capacityPct is 80', p?.capacityPct === 80);
+    check('endPct is 80', p?.endPct === 80);
+    check('chargeType is standard', p?.chargeType === 'standard');
+    check('acOnline is true', p?.acOnline === true);
+    check('startPct is null (absent)', p?.startPct === null);
+    check('behaviour is null (absent)', p?.behaviour === null);
+    check('exactly the eight documented fields',
+        JSON.stringify(Object.keys(p ?? {}).sort()) === JSON.stringify(
+            ['acOnline', 'behaviour', 'capacityPct', 'chargeType', 'endPct',
+                'name', 'startPct', 'status']));
+    check('empty ports carry it too (the daemon puts the section on every port)',
+        batteryRowParts(port(BAT0, {status: 'empty'}), true) !== null);
+}
+
+print('# batteryRowParts: thresholds');
+{
+    check('start 75 with end 80 is kept',
+        parts({...BAT0, charge_start_threshold_pct: 75})?.startPct === 75);
+    check('start 0 (the firmware default) is dropped',
+        parts({...BAT0, charge_start_threshold_pct: 0})?.startPct === null);
+    check('start 85 above end 80 is dropped',
+        parts({...BAT0, charge_start_threshold_pct: 85})?.startPct === null);
+    check('start equal to end is dropped',
+        parts({...BAT0, charge_start_threshold_pct: 80})?.startPct === null);
+    const startOnly = parts({charge_start_threshold_pct: 40});
+    check('start alone is kept when no end is known', startOnly?.startPct === 40
+        && startOnly?.endPct === null);
+    check('start 101 is dropped', parts({charge_start_threshold_pct: 101}) === null);
+    check('end 0 is kept (a real reading)',
+        parts({charge_end_threshold_pct: 0})?.endPct === 0);
+    check('end 101 is dropped', parts({...BAT0, charge_end_threshold_pct: 101})?.endPct === null);
+}
+
+print('# batteryRowParts: numbers and booleans');
+{
+    for (const bad of [250, -1, 80.5, '80', NaN, Infinity, null, true, [80], {}]) {
+        check(`capacity_pct ${String(bad)} is dropped`,
+            parts({...BAT0, capacity_pct: bad})?.capacityPct === null);
+    }
+    check('capacity_pct 0 is kept', parts({...BAT0, capacity_pct: 0})?.capacityPct === 0);
+    check('capacity_pct 100 is kept', parts({...BAT0, capacity_pct: 100})?.capacityPct === 100);
+    check('ac_online "true" is dropped', parts({...BAT0, ac_online: 'true'})?.acOnline === null);
+    check('ac_online 1 is dropped', parts({...BAT0, ac_online: 1})?.acOnline === null);
+    check('ac_online false is kept as false', parts({...BAT0, ac_online: false})?.acOnline === false);
+}
+
+print('# batteryRowParts: tokens');
+{
+    check('status unknown is dropped', parts({...BAT0, status: 'unknown'})?.status === null);
+    check('charge_behaviour unknown is dropped',
+        parts({...BAT0, charge_behaviour: 'unknown'})?.behaviour === null);
+    check('charge_type unknown is dropped',
+        parts({...BAT0, charge_type: 'unknown'})?.chargeType === null);
+    check('an unrecognized status token is kept verbatim',
+        parts({...BAT0, status: 'future_mode'})?.status === 'future_mode');
+    check('an unrecognized behaviour token is kept verbatim',
+        parts({...BAT0, charge_behaviour: 'future_mode'})?.behaviour === 'future_mode');
+    check('an unrecognized charge type is kept verbatim',
+        parts({...BAT0, charge_type: 'future_mode'})?.chargeType === 'future_mode');
+    check('a known behaviour token is kept',
+        parts({...BAT0, charge_behaviour: 'inhibit_charge'})?.behaviour === 'inhibit_charge');
+    check('an empty status is dropped', parts({...BAT0, status: ''})?.status === null);
+    check('a numeric status is dropped', parts({...BAT0, status: 3})?.status === null);
+    check('an empty name is dropped', parts({...BAT0, name: ''})?.name === null);
+    check('a numeric name is dropped', parts({...BAT0, name: 0})?.name === null);
+}
+
+print('# batteryRowParts: nothing usable gives no row');
+{
+    check('an empty section gives null', parts({}) === null);
+    check('a section of only invalid or unknown values gives null',
+        parts({name: '', status: 'unknown', capacity_pct: 250,
+            charge_end_threshold_pct: -3, charge_start_threshold_pct: 0,
+            charge_behaviour: 'unknown', charge_type: 'unknown', ac_online: 'yes'}) === null);
+    check('a section of only unknown keys gives null', parts({future_key: 1}) === null);
+    check('a single valid key is enough', parts({ac_online: false})?.acOnline === false);
+    check('any typed garbage does not throw', [
+        {name: {}}, {status: []}, {capacity_pct: 10n}, {charge_type: Symbol.iterator},
+        {charge_end_threshold_pct: '80'}, {ac_online: null},
+    ].every(b => doesNotThrow(() => parts(b))));
+}
+
+// --- Property tiers ---------------------------------------------------------
+
+print('# the battery keys are dedicated (never a raw row)');
+{
+    const KEYS = ['battery.name', 'battery.status', 'battery.capacity_pct',
+        'battery.charge_end_threshold_pct', 'battery.charge_start_threshold_pct',
+        'battery.charge_behaviour', 'battery.charge_type', 'battery.ac_online'];
+    for (const key of KEYS) {
+        check(`${key} is dedicated`,
+            DEDICATED_KEYS.has(key) && propertyTier(key) === 'dedicated');
+    }
+}
+
+// --- Structural guards on the gettext consumers -----------------------------
+
+print('# structure: charging-policy.js and its consumers');
+{
+    const policy = readSource('usbee@bitcreed.us/src/charging-policy.js');
+    check('charging-policy.js source is readable', policy.length > 0);
+    check('charging-policy.js has no import statement', !/^import\s/m.test(policy));
+
+    const popover = readSource('usbee@bitcreed.us/src/popover.js');
+    check("popover.js imports from './charging-policy.js'",
+        /from\s+'\.\/charging-policy\.js'/.test(popover));
+    check("buildRenderContext reads battery: store.hasFeature('battery')",
+        between(popover, 'function buildRenderContext(')
+            .includes("battery: store.hasFeature('battery')"));
+    check('rowFingerprint covers battery: ctx.battery',
+        between(popover, 'function rowFingerprint(').includes('battery: ctx.battery'));
+    check('the battery block renders batteryRowParts(device, ctx.battery)',
+        popover.includes('batteryRowParts(device, ctx.battery)'));
+    check('the battery block is called from populateDeviceRowMenu',
+        between(popover, 'function populateDeviceRowMenu(')
+            .includes('buildBatteryBlock(detailBox, device, ctx)'));
+    const block = between(popover, 'function buildBatteryBlock(');
+    check('no template literal inside _( in the battery block',
+        block.length > 0 && !/_\(\s*`/.test(block));
+    check('every percent in the battery block is %d%%',
+        !/%d%(?!%)/.test(block.replace(/%d%%/g, '')));
+
+    const labels = readSource('usbee@bitcreed.us/src/label-table.js');
+    for (const key of ['battery.status', 'battery.charge_behaviour', 'battery.charge_type']) {
+        check(`label-table.js maps the ${key} tokens`,
+            labels.includes(`['${key}', new Map([`));
+    }
+
+    const store = readSource('usbee@bitcreed.us/src/device-store.js');
+    check('device-store.js has hasFeature(name)', store.includes('hasFeature(name)'));
+    check('device-store.js has setFeatures(', store.includes('setFeatures('));
+}
+
+// --- Summary ----------------------------------------------------------------
+print('');
+if (failures === 0)
+    print('ALL TESTS PASSED');
+else
+    print(`${failures} ASSERTION(S) FAILED`);
+
+System.exit(failures === 0 ? 0 : 1);
