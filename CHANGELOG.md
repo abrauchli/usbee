@@ -6,7 +6,7 @@ versions follow semantic versioning for the human-facing
 `version-name`, while the EGO `version` integer is monotonic and
 unrelated.
 
-## [Unreleased]
+## [3.1.0] — 2026-12-09
 
 ### Added
 
@@ -937,6 +937,7 @@ Initial public release.
   fallback (keyboard, mouse, storage, audio, phone, etc.).
 - GNOME Shell 46, 47, 48, 49, and 50 support.
 
+[3.1.0]: https://github.com/abrauchli/usbee/releases/tag/v3.1.0
 [3.0.0]: https://github.com/abrauchli/usbee/releases/tag/v3.0.0
 [2.11.0]: https://github.com/abrauchli/usbee/releases/tag/v2.11.0
 [2.10.0]: https://github.com/abrauchli/usbee/releases/tag/v2.10.0

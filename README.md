@@ -18,7 +18,7 @@ USB knowledge flows through `usbeehived` over D-Bus.
 
 ## Status
 
-Current release: v3.0.0. It reads the daemon's `org.usbeehive.Devices6`
+Current release: v3.1.0. It reads the daemon's `org.usbeehive.Devices6`
 interface only and needs usbeehive 0.13.0 or later; UI details may still
 change.
 

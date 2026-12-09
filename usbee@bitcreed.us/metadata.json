@@ -6,6 +6,6 @@
   "url": "https://github.com/abrauchli/usbee",
   "gettext-domain": "usbee@bitcreed.us",
   "settings-schema": "org.gnome.shell.extensions.usbee",
-  "version": 17,
-  "version-name": "3.0.0"
+  "version": 18,
+  "version-name": "3.1.0"
 }
