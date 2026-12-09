@@ -154,14 +154,14 @@ Plans:
   2. A device whose data carries `kernel.over_current_count` shows the count in its detail panel; without the key, no such row appears.
   3. Where the daemon lists `sources` in `Features`, values carry a small caption naming their source (`emarker_claim`, `charger_claim`, `negotiated`, `measured`, `descriptor`, `database`, `kernel`), so a cable rating from an e-marker reads as a claim rather than a measurement.
   4. A source token USBee does not know, or a daemon that lacks the `sources` section, produces no caption and no error.
-**Plans**: 1/2 plans executed
+**Plans**: 2/2 plans executed
 
 Plans:
 **Wave 1**
 - [x] 08-01-PLAN.md — Tracer: the over_current fault from the Features gate to the gettext notification and the fault mute label; the Over-current events row with a value-dependent tier; the header counting every listed row (FLT-01, FLT-02, WR-05)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 08-02-PLAN.md — Tracer: source token lookup, caption table and caption slot through the generic property loop, then the dedicated rows; CHANGELOG and .pot (SRC-01, SRC-02)
+- [x] 08-02-PLAN.md — Tracer: source token lookup, caption table and caption slot through the generic property loop, then the dedicated rows; CHANGELOG and .pot (SRC-01, SRC-02)
 **UI hint**: yes
 
 ## Progress
@@ -178,7 +178,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8
 | 5. Migration core | v3.0 | 7/7 | In Progress | - |
 | 6. Charging | v3.0 | 2/2 | In Progress | - |
 | 7. New entry kinds | v3.0 | 4/4 | In Progress | - |
-| 8. Faults and source labels | v3.0 | 1/2 | In Progress | - |
+| 8. Faults and source labels | v3.0 | 2/2 | In Progress | - |
 
 ## Coverage Map
 

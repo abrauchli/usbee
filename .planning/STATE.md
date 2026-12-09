@@ -4,17 +4,17 @@ milestone: v3.0
 milestone_name: Devices6 (in progress)
 current_phase: 8
 current_phase_name: Faults and source labels
-status: executing
-stopped_at: Completed 08-01-PLAN.md
-last_updated: "2026-12-09T04:32:29.367Z"
+status: verifying
+stopped_at: Completed 08-02-PLAN.md
+last_updated: "2026-12-09T04:38:58.486Z"
 last_activity: 2026-12-09
 last_activity_desc: Phase 8 execution started
-state_head: 8142078f65f37ad6a16a423c99cd8273bb9993bb
+state_head: 14e1950feb03bbe6befbae94f06d4ee9322cd0f6
 progress:
   total_phases: 4
   completed_phases: 0
   total_plans: 15
-  completed_plans: 14
+  completed_plans: 15
   percent: 0
 ---
 
@@ -34,7 +34,7 @@ progress:
 
 Phase: 8 (Faults and source labels) — EXECUTING
 Plan: 2 of 2
-Status: Executing Phase 8
+Status: Phase complete — ready for verification
 Last activity: 2026-12-08 — Phase 8 execution started
 
 Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
@@ -68,6 +68,7 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 | Phase 7 P03 | 6min | 3 tasks | 9 files |
 | Phase 07 P04 | 10min | 3 tasks | 10 files |
 | Phase 08 P01 | 5min | 3 tasks | 11 files |
+| Phase 08 P02 | 6min | 3 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -117,8 +118,8 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 
 ## Session Continuity
 
-**Last session:** 2026-12-09T04:32:29.029Z
-**Stopped at:** Completed 08-01-PLAN.md
+**Last session:** 2026-12-09T04:38:58.185Z
+**Stopped at:** Completed 08-02-PLAN.md
 **Resume file:** None
 
 ### Latest Session
@@ -260,6 +261,10 @@ Consumer spec section 10 steps 1-10 give the dependency order for the plans insi
 - [Phase 8]: 08-01: fault body without a usable over_current_count is a gettext sentence, never daemon prose (RESEARCH A4, inferred)
 - [Phase 8]: 08-01: kernel.over_current_count of 0 is technical tier, non-zero default tier, via propertyTierFor (RESEARCH A1, inferred)
 - [Phase 8]: 08-01: popover header says 'N USB devices' when every row counts as USB, else 'N devices' (D-09, inferred)
+- [Phase 08]: Phase 8 P02 (inferred, RESEARCH A3): 'vendor' in D-07 means cable.vendor, captioned through the generic loop
+- [Phase 08]: Phase 8 P02 (inferred): a dedicated row carries a source caption only when its value comes from labeled keys alone and they agree; Link 'needs' sentence and Ethernet verdict clauses get none
+- [Phase 08]: Phase 8 P02 (inferred): typec, topology, trust and verdicts keys never yield a source token (D-07 enforced in sourceTokenOf)
+- [Phase 08]: Phase 8 P02 (inferred, A6): caption is a trailing third St.Label with .usbee-detail-source; gate is ctx.sources from Features, not kindFlags
 
 ## Deferred Verification
 
