@@ -28,8 +28,8 @@ import {buildEmptyStateItem, buildEmptyStateDetailsItem,
 import {hasIssue, formatVolts, formatAmps, formatWatts} from './device-store.js';
 import {batteryRowParts, nonPdPowerMode, trustedPower} from './charging-policy.js';
 import {iconForDevice} from './device-icon.js';
-import {displayRowParts, gateEntries, groupInsertIndex, groupOrder, groupsContiguous,
-    kindFlags, networkRowParts, thunderboltRowParts} from './entry-kinds.js';
+import {countsAsUsbDevice, displayRowParts, gateEntries, groupInsertIndex, groupOrder,
+    groupsContiguous, kindFlags, networkRowParts, thunderboltRowParts} from './entry-kinds.js';
 import {formatValueForKey, labelForKey} from './label-table.js';
 import {dataLinkForPort, deriveAltMode, deriveHubInfo, deriveLinkInfo,
     deriveTopologyInfo, formatRate, isBuiltInDevice, maxPdoIndex,
@@ -338,8 +338,9 @@ function detachAccordionHandler(row) {
  * @param {PopupMenuSection} section  The section to populate.
  * @param {DeviceStore} store         Current device snapshot.
  * @param {Extension} extension       USBee extension instance (for GSettings).
- * @returns {{count: number, issues: number}}  Rows rendered, and how many of
- *   them carry an issue — the header subtitle reports the latter.
+ * @returns {{count: number, issues: number}}  Rendered rows that are USB
+ *   devices (countsAsUsbDevice), and how many rows carry an issue — the
+ *   header subtitle reports the latter.
  */
 export function populateDeviceRows(section, store, extension) {
     // Must be first — never mutate while iterating (Pitfall C). clearSection()
@@ -399,7 +400,9 @@ export function populateDeviceRows(section, store, extension) {
     section._usbeeRows = rows;
     section._usbeeOwnedItems = rows;
     return {
-        count:  devices.length,
+        // "USB devices" in the header: monitors and Thunderbolt routers are
+        // listed but are not USB devices (WR-05). Issues count every row.
+        count:  devices.filter(countsAsUsbDevice).length,
         issues: devices.filter(hasIssue).length,
     };
 }
@@ -420,8 +423,9 @@ export function populateDeviceRows(section, store, extension) {
  * @param {PopupMenuSection} section
  * @param {DeviceStore} store
  * @param {Extension} extension
- * @returns {?{count: number, issues: number}}  Rows now visible and how many
- *   carry an issue — or **null**, meaning "the section is not showing the
+ * @returns {?{count: number, issues: number}}  Visible rows that are USB
+ *   devices (countsAsUsbDevice) and how many rows carry an issue — or
+ *   **null**, meaning "the section is not showing the
  *   device-row branch: nothing was read and nothing was changed". A null
  *   tells the caller to leave the header alone, because the surface the
  *   header describes is not on screen.
@@ -546,7 +550,9 @@ export function updateDeviceRowsInPlace(section, store, extension) {
     }
 
     return {
-        count:  devices.length,
+        // "USB devices" in the header: monitors and Thunderbolt routers are
+        // listed but are not USB devices (WR-05). Issues count every row.
+        count:  devices.filter(countsAsUsbDevice).length,
         issues: devices.filter(hasIssue).length,
     };
 }

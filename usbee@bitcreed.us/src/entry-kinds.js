@@ -236,6 +236,25 @@ export function gateEntries(devices, flags) {
     return out;
 }
 
+// Categories the list shows that are not USB devices: a monitor (which may
+// sit on the laptop's own HDMI port) and a Thunderbolt router or peer (the
+// USB devices behind a dock are entries of their own).
+const NON_USB_CATEGORIES = new Set(['display', 'thunderbolt_device', 'thunderbolt_peer']);
+
+/**
+ * Whether an entry counts toward a "USB devices" number: the popover header
+ * and the tile's "N devices" under the USB title (WR-05). Monitors and
+ * Thunderbolt routers are listed but are not USB devices. Every other
+ * category counts, as before Phase 7, including one this build does not
+ * know; a non-object never counts.
+ *
+ * @param {*} entry  A store entry.
+ * @returns {boolean}
+ */
+export function countsAsUsbDevice(entry) {
+    return isDict(entry) && !NON_USB_CATEGORIES.has(entry.category);
+}
+
 /**
  * Whether the gate keeps one entry, for a reader that holds a single entry
  * rather than the list: the notifier's device-change toasts (D-02, WR-03).

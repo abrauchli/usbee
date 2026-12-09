@@ -21,7 +21,8 @@ import GObject from 'gi://GObject';
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {DaemonState, isAwaitingFirstSnapshot} from './daemon-status.js';
-import {entryAllowed, gateEntries, kindFlags, verdictAllowed} from './entry-kinds.js';
+import {countsAsUsbDevice, entryAllowed, gateEntries, kindFlags, verdictAllowed}
+    from './entry-kinds.js';
 import {deriveCapabilityTile, formatRate, hasLinkIssue,
     verdictTileStyleClass} from './link-verdict.js';
 import {applyVerdictTo, moveIdsIn, replaceDeviceIn} from './store-mutations.js';
@@ -309,7 +310,10 @@ export function deriveTileText(devices) {
     // --- Tier 3: Any attached device (no parseable speed) ---
     // Devices6 status token (design spec table 4.2): an empty Type-C port
     // publishes status 'empty' and is not a device, so it is not counted.
-    const attached = devices.filter(d => d.status !== 'empty');
+    // Nor are monitors and Thunderbolt routers: the count sits under the
+    // "USB" title (WR-05).
+    const attached = devices.filter(d => d.status !== 'empty'
+        && countsAsUsbDevice(d));
     if (attached.length > 0) {
         return {
             title:    _('USB'),

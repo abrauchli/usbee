@@ -20,7 +20,8 @@
 import System from 'system';
 import GLib from 'gi://GLib';
 
-import {anchorOf, displayRowParts, entryAllowed, formatRefresh, gateEntries,
+import {anchorOf, countsAsUsbDevice, displayRowParts, entryAllowed, formatRefresh,
+    gateEntries,
     groupInsertIndex, groupOrder, groupsContiguous, kindFlags, networkRowParts,
     thunderboltRowParts, verdictAllowed}
     from '../usbee@bitcreed.us/src/entry-kinds.js';
@@ -1013,6 +1014,36 @@ print('# structure: the store answers the gate for dbus-client.js (WR-03)');
     check('DeviceStore.verdictAllowed goes through entry-kinds verdictAllowed',
         /verdictAllowed\(family, code\) \{\s*return verdictAllowed\(family, code, kindFlags\(/
             .test(store));
+}
+
+// --- countsAsUsbDevice (WR-05) ---------------------------------------------------
+
+print('# entry-kinds — countsAsUsbDevice');
+{
+    for (const category of ['usb_device', 'hub', 'typec_port', 'some_future_kind'])
+        check(`${category} counts as a USB device`, countsAsUsbDevice({category}));
+    for (const category of ['display', 'thunderbolt_device', 'thunderbolt_peer'])
+        check(`${category} does not count as a USB device`, !countsAsUsbDevice({category}));
+    check('a non-object never counts', !countsAsUsbDevice(null) && !countsAsUsbDevice('x'));
+}
+
+print('# structure: "USB devices" counts only USB devices (WR-05)');
+{
+    const popover = readSource('usbee@bitcreed.us/src/popover.js');
+    const populate = between(popover, 'export function populateDeviceRows(');
+    const inPlace = between(popover, 'export function updateDeviceRowsInPlace(');
+    check('populateDeviceRows counts with countsAsUsbDevice',
+        populate.includes('count:  devices.filter(countsAsUsbDevice).length'));
+    check('updateDeviceRowsInPlace counts with countsAsUsbDevice',
+        inPlace.includes('count:  devices.filter(countsAsUsbDevice).length'));
+    check('neither returns the bare list length as the count',
+        !populate.includes('count:  devices.length')
+        && !inPlace.includes('count:  devices.length'));
+    const store = readSource('usbee@bitcreed.us/src/device-store.js');
+    const tile = between(store, 'export function deriveTileText(');
+    check('deriveTileText Tier 3 counts only USB devices',
+        /const attached = devices\.filter\(d => d\.status !== 'empty'\s*&& countsAsUsbDevice\(d\)\)/
+            .test(tile));
 }
 
 // --- groupInsertIndex / groupsContiguous (WR-02) ------------------------------
