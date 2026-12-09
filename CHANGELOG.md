@@ -8,6 +8,14 @@ unrelated.
 
 ## [Unreleased]
 
+## [3.0.0] — 2026-12-08
+
+USBee 3.0 moves to usbeehive's `org.usbeehive.Devices6` interface and
+**requires usbeehive 0.13.0 or later** (`cargo install usbeehive
+--features=dbus && systemctl --user restart usbeehived`). With an older
+daemon the popover shows the **Daemon out of date** state. Existing mutes
+carry over automatically.
+
 ### Added
 
 - **A battery row on Type-C ports.** When usbeehive lists the battery
@@ -894,6 +902,7 @@ Initial public release.
   fallback (keyboard, mouse, storage, audio, phone, etc.).
 - GNOME Shell 46, 47, 48, 49, and 50 support.
 
+[3.0.0]: https://github.com/abrauchli/usbee/releases/tag/v3.0.0
 [2.11.0]: https://github.com/abrauchli/usbee/releases/tag/v2.11.0
 [2.10.0]: https://github.com/abrauchli/usbee/releases/tag/v2.10.0
 [2.9.0]: https://github.com/abrauchli/usbee/releases/tag/v2.9.0
