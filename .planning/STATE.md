@@ -5,16 +5,16 @@ milestone_name: Devices6 (in progress)
 current_phase: 7
 current_phase_name: New entry kinds
 status: executing
-stopped_at: Phase 7 context gathered
-last_updated: "2026-12-09T02:45:41.364Z"
+stopped_at: Completed 07-01-PLAN.md
+last_updated: "2026-12-09T03:00:37.858Z"
 last_activity: 2026-12-08
 last_activity_desc: Phase 6 execution started
-state_head: e5c6f650daf22626058b600f3eaf94bd777adf6a
+state_head: d09b782f4e673b38fe90f8962735d2e12da3c879
 progress:
   total_phases: 4
   completed_phases: 0
   total_plans: 13
-  completed_plans: 9
+  completed_plans: 10
   percent: 0
 ---
 
@@ -63,6 +63,7 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 | Phase 05 P07 | 5min | 2 tasks | 5 files |
 | Phase 06 P01 | 7min | 3 tasks | 11 files |
 | Phase 06 P02 | 5min | 3 tasks | 13 files |
+| Phase 7 P01 | 9min | 3 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -112,9 +113,9 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 
 ## Session Continuity
 
-**Last session:** 2026-12-09T01:34:05.883Z
-**Stopped at:** Phase 7 context gathered
-**Resume file:** .planning/phases/07-new-entry-kinds/07-CONTEXT.md
+**Last session:** 2026-12-09T03:00:37.562Z
+**Stopped at:** Completed 07-01-PLAN.md
+**Resume file:** None
 
 ### Latest Session
 
@@ -234,6 +235,10 @@ Consumer spec section 10 steps 1-10 give the dependency order for the plans insi
 - [Phase 06]: [inferred] charger_held_back rendered from its spec row (known, not calm); sink_limit charge-limit hedge dropped; no 'contract unreliable' row
 - [Phase 06]: Every reader of requested_mw/contract_mv/requested_ma goes through charging-policy.js trustedPower; absent contract_trusted is unknown and keeps the figures
 - [Phase 06]: Mutes stay per (id, family): muting on_battery_with_charger also silences the port's other charging warnings (CHANGELOG says so)
+- [Phase 7]: 07-01: One Features gate point: gateEntries copy-on-write view read by popover and tile; notifier reads the raw store
+- [Phase 7]: 07-01: usb_link_limits and below_adapter_maximum are notices counted in hasLinkIssue (row border, sort, header); tile Tier 0 stays warning-only
+- [Phase 7]: 07-01: Ethernet link wording uses formatRate over usb_speed_mbps ('limited by the 480 Mb/s USB link'); no USB version names
+- [Phase 7]: 07-01: D-04/D-11 detail tier read as the technical tier; No link when carrier false or operstate not up
 
 ## Deferred Verification
 

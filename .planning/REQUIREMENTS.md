@@ -39,10 +39,10 @@ here; the coordinator cuts it after the phases.
 
 ### Entry kinds, gated on `Features` (KIND, NET, DSP, TB)
 
-- [ ] **KIND-01**: Each new surface renders only when the daemon's `Features` property lists it (`network`, `verdict:network`, `ethtool`, and the display and Thunderbolt equivalents the design spec names); absent features hide the UI without error
+- [x] **KIND-01**: Each new surface renders only when the daemon's `Features` property lists it (`network`, `verdict:network`, `ethtool`, and the display and Thunderbolt equivalents the design spec names); absent features hide the UI without error
 - [ ] **KIND-02**: `tb:` and `drm:` groups are never paired by the daemon, so a renumbered Thunderbolt domain, DRM card or MST connector (`removed` plus `added`) does not produce separate unplug/plug toasts where usbee can tell
-- [ ] **NET-01**: A USB Ethernet adapter shows a link row from the `network` section (`speed_mbps`, `duplex`, `carrier`, `operstate`, error counts, `adapter_max_mbps`), e.g. "1000 Mb/s full duplex, limited by USB 2.0"
-- [ ] **NET-02**: The `network` verdict codes `usb_link_limits` and `below_adapter_maximum` have gettext text and feed the tile and issue-first sort at their severity
+- [x] **NET-01**: A USB Ethernet adapter shows a link row from the `network` section (`speed_mbps`, `duplex`, `carrier`, `operstate`, error counts, `adapter_max_mbps`), e.g. "1000 Mb/s full duplex, limited by USB 2.0"
+- [x] **NET-02**: The `network` verdict codes `usb_link_limits` and `below_adapter_maximum` have gettext text and feed the tile and issue-first sort at their severity
 - [ ] **DSP-01**: `display` entries with `drm:` ids render with connector, connector type, PnP id, EDID top mode, live mode and `live_mode_status`
 - [ ] **DSP-02**: A monitor is grouped under the Type-C port or dock it hangs off via `topology.via`
 - [ ] **DSP-03**: The `display` verdict codes `below_monitor_maximum`, `adapter_limit` and `unknown_mode` have gettext text; `typec.dp_lanes` is shown where present
@@ -304,10 +304,10 @@ All v1.0, v1.1, v2.0 and v3.0 requirements are mapped to exactly one phase by th
 | CHG-03 | Phase 6 | Complete |
 | CHG-04 | Phase 6 | Complete |
 | CHG-05 | Phase 6 | Complete |
-| KIND-01 | Phase 7 | Pending |
+| KIND-01 | Phase 7 | Complete |
 | KIND-02 | Phase 7 | Pending |
-| NET-01 | Phase 7 | Pending |
-| NET-02 | Phase 7 | Pending |
+| NET-01 | Phase 7 | Complete |
+| NET-02 | Phase 7 | Complete |
 | DSP-01 | Phase 7 | Pending |
 | DSP-02 | Phase 7 | Pending |
 | DSP-03 | Phase 7 | Pending |
