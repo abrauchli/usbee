@@ -223,3 +223,9 @@ Consumer spec section 10 steps 1-10 give the dependency order for the plans insi
 - [Phase 05]: 05-06: the via caption ships inert on USB entries with 0.13.0; the data_link cable_limit row stays neutral (inferred)
 - [Phase 05]: 05-06: tile.js repaints an open RUNNING device list in place on every store change; only fingerprint-changed rows are touched
 - [Phase 05]: 05-07: interface-sweep test computes both names from IFACE_GENERATION; the TOO_NEW comment names no generation so the sweep survives the next bump
+
+## Deferred Verification
+
+| Phase | State | Resume |
+|-------|-------|--------|
+| 05 | verification_deferred_human | /gsd-verify-work 05 |
