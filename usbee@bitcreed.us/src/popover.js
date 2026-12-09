@@ -37,8 +37,8 @@ import {dataLinkForPort, deriveAltMode, deriveHubInfo, deriveLinkInfo,
 import {propertyTierFor, shouldRenderProperty, shouldRenderPropertyValue,
     sourceTokenOf} from './property-policy.js';
 import {cableTrustVerdictText, chargingRowText, dataLinkRowText,
-    dataRateCulpritText, displayVerdictText, formatMode, networkLinkRowText,
-    trustFlagText, trustStateText}
+    dataRateCulpritText, displayVerdictText, faultRowText, formatMode,
+    networkLinkRowText, trustFlagText, trustStateText}
     from './verdict-text.js';
 import {flattenSections, verdictOf} from './wire-unpack.js';
 
@@ -1107,6 +1107,20 @@ function populateDeviceRowMenu(row, device, ctx) {
         }
     }
 
+    // A hub port over-current fault (FLT-02, review WR-01): it makes the
+    // collapsed row amber, so the panel names it in an amber row here, near
+    // the top, like every other warning family. buildPropertyLoop skips
+    // kernel.over_current_count whenever this row renders.
+    const fault = faultRowText(verdictOf(device, 'fault'),
+        sections.kernel?.over_current_count);
+    if (fault !== null) {
+        const faultRow = buildPropertyRow(fault.key, fault.value, device.category,
+            fault.captionKeys === null ? null
+                : sourceCaptionFor(device, ctx, fault.captionKeys));
+        faultRow.get_children()[0].add_style_class_name('usbee-detail-warning');
+        detailBox.add_child(faultRow);
+    }
+
     // The laptop battery on a Type-C port, gated on Features (CHG-01).
     buildBatteryBlock(detailBox, device, ctx);
 
@@ -1620,6 +1634,9 @@ function sourceCaptionFor(device, ctx, keys) {
  * device) is technical, so it shows only under technical details, while a
  * non-zero count renders in the default panel (FLT-02, D-03a). An absent
  * key gives no pair and no row. Every other key keeps its key-only tier.
+ * When the entry carries an over-current warning, the amber fault row in
+ * populateDeviceRowMenu (faultRowText) already shows the count, so the key
+ * is skipped here and never renders twice (review WR-01).
  *
  * @param {St.BoxLayout} detailBox
  * @param {object} device
@@ -1629,9 +1646,12 @@ function buildPropertyLoop(detailBox, device, ctx) {
     const pdos = device.sections?.power?.pdos;
     const hasPdos = Array.isArray(pdos) && pdos.length > 0;
     const nonPdMode = nonPdPowerMode(device);
+    const faultShown = faultRowText(verdictOf(device, 'fault'),
+        device.sections?.kernel?.over_current_count) !== null;
 
     const pairs = flattenSections(device.sections).filter(([key, value]) =>
         !(key === 'power.charger_max_mw' && hasPdos)
+        && !(key === 'kernel.over_current_count' && faultShown)
         && !(nonPdMode !== null
             && (key === 'typec.power_op_mode' || key === 'typec.pd_revision'))
         && shouldRenderPropertyValue(key, value)

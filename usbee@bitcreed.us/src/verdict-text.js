@@ -35,7 +35,7 @@ import {gettext as _, ngettext} from 'resource:///org/gnome/shell/extensions/ext
 import {KNOWN_CHARGING_CODES, chargeThresholds, token} from './charging-policy.js';
 import {formatAmps, formatWatts} from './device-store.js';
 import {formatRefresh} from './entry-kinds.js';
-import {formatValueForKey} from './label-table.js';
+import {formatValueForKey, labelForKey} from './label-table.js';
 import {formatRate} from './link-verdict.js';
 
 // The verdict's facts dict, or an empty one.
@@ -674,6 +674,46 @@ export function cableTrustVerdictText(verdict) {
         ? _('Claims Extended Power Range but reports a %d V maximum')
             .format(Math.round(mv / 1000))
         : _('Claims Extended Power Range, which its maximum voltage contradicts');
+}
+
+/**
+ * The dedicated over-current row of an expanded entry (FLT-02, review
+ * WR-01), or null. A `fault`/`over_current` verdict of severity `warning`
+ * makes the collapsed row amber and counts as an issue, so the panel names
+ * it in an amber row near the top, like every other warning family.
+ *
+ * The value is the entry's `kernel.over_current_count` when that is a
+ * positive integer (so the row can carry its source caption), else the
+ * verdict's `over_current_count` fact; with neither, a fixed sentence. Never
+ * the daemon's summary or detail (the rule for a known code).
+ *
+ * @param {object|undefined} verdict  The entry's `fault` verdict (verdictOf).
+ * @param {*} kernelCount  The entry's `kernel.over_current_count`, as read.
+ * @returns {?{key: string, value: string, captionKeys: ?string[]}}  The
+ *   row's label and value, and the keys its source caption comes from (null
+ *   when the value is not the kernel key's).
+ */
+export function faultRowText(verdict, kernelCount) {
+    if (verdict?.code !== 'over_current' || verdict.severity !== 'warning')
+        return null;
+    const key = 'kernel.over_current_count';
+    if (Number.isInteger(kernelCount) && kernelCount > 0) {
+        return {key: labelForKey(key), value: formatValueForKey(key, kernelCount),
+            captionKeys: [key]};
+    }
+    const fact = numberFact(factsOf(verdict), 'over_current_count');
+    if (fact !== null && Number.isInteger(fact) && fact > 0) {
+        return {key: labelForKey(key), value: formatValueForKey(key, fact),
+            captionKeys: null};
+    }
+    return {
+        // Translators: label of the detail row for a hub port over-current
+        // fault whose event count is unknown.
+        key: _('Over-current fault'),
+        // Translators: value of that row.
+        value: _('The hub port reported an over-current condition.'),
+        captionKeys: null,
+    };
 }
 
 /**

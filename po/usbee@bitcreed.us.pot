@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: USBee\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-08 22:37-0600\n"
+"POT-Creation-Date: 2026-12-08 22:51-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -31,7 +31,7 @@ msgid "Manage which ports and devices may raise warnings"
 msgstr ""
 
 #: usbee@bitcreed.us/prefs.js:82 usbee@bitcreed.us/src/notifier.js:129
-#: usbee@bitcreed.us/src/verdict-text.js:744
+#: usbee@bitcreed.us/src/verdict-text.js:784
 #, javascript-format
 msgid "USB-C Port %d"
 msgstr ""
@@ -280,7 +280,7 @@ msgid "Charging issue"
 msgstr ""
 
 #: usbee@bitcreed.us/src/device-store.js:219
-#: usbee@bitcreed.us/src/verdict-text.js:714
+#: usbee@bitcreed.us/src/verdict-text.js:754
 msgid "Slow USB link"
 msgstr ""
 
@@ -489,7 +489,7 @@ msgid "Plug orientation"
 msgstr ""
 
 #: usbee@bitcreed.us/src/label-table.js:55
-#: usbee@bitcreed.us/src/popover.js:1890
+#: usbee@bitcreed.us/src/popover.js:1910
 msgid "Alt mode"
 msgstr ""
 
@@ -526,7 +526,7 @@ msgid "Port"
 msgstr ""
 
 #: usbee@bitcreed.us/src/label-table.js:66
-#: usbee@bitcreed.us/src/popover.js:1338
+#: usbee@bitcreed.us/src/popover.js:1352
 msgid "Connector"
 msgstr ""
 
@@ -555,7 +555,7 @@ msgid "Needs at least"
 msgstr ""
 
 #: usbee@bitcreed.us/src/label-table.js:83
-#: usbee@bitcreed.us/src/popover.js:1812
+#: usbee@bitcreed.us/src/popover.js:1832
 msgid "Capability"
 msgstr ""
 
@@ -886,7 +886,7 @@ msgid "testing"
 msgstr ""
 
 #: usbee@bitcreed.us/src/label-table.js:389
-#: usbee@bitcreed.us/src/popover.js:1887 usbee@bitcreed.us/src/popover.js:1962
+#: usbee@bitcreed.us/src/popover.js:1907 usbee@bitcreed.us/src/popover.js:1982
 msgid "DisplayPort"
 msgstr ""
 
@@ -951,7 +951,7 @@ msgid "unknown — the kernel skips this device's capability descriptor"
 msgstr ""
 
 #: usbee@bitcreed.us/src/label-table.js:477
-#: usbee@bitcreed.us/src/popover.js:1702
+#: usbee@bitcreed.us/src/popover.js:1722
 msgid ", "
 msgstr ""
 
@@ -1025,238 +1025,238 @@ msgstr ""
 msgid "USB ID"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1103 usbee@bitcreed.us/src/popover.js:1267
-#: usbee@bitcreed.us/src/popover.js:1366 usbee@bitcreed.us/src/popover.js:1828
+#: usbee@bitcreed.us/src/popover.js:1103 usbee@bitcreed.us/src/popover.js:1281
+#: usbee@bitcreed.us/src/popover.js:1380 usbee@bitcreed.us/src/popover.js:1848
 msgid "Detail"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1150
+#: usbee@bitcreed.us/src/popover.js:1164
 #, javascript-format
 msgid "%s @ %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1179
+#: usbee@bitcreed.us/src/popover.js:1193
 msgid "Driver"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1179
+#: usbee@bitcreed.us/src/popover.js:1193
 msgid "not bound"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1190
+#: usbee@bitcreed.us/src/popover.js:1204
 msgid "Subclass"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1226
+#: usbee@bitcreed.us/src/popover.js:1240
 #, javascript-format
 msgid "No link (%s)"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1231
+#: usbee@bitcreed.us/src/popover.js:1245
 msgid "No link"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1239
+#: usbee@bitcreed.us/src/popover.js:1253
 #, javascript-format
 msgid "%s %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1264
+#: usbee@bitcreed.us/src/popover.js:1278
 msgid "Ethernet"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1279
+#: usbee@bitcreed.us/src/popover.js:1293
 #, javascript-format
 msgid "%d received, %d sent"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1282
+#: usbee@bitcreed.us/src/popover.js:1296
 #, javascript-format
 msgid "%d received"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1285
+#: usbee@bitcreed.us/src/popover.js:1299
 #, javascript-format
 msgid "%d sent"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1294
+#: usbee@bitcreed.us/src/popover.js:1308
 msgid "Errors"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1336 usbee@bitcreed.us/src/popover.js:1452
+#: usbee@bitcreed.us/src/popover.js:1350 usbee@bitcreed.us/src/popover.js:1466
 #, javascript-format
 msgid "%s (%s)"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1342
+#: usbee@bitcreed.us/src/popover.js:1356
 msgid "PnP ID"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1346
+#: usbee@bitcreed.us/src/popover.js:1360
 msgid "Top mode"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1356
+#: usbee@bitcreed.us/src/popover.js:1370
 msgid "Live mode"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1364
+#: usbee@bitcreed.us/src/popover.js:1378
 msgid "Display"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1401
+#: usbee@bitcreed.us/src/popover.js:1415
 #, javascript-format
 msgid "Generation %d, %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1405
+#: usbee@bitcreed.us/src/popover.js:1419
 #, javascript-format
 msgid "Generation %d"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1411 usbee@bitcreed.us/src/popover.js:1888
-#: usbee@bitcreed.us/src/popover.js:1963
+#: usbee@bitcreed.us/src/popover.js:1425 usbee@bitcreed.us/src/popover.js:1908
+#: usbee@bitcreed.us/src/popover.js:1983
 msgid "Thunderbolt"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1441
+#: usbee@bitcreed.us/src/popover.js:1455
 #, javascript-format
 msgid "%d%%, %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1444
+#: usbee@bitcreed.us/src/popover.js:1458
 #, javascript-format
 msgid "%d%%"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1468
+#: usbee@bitcreed.us/src/popover.js:1482
 #, javascript-format
 msgid "starts at %d%%, stops at %d%%"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1471
+#: usbee@bitcreed.us/src/popover.js:1485
 #, javascript-format
 msgid "stops at %d%%"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1475
+#: usbee@bitcreed.us/src/popover.js:1489
 #, javascript-format
 msgid "starts at %d%%"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1505
+#: usbee@bitcreed.us/src/popover.js:1519
 msgid "connected"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1507
+#: usbee@bitcreed.us/src/popover.js:1521
 msgid "not connected"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1542
+#: usbee@bitcreed.us/src/popover.js:1556
 msgid "Connected through 1 hub"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1544
+#: usbee@bitcreed.us/src/popover.js:1558
 #, javascript-format
 msgid "Connected through %d hubs"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1547 usbee@bitcreed.us/src/popover.js:1563
+#: usbee@bitcreed.us/src/popover.js:1561 usbee@bitcreed.us/src/popover.js:1577
 msgid "Path"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1566
+#: usbee@bitcreed.us/src/popover.js:1580
 #, javascript-format
 msgid "Through: %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1653
+#: usbee@bitcreed.us/src/popover.js:1673
 msgid "Technical details"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1701
+#: usbee@bitcreed.us/src/popover.js:1721
 #, javascript-format
 msgid "This cable looks unusual: %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1706
-#: usbee@bitcreed.us/src/verdict-text.js:699
-#: usbee@bitcreed.us/src/verdict-text.js:708
-#: usbee@bitcreed.us/src/verdict-text.js:714
-#: usbee@bitcreed.us/src/verdict-text.js:729
+#: usbee@bitcreed.us/src/popover.js:1726
+#: usbee@bitcreed.us/src/verdict-text.js:739
+#: usbee@bitcreed.us/src/verdict-text.js:748
+#: usbee@bitcreed.us/src/verdict-text.js:754
+#: usbee@bitcreed.us/src/verdict-text.js:769
 #, javascript-format
 msgid "%s — %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1712
+#: usbee@bitcreed.us/src/popover.js:1732
 msgid "Cable trust"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1770
+#: usbee@bitcreed.us/src/popover.js:1790
 #, javascript-format
 msgid "%s — full capability"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1776
+#: usbee@bitcreed.us/src/popover.js:1796
 #, javascript-format
 msgid "%s — below the %s this device needs"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1782
+#: usbee@bitcreed.us/src/popover.js:1802
 msgid "Link"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1856
+#: usbee@bitcreed.us/src/popover.js:1876
 msgid "Ports"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1858
+#: usbee@bitcreed.us/src/popover.js:1878
 #, javascript-format
 msgid "%d of %d in use"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1867
+#: usbee@bitcreed.us/src/popover.js:1887
 #, javascript-format
 msgid "%d of %d mA committed"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1868
+#: usbee@bitcreed.us/src/popover.js:1888
 #, javascript-format
 msgid "%d mA committed"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1870
+#: usbee@bitcreed.us/src/popover.js:1890
 msgid "Bus power"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1921
+#: usbee@bitcreed.us/src/popover.js:1941
 msgid ""
 "Alt mode did not start — this connection does not provide USB Power "
 "Delivery, which needs both a port and a cable that support it"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1959
+#: usbee@bitcreed.us/src/popover.js:1979
 msgid "USB 2"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1960
+#: usbee@bitcreed.us/src/popover.js:1980
 msgid "USB 3"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:1961
+#: usbee@bitcreed.us/src/popover.js:1981
 msgid "USB 4"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:2019
+#: usbee@bitcreed.us/src/popover.js:2039
 msgid "Charger PDOs"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:2050
+#: usbee@bitcreed.us/src/popover.js:2070
 msgid "◀"
 msgstr ""
 
-#: usbee@bitcreed.us/src/popover.js:2058
+#: usbee@bitcreed.us/src/popover.js:2078
 #, javascript-format
 msgid "%s (max)"
 msgstr ""
@@ -1662,22 +1662,28 @@ msgstr ""
 msgid "Claims Extended Power Range, which its maximum voltage contradicts"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:696
-#: usbee@bitcreed.us/src/verdict-text.js:707
-#: usbee@bitcreed.us/src/verdict-text.js:728
+#: usbee@bitcreed.us/src/verdict-text.js:712
+#: usbee@bitcreed.us/src/verdict-text.js:766
+msgid "Over-current fault"
+msgstr ""
+
+#: usbee@bitcreed.us/src/verdict-text.js:714
+#: usbee@bitcreed.us/src/verdict-text.js:778
+msgid "The hub port reported an over-current condition."
+msgstr ""
+
+#: usbee@bitcreed.us/src/verdict-text.js:736
+#: usbee@bitcreed.us/src/verdict-text.js:747
+#: usbee@bitcreed.us/src/verdict-text.js:768
 #, javascript-format
 msgid "USB-C Port %d — %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:705
+#: usbee@bitcreed.us/src/verdict-text.js:745
 msgid "Cable power claim contradicts itself"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:726
-msgid "Over-current fault"
-msgstr ""
-
-#: usbee@bitcreed.us/src/verdict-text.js:734
+#: usbee@bitcreed.us/src/verdict-text.js:774
 #, javascript-format
 msgid ""
 "The hub port reported %d over-current event since this device was connected."
@@ -1685,7 +1691,3 @@ msgid_plural ""
 "The hub port reported %d over-current events since this device was connected."
 msgstr[0] ""
 msgstr[1] ""
-
-#: usbee@bitcreed.us/src/verdict-text.js:738
-msgid "The hub port reported an over-current condition."
-msgstr ""

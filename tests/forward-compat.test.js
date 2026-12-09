@@ -886,6 +886,26 @@ print('# popover.js captions the dedicated rows (SRC-01, D-07)');
         && network.includes("errorKeys.push('network.tx_errors_count')")
         && network.includes('sourceCaptionFor(device, ctx, errorKeys)'));
 
+    // Review WR-01: an over-current warning gets its own amber row near the
+    // top, and the property loop does not render the count a second time.
+    const loop = between(src, 'function buildPropertyLoop(', '\n}\n');
+    check('popover.js imports faultRowText from verdict-text.js',
+        /import \{[^}]*\bfaultRowText\b[^}]*\}\s*from '\.\/verdict-text\.js'/.test(src));
+    check('populateDeviceRowMenu builds the fault row from the fault verdict and the kernel count',
+        menu.includes("faultRowText(verdictOf(device, 'fault'),\n        sections.kernel?.over_current_count)"));
+    check('the fault row key is amber (usbee-detail-warning)',
+        /faultRow\.get_children\(\)\[0\]\.add_style_class_name\('usbee-detail-warning'\)/
+            .test(menu));
+    check('the fault row is captioned only from its captionKeys',
+        menu.includes('fault.captionKeys === null ? null')
+        && menu.includes('sourceCaptionFor(device, ctx, fault.captionKeys)'));
+    check('the fault row renders after the charging rows and before the property loop',
+        menu.indexOf('chargingRowText(') < menu.indexOf('faultRowText(')
+        && menu.indexOf('faultRowText(') < menu.indexOf('buildPropertyLoop('));
+    check('buildPropertyLoop skips kernel.over_current_count when the fault row renders',
+        loop.includes("faultRowText(verdictOf(device, 'fault'),")
+        && loop.includes("!(key === 'kernel.over_current_count' && faultShown)"));
+
     check('buildTrustRow and buildThunderboltBlock are found', trust !== '' && tb !== '');
     check('buildTrustRow never captions', !trust.includes('sourceCaptionFor'));
     check('buildThunderboltBlock never captions', !tb.includes('sourceCaptionFor'));
