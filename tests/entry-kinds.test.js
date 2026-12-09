@@ -1,0 +1,421 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// tests/entry-kinds.test.js
+//
+// Unit tests of src/entry-kinds.js (Phase 7, KIND-01, NET-01): the Features
+// flags, the one gate every new entry kind passes through on its way to the
+// popover and the tile, and the Ethernet adapter's row parts. Plus source
+// guards that popover.js and device-store.js read the gated view and that
+// verdict-text.js owns the network sentences.
+//
+// Runtime — plain GJS, NOT node:test (see tests/forward-compat.test.js for
+// why). entry-kinds.js imports only zero-import modules
+// (charging-policy.js, wire-unpack.js), so it loads under bare gjs in CI;
+// popover.js, device-store.js and verdict-text.js import gnome-shell's
+// gettext resource and are only read as text.
+//
+// Run from the repo root:
+//     gjs -m tests/entry-kinds.test.js
+// Exit status is non-zero if any assertion fails.
+
+import System from 'system';
+import GLib from 'gi://GLib';
+
+import {gateEntries, kindFlags, networkRowParts}
+    from '../usbee@bitcreed.us/src/entry-kinds.js';
+
+let failures = 0;
+function check(name, cond) {
+    if (cond) {
+        print(`  ok   - ${name}`);
+    } else {
+        failures++;
+        print(`  FAIL - ${name}`);
+    }
+}
+
+function readSource(relPath) {
+    const [ok, raw] = GLib.file_get_contents(
+        GLib.build_filenamev([GLib.get_current_dir(), relPath]));
+    return ok ? new TextDecoder().decode(raw) : '';
+}
+
+// The text from `start` to the next top-level closing brace, or ''.
+function between(src, start, end = '\n}\n') {
+    const from = src.indexOf(start);
+    if (from < 0) return '';
+    const to = src.indexOf(end, from);
+    if (to < 0) return '';
+    return src.slice(from, to);
+}
+
+const ALL_FEATURES = ['network', 'verdict:network', 'ethtool', 'display', 'drm',
+    'verdict:display', 'thunderbolt', 'verdict:data_link', 'verdict:cable_trust'];
+
+function flagsFrom(names) {
+    const set = new Set(names);
+    return kindFlags(n => set.has(n));
+}
+
+function flagsWithout(...names) {
+    return flagsFrom(ALL_FEATURES.filter(n => !names.includes(n)));
+}
+
+// --- Fixtures ----------------------------------------------------------------
+
+// Network adapter behind a USB 2.0 hub (usbeehive
+// tests/dbus_v6_interface.rs:1657-1697, RESEARCH "Code Examples").
+function nic() {
+    return {id: 'usb:2-1.1', category: 'usb_device', status: 'connected',
+        headline: 'USB LAN',
+        sections: {
+            link: {speed_mbps: 480},
+            network: {ifname: 'enp0s20f0u1u1', speed_mbps: 1000, duplex: 'full',
+                carrier: true, operstate: 'up', rx_errors_count: 0,
+                tx_errors_count: 3, adapter_max_mbps: 1000},
+            verdicts: [
+                {family: 'network', code: 'usb_link_limits', severity: 'notice',
+                    culprit: 'hub', summary: '',
+                    facts: {net_speed_mbps: 1000, usb_speed_mbps: 480,
+                        limiting_hub_id: 'usb:2-1'}, since_generation: 1},
+                {family: 'data_rate', code: 'at_capability', severity: 'info',
+                    culprit: 'none', summary: '', facts: {}, since_generation: 1},
+            ],
+        }};
+}
+
+// The RTL8153 on the development machine, without link (RESEARCH F3).
+function rtl8153() {
+    return {id: 'usb:4-2', category: 'usb_device', status: 'connected',
+        headline: 'RTL8153 Gigabit Ethernet Adapter',
+        sections: {
+            link: {speed_mbps: 5000},
+            network: {ifname: 'enx00e04c680001', carrier: false, operstate: 'down',
+                rx_errors_count: 0, tx_errors_count: 0, adapter_max_mbps: 1000},
+        }};
+}
+
+function hdmi() {
+    return {id: 'drm:card1-HDMI-A-1', category: 'display', status: 'connected',
+        headline: 'LS34A650U',
+        sections: {
+            display: {connector: 'HDMI-A-1', connector_type: 'hdmi_a',
+                live_mode_status: 'not_live', live_width_px: 1920,
+                live_height_px: 1080, live_refresh_hz: 60},
+            verdicts: [{family: 'display', code: 'unknown_mode', severity: 'info',
+                culprit: 'unknown', summary: '', facts: {}}],
+        }};
+}
+
+function tbDevice() {
+    return {id: 'tb:0-1', category: 'thunderbolt_device', status: 'connected',
+        headline: 'Dock', sections: {link: {tb_class: 'gen3_class'},
+            verdicts: [{family: 'cable_trust', code: 'trusted', severity: 'info',
+                culprit: 'none', summary: '', facts: {}}]}};
+}
+
+function tbPeer() {
+    return {id: 'tb:0-3', category: 'thunderbolt_peer', status: 'connected',
+        headline: 'Other Laptop', sections: {link: {xdomain: true, tb_class: 'gen3_class'},
+            verdicts: [{family: 'data_link', code: 'host_to_host', severity: 'info',
+                culprit: 'none', summary: '', facts: {active_mbps: 40000, lanes: 2}}]}};
+}
+
+function plainUsb() {
+    return {id: 'usb:1-1', category: 'usb_device', status: 'connected',
+        headline: 'Mouse', sections: {link: {speed_mbps: 12}}};
+}
+
+function hub() {
+    return {id: 'usb:2-1', category: 'hub', status: 'connected', headline: 'USB2 Hub',
+        sections: {}};
+}
+
+function port() {
+    return {id: 'typec:port0', category: 'typec_port', status: 'empty', headline: 'Port 0',
+        sections: {typec: {dp_lanes: 2}}};
+}
+
+function future() {
+    return {id: 'x:1', category: 'smart_toaster', status: 'connected', headline: 'Toaster',
+        sections: {}};
+}
+
+function allEntries() {
+    return [nic(), rtl8153(), hdmi(), tbDevice(), tbPeer(), plainUsb(), hub(), port(),
+        future()];
+}
+
+// --- kindFlags ---------------------------------------------------------------
+
+print('# entry-kinds — kindFlags');
+{
+    const on = flagsFrom(ALL_FEATURES);
+    const keys = ['network', 'verdictNetwork', 'ethtool', 'display', 'drm',
+        'verdictDisplay', 'thunderbolt', 'verdictDataLink', 'verdictCableTrust'];
+    check('every flag is true when Features lists all nine names',
+        keys.every(k => on[k] === true));
+    check('the result has exactly the nine flags',
+        Object.keys(on).length === 9 && keys.every(k => k in on));
+    const names = new Map([['network', 'network'], ['verdictNetwork', 'verdict:network'],
+        ['ethtool', 'ethtool'], ['display', 'display'], ['drm', 'drm'],
+        ['verdictDisplay', 'verdict:display'], ['thunderbolt', 'thunderbolt'],
+        ['verdictDataLink', 'verdict:data_link'],
+        ['verdictCableTrust', 'verdict:cable_trust']]);
+    for (const [flag, name] of names) {
+        const only = flagsFrom([name]);
+        check(`${name} alone turns on ${flag} and nothing else`,
+            keys.every(k => only[k] === (k === flag)));
+    }
+    for (const bad of [undefined, null, 'network', 42, {}]) {
+        const off = kindFlags(bad);
+        check(`a non-function argument (${String(bad)}) gives all false`,
+            keys.every(k => off[k] === false));
+    }
+    const truthy = kindFlags(() => 1);
+    check('a truthy non-true answer reads false', keys.every(k => truthy[k] === false));
+}
+
+// --- gateEntries -------------------------------------------------------------
+
+print('# entry-kinds — gateEntries with every flag on');
+{
+    const input = allEntries();
+    const out = gateEntries(input, flagsFrom(ALL_FEATURES));
+    check('the output equals the input',
+        JSON.stringify(out) === JSON.stringify(input));
+    check('every unchanged entry is the same object',
+        out.length === input.length && out.every((e, i) => e === input[i]));
+    check('the output array is a new array', out !== input);
+}
+
+print('# entry-kinds — gateEntries drops categories');
+{
+    const input = allEntries();
+    const noDisplay = gateEntries(input, flagsWithout('display'));
+    check('without display the display entry is dropped',
+        !noDisplay.some(e => e.category === 'display'));
+    check('without display every other entry is kept',
+        noDisplay.length === input.length - 1);
+
+    const noTb = gateEntries(input, flagsWithout('thunderbolt'));
+    check('without thunderbolt both Thunderbolt entries are dropped',
+        !noTb.some(e => e.category === 'thunderbolt_device'
+            || e.category === 'thunderbolt_peer'));
+    check('without thunderbolt every other entry is kept',
+        noTb.length === input.length - 2);
+
+    const none = gateEntries(input, kindFlags(null));
+    for (const cat of ['usb_device', 'hub', 'typec_port', 'smart_toaster']) {
+        check(`${cat} is never dropped, even with no flag at all`,
+            none.some(e => e.category === cat));
+    }
+}
+
+print('# entry-kinds — gateEntries strips sections and keys');
+{
+    const input = allEntries();
+    const noNet = gateEntries(input, flagsWithout('network'));
+    const n = noNet.find(e => e.id === 'usb:2-1.1');
+    check('without network the network section is removed',
+        n !== undefined && !('network' in n.sections));
+    check('without network the other sections are kept',
+        n.sections.link?.speed_mbps === 480 && Array.isArray(n.sections.verdicts));
+    check('without network the changed entry is a copy', n !== input[0]);
+    check('without network an entry with no network section is the same object',
+        noNet.find(e => e.id === 'usb:1-1') === input[5]);
+
+    const noEth = gateEntries(input, flagsWithout('ethtool'));
+    const e = noEth.find(x => x.id === 'usb:2-1.1');
+    check('without ethtool network.adapter_max_mbps is removed',
+        !('adapter_max_mbps' in e.sections.network));
+    check('without ethtool the rest of the network section is kept',
+        e.sections.network.speed_mbps === 1000 && e.sections.network.ifname === 'enp0s20f0u1u1'
+        && e.sections.network.tx_errors_count === 3);
+
+    const noDrm = gateEntries(input, flagsWithout('drm'));
+    const d = noDrm.find(x => x.id === 'drm:card1-HDMI-A-1');
+    check('without drm the live_* size and refresh keys are removed',
+        d !== undefined && !('live_width_px' in d.sections.display)
+        && !('live_height_px' in d.sections.display)
+        && !('live_refresh_hz' in d.sections.display));
+    check('without drm display.live_mode_status is kept',
+        d.sections.display.live_mode_status === 'not_live');
+    check('without drm the connector keys are kept',
+        d.sections.display.connector === 'HDMI-A-1'
+        && d.sections.display.connector_type === 'hdmi_a');
+}
+
+print('# entry-kinds — gateEntries removes verdict families');
+{
+    const input = allEntries();
+    const noVNet = gateEntries(input, flagsWithout('verdict:network'));
+    const n = noVNet.find(e => e.id === 'usb:2-1.1');
+    check('without verdict:network the network verdict is removed',
+        !n.sections.verdicts.some(v => v.family === 'network'));
+    check('without verdict:network the data_rate verdict is kept',
+        n.sections.verdicts.some(v => v.family === 'data_rate'));
+
+    const noVDisp = gateEntries(input, flagsWithout('verdict:display'));
+    const d = noVDisp.find(e => e.id === 'drm:card1-HDMI-A-1');
+    check('without verdict:display a verdicts list left empty loses the key',
+        d !== undefined && !('verdicts' in d.sections));
+    check('without verdict:display the display section is kept',
+        d.sections.display?.connector === 'HDMI-A-1');
+
+    const noDL = gateEntries(input, flagsWithout('verdict:data_link'));
+    check('without verdict:data_link the data_link verdict is removed',
+        !('verdicts' in noDL.find(e => e.id === 'tb:0-3').sections));
+
+    const noCT = gateEntries(input, flagsWithout('verdict:cable_trust'));
+    check('without verdict:cable_trust the cable_trust verdict is removed',
+        !('verdicts' in noCT.find(e => e.id === 'tb:0-1').sections));
+
+    const below = nic();
+    below.sections.verdicts[0] = {family: 'network', code: 'below_adapter_maximum',
+        severity: 'notice', culprit: 'unknown', summary: '',
+        facts: {net_speed_mbps: 100, advertised_max_mbps: 1000}};
+    const noEth = gateEntries([below, nic()], flagsWithout('ethtool'));
+    check('without ethtool below_adapter_maximum is removed',
+        !noEth[0].sections.verdicts.some(v => v.code === 'below_adapter_maximum'));
+    check('without ethtool usb_link_limits is kept',
+        noEth[1].sections.verdicts.some(v => v.code === 'usb_link_limits'));
+}
+
+print('# entry-kinds — gateEntries never mutates and never throws');
+{
+    const input = allEntries();
+    const before = JSON.stringify(input);
+    gateEntries(input, kindFlags(null));
+    gateEntries(input, flagsWithout('ethtool', 'drm'));
+    gateEntries(input, flagsWithout('verdict:network', 'verdict:display'));
+    check('the input is identical after every gate', JSON.stringify(input) === before);
+
+    check('null gives []', Array.isArray(gateEntries(null, kindFlags(null)))
+        && gateEntries(null, kindFlags(null)).length === 0);
+    check('undefined gives []', gateEntries(undefined, kindFlags(null)).length === 0);
+    check('a non-array gives []', gateEntries({0: nic()}, kindFlags(null)).length === 0);
+
+    const odd = [null, 42, 'x', {id: 'y'}, {id: 'z', category: 'usb_device', sections: null},
+        {id: 'w', category: 'usb_device', sections: {network: 'bad', verdicts: 'bad'}}];
+    let threw = false;
+    let out = [];
+    try {
+        out = gateEntries(odd, kindFlags(null));
+    } catch (_e) {
+        threw = true;
+    }
+    check('malformed entries never throw', !threw);
+    check('a non-object entry is kept as is', out[0] === null && out[1] === 42);
+    let threw2 = false;
+    try {
+        gateEntries(allEntries(), undefined);
+    } catch (_e) {
+        threw2 = true;
+    }
+    check('missing flags never throw', !threw2);
+}
+
+// --- networkRowParts ---------------------------------------------------------
+
+print('# entry-kinds — networkRowParts');
+{
+    const on = flagsFrom(ALL_FEATURES);
+    const p = networkRowParts(nic(), on);
+    check('the nic gives speedMbps 1000', p?.speedMbps === 1000);
+    check("the nic gives duplex 'full'", p?.duplex === 'full');
+    check('the nic gives carrier true', p?.carrier === true);
+    check("the nic gives operstate 'up'", p?.operstate === 'up');
+    check('the nic gives linkDown false', p?.linkDown === false);
+    check('the nic gives rxErrors 0 and txErrors 3', p?.rxErrors === 0 && p?.txErrors === 3);
+    check("the nic gives ifname 'enp0s20f0u1u1'", p?.ifname === 'enp0s20f0u1u1');
+
+    const r = networkRowParts(rtl8153(), on);
+    check('the RTL8153 gives linkDown true', r?.linkDown === true);
+    check('the RTL8153 gives speedMbps null and duplex null',
+        r?.speedMbps === null && r?.duplex === null);
+    check("the RTL8153 gives carrier false and operstate 'down'",
+        r?.carrier === false && r?.operstate === 'down');
+
+    check('null without the network flag', networkRowParts(nic(), flagsWithout('network')) === null);
+    check('null for no flags at all', networkRowParts(nic(), undefined) === null);
+    check('null for an entry with no network section', networkRowParts(plainUsb(), on) === null);
+    const nonObj = nic();
+    nonObj.sections.network = 'up';
+    check('null for a non-object section', networkRowParts(nonObj, on) === null);
+    const arr = nic();
+    arr.sections.network = [1, 2];
+    check('null for an array section', networkRowParts(arr, on) === null);
+    const empty = nic();
+    empty.sections.network = {duplex: 'unknown', operstate: 'unknown', speed_mbps: -1};
+    check('null when every field is null', networkRowParts(empty, on) === null);
+    check('null for a null device', networkRowParts(null, on) === null);
+
+    const tokens = nic();
+    tokens.sections.network.duplex = 'unknown';
+    tokens.sections.network.operstate = 'unknown';
+    const t = networkRowParts(tokens, on);
+    check("duplex 'unknown' gives null", t?.duplex === null);
+    check("operstate 'unknown' gives null and the link stays up",
+        t?.operstate === null && t?.linkDown === false);
+    const quarter = nic();
+    quarter.sections.network.duplex = 'quarter';
+    quarter.sections.network.operstate = 'dormant';
+    const q = networkRowParts(quarter, on);
+    check("an unrecognized duplex token 'quarter' is kept verbatim", q?.duplex === 'quarter');
+    check("operstate 'dormant' is kept and reads as link down",
+        q?.operstate === 'dormant' && q?.linkDown === true);
+
+    for (const bad of [-100, 0, Infinity, NaN, '1000']) {
+        const s = nic();
+        s.sections.network.speed_mbps = bad;
+        check(`speed ${String(bad)} gives null`, networkRowParts(s, on)?.speedMbps === null);
+    }
+    const counts = nic();
+    counts.sections.network.rx_errors_count = -1;
+    counts.sections.network.tx_errors_count = 1.5;
+    const c = networkRowParts(counts, on);
+    check('negative or fractional error counts give null',
+        c?.rxErrors === null && c?.txErrors === null);
+    const noIf = nic();
+    noIf.sections.network.ifname = '';
+    check('an empty ifname gives null', networkRowParts(noIf, on)?.ifname === null);
+    const noCarrier = nic();
+    noCarrier.sections.network.carrier = 'yes';
+    check('a non-boolean carrier gives null', networkRowParts(noCarrier, on)?.carrier === null);
+}
+
+// --- Structural guards on the gettext consumers ------------------------------
+
+print('# structure: entry-kinds.js and its consumers');
+{
+    const policy = readSource('usbee@bitcreed.us/src/entry-kinds.js');
+    check('entry-kinds.js source is readable', policy.length > 0);
+    const code = policy.split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');
+    check('entry-kinds.js imports no resource or gi module',
+        !/from\s+'(resource|gi):/.test(code));
+    check('entry-kinds.js calls no gettext', !/\b_\(/.test(code));
+
+    const popover = readSource('usbee@bitcreed.us/src/popover.js');
+    check('popover.js gates the store entries', popover.includes('gateEntries('));
+    check('popover.js reads the Features flags', popover.includes('kindFlags('));
+    check('popover.js defines buildNetworkBlock',
+        popover.includes('function buildNetworkBlock'));
+    check('populateDeviceRowMenu calls buildNetworkBlock(detailBox, device, ctx)',
+        between(popover, 'function populateDeviceRowMenu(')
+            .includes('buildNetworkBlock(detailBox, device, ctx)'));
+    check('rowFingerprint covers kinds: ctx.kinds',
+        between(popover, 'function rowFingerprint(').includes('kinds: ctx.kinds'));
+
+    const store = readSource('usbee@bitcreed.us/src/device-store.js');
+    check('device-store.js feeds the tile the gated list',
+        store.includes('gateEntries(this._devices'));
+}
+
+// --- Summary -----------------------------------------------------------------
+print('');
+if (failures === 0)
+    print('ALL TESTS PASSED');
+else
+    print(`${failures} ASSERTION(S) FAILED`);
+
+System.exit(failures === 0 ? 0 : 1);
