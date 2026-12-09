@@ -22,7 +22,7 @@
 import System from 'system';
 import GLib from 'gi://GLib';
 
-import {batteryRowParts} from '../usbee@bitcreed.us/src/charging-policy.js';
+import {batteryPortIds, batteryRowParts} from '../usbee@bitcreed.us/src/charging-policy.js';
 import {DEDICATED_KEYS, propertyTier} from '../usbee@bitcreed.us/src/property-policy.js';
 
 let failures = 0;
@@ -196,6 +196,42 @@ print('# batteryRowParts: nothing usable gives no row');
     ].every(b => doesNotThrow(() => parts(b))));
 }
 
+// --- batteryPortIds ---------------------------------------------------------
+
+print('# batteryPortIds: the entries refreshed on popover open');
+{
+    const devices = [
+        port(BAT0, {n: 0}),
+        port(undefined, {n: 1}),
+        port(BAT0, {n: 2, status: 'connected'}),
+        port(null, {n: 3}),
+        port([BAT0], {n: 4}),
+        dev('usb:1', 'usb_device', 'connected', {battery: BAT0}),
+        {category: 'typec_port', sections: {battery: BAT0}},   // no id
+        {id: 42, category: 'typec_port', sections: {battery: BAT0}},
+        null,
+        'junk',
+    ];
+    check('typec ports carrying a battery section, in order',
+        JSON.stringify(batteryPortIds(devices, true))
+            === JSON.stringify(['typec:port0', 'typec:port2']));
+    check('a false flag gives []', batteryPortIds(devices, false).length === 0);
+    check('a truthy non-true flag gives []', batteryPortIds(devices, 'yes').length === 0);
+    for (const [label, list] of [['null', null], ['undefined', undefined],
+        ['a string', 'typec:port0'], ['an object', {0: port(BAT0)}]]) {
+        let out;
+        check(`a device list that is ${label} does not throw`,
+            doesNotThrow(() => { out = batteryPortIds(list, true); }));
+        check(`a device list that is ${label} gives []`,
+            Array.isArray(out) && out.length === 0);
+    }
+    check('an empty list gives []', batteryPortIds([], true).length === 0);
+    // The battery section alone decides; an all-invalid section still marks
+    // the port as one whose facts can go stale.
+    check('a battery section of only unknown values is still refreshed',
+        batteryPortIds([port({status: 'unknown'})], true)[0] === 'typec:port0');
+}
+
 // --- Property tiers ---------------------------------------------------------
 
 print('# the battery keys are dedicated (never a raw row)');
@@ -245,6 +281,16 @@ print('# structure: charging-policy.js and its consumers');
     const store = readSource('usbee@bitcreed.us/src/device-store.js');
     check('device-store.js has hasFeature(name)', store.includes('hasFeature(name)'));
     check('device-store.js has setFeatures(', store.includes('setFeatures('));
+
+    const tile = readSource('usbee@bitcreed.us/src/tile.js');
+    check("tile.js imports from './charging-policy.js'",
+        /from\s+'\.\/charging-policy\.js'/.test(tile));
+    check('popover open refreshes the battery ports: refreshEntries(batteryPortIds(',
+        tile.includes('refreshEntries(batteryPortIds('));
+    check('the refresh is gated on the Features flag',
+        tile.includes("this._store.hasFeature('battery')"));
+    check('no timer in tile.js drives the refresh',
+        !/timeout_add|setInterval|setTimeout/.test(tile));
 }
 
 // --- Summary ----------------------------------------------------------------

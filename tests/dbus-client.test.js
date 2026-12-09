@@ -1318,6 +1318,41 @@ print('# featureSet normalizes the Features list');
         wire.size === 2 && wire.has('battery') && wire.has('drm'));
 }
 
+print('# refreshEntries (CHG-01 freshness)');
+{
+    const {client, store, notifier} = await appeared(makeProxy(':1.3', '0.13.0'));
+    const proxy = client._proxy;
+    check('the client is RUNNING', store.daemonRunning === true);
+
+    client.refreshEntries(['typec:port0', 42, 'typec:port1']);
+    check('one GetDevice per string id',
+        JSON.stringify(proxy.getDeviceCalls.map(([id]) => id))
+            === JSON.stringify(['typec:port0', 'typec:port1']));
+
+    const before = proxy.getDeviceCalls.length;
+    client.refreshEntries('typec:port0');
+    client.refreshEntries(null);
+    client.refreshEntries(undefined);
+    check('a non-array argument issues nothing', proxy.getDeviceCalls.length === before);
+
+    // A reply replaces that entry in the store.
+    const entry = ['typec:port0', 'typec_port', 'empty', 'Left port', '', '', {}];
+    store.calls.length = 0;
+    proxy.getDeviceCalls[0][1]([entry], null);
+    check('a GetDevice reply records replaceDevice',
+        store.callsOf('replaceDevice').length === 1
+        && store.callsOf('replaceDevice')[0][1] === entry);
+    check('the refresh never notifies', notifier.verdictCalls.length === 0);
+
+    // Not RUNNING: nothing is asked.
+    proxy.gNameOwner = null;
+    client._onProxyOwnerChanged();
+    const parked = proxy.getDeviceCalls.length;
+    client.refreshEntries(['typec:port0']);
+    check('after a vanish a call issues nothing',
+        store.daemonRunning === false && proxy.getDeviceCalls.length === parked);
+}
+
 print('# both XML copies declare the Features property');
 {
     const element = '<property name="Features" type="as" access="read">';
