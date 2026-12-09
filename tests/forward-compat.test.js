@@ -645,6 +645,17 @@ print('# popover.js contains the property dump');
     check('popover.js imports the shared helper rateCaptionStyleClass from link-verdict.js',
         /import\s*\{[^}]*rateCaptionStyleClass[^}]*\}\s*from\s*'\.\/link-verdict\.js'/s
             .test(src));
+    // Quick task 261209-l9l — the same helper also drops the color of a
+    // shortfall the device does not need. Both caption sites call it, and
+    // popover.js neither reads the fact nor colors a rate on its own.
+    check('both rate captions call rateCaptionStyleClass',
+        (src.match(/rateCaptionStyleClass\(/g) || []).length >= 2);
+    check('popover.js makes no direct verdictStyleClass call',
+        !/verdictStyleClass\(/.test(src));
+    check("popover.js reads no 'bandwidth_sensitive' fact itself",
+        (src.match(/bandwidth_sensitive/g) || []).length === 0);
+    check('popover.js derives nothing from the bandwidthSensitive token',
+        !/bandwidthSensitive|isBandwidthInsensitive/.test(src));
     // The palette lives in ONE file. A hex here would be a second source of
     // truth that the cross-file stylesheet guard could not see.
     for (const hex of ['#2ec27e', '#e5a50a', '#e01b24']) {

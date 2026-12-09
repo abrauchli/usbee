@@ -735,6 +735,57 @@ print('# bandwidth_sensitive — a below_capability shortfall the device does no
         (src.match(/facts\.bandwidth_sensitive/g) ?? []).length === 1);
 }
 
+print('# the rate caption class — one helper decides');
+{
+    const ORANGE = 'usbee-link-below-capability';
+    const RED = 'usbee-link-degraded';
+    const below = extra => deriveLinkInfo(insensitiveBelow('hub', extra));
+    const deg = extra => deriveLinkInfo(insensitiveDegraded(extra));
+
+    check("below_capability, fact false: '' (uncolored)",
+        rateCaptionStyleClass(below({bandwidth_sensitive: false}), false) === '');
+    check('below_capability, fact absent: orange',
+        rateCaptionStyleClass(below({}), false) === ORANGE);
+    check('below_capability, fact true: orange',
+        rateCaptionStyleClass(below({bandwidth_sensitive: true}), false) === ORANGE);
+    check("below_capability, fact 'false' (string): still orange (D-01)",
+        rateCaptionStyleClass(below({bandwidth_sensitive: 'false'}), false) === ORANGE);
+    check('below_capability, fact 0: still orange (D-01)',
+        rateCaptionStyleClass(below({bandwidth_sensitive: 0}), false) === ORANGE);
+    check('degraded, fact false: still red (D-02)',
+        rateCaptionStyleClass(deg({bandwidth_sensitive: false}), false) === RED);
+    check('degraded, fact absent: red', rateCaptionStyleClass(deg({}), false) === RED);
+
+    // The ignore (261209-l9k) still wins over everything.
+    check("ignored below_capability, fact absent: ''",
+        rateCaptionStyleClass(below({}), true) === '');
+    check("ignored below_capability, fact false: ''",
+        rateCaptionStyleClass(below({bandwidth_sensitive: false}), true) === '');
+    check("ignored degraded, fact false: ''",
+        rateCaptionStyleClass(deg({bandwidth_sensitive: false}), true) === '');
+
+    // Nominal and unknown stay uncolored (261209-l9i).
+    check("at_capability: ''",
+        rateCaptionStyleClass(deriveLinkInfo(atCapability()), false) === '');
+    check("no verdict: ''", rateCaptionStyleClass(deriveLinkInfo(noBos()), false) === '');
+    check("an unknown code with the fact false: ''",
+        rateCaptionStyleClass({verdict: 'way_below_capability', bandwidthSensitive: false},
+            false) === '');
+
+    check("a null link gives '' without throwing",
+        !throws(() => rateCaptionStyleClass(null, false))
+        && rateCaptionStyleClass(null, false) === '');
+    check("an undefined link gives '' without throwing",
+        !throws(() => rateCaptionStyleClass(undefined, false))
+        && rateCaptionStyleClass(undefined, false) === '');
+
+    const src = readSource('usbee@bitcreed.us/src/link-verdict.js');
+    const start = src.indexOf('export function rateCaptionStyleClass(');
+    const body = src.slice(start, src.indexOf('\n}', start));
+    check('rateCaptionStyleClass consults isBandwidthInsensitive',
+        start >= 0 && body.includes('isBandwidthInsensitive(link)'));
+}
+
 // --- deriveHubInfo ----------------------------------------------------------
 
 print('# deriveHubInfo — typed topology.hub_* keys; absent is not zero');

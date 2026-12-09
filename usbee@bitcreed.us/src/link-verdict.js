@@ -238,11 +238,12 @@ export function verdictStyleClass(code) {
  * popover caption sites: the collapsed row's trailing rate and the Link
  * row's value (quick task 261209-l9k).
  *
- * A device the user ignores renders its rate uncolored ('') whatever the
- * verdict says; otherwise this is verdictStyleClass(link.verdict). It is a
- * straight selection among verdictStyleClass's literal class names or '',
- * so no wire value ever reaches a class name (threat T-l9k-06). Quick task
- * 261209-l9l extends it.
+ * The caption is uncolored ('') for a device the user ignores, whatever the
+ * verdict says, and for a below_capability shortfall the device does not
+ * need (isBandwidthInsensitive(), quick task 261209-l9l). A degraded link
+ * stays red either way. Otherwise this is verdictStyleClass(link.verdict).
+ * It is a straight selection among verdictStyleClass's literal class names
+ * or '', so no wire value ever reaches a class name (threat T-l9k-06).
  *
  * @param {?object} link  deriveLinkInfo() result; null or undefined gives ''.
  * @param {boolean} ignored  isDataRateIgnored(device); only a literal true
@@ -250,7 +251,7 @@ export function verdictStyleClass(code) {
  * @returns {string}  '' when the caption takes no color.
  */
 export function rateCaptionStyleClass(link, ignored) {
-    if (ignored === true)
+    if (ignored === true || isBandwidthInsensitive(link))
         return '';
     return verdictStyleClass(link?.verdict);
 }

@@ -969,7 +969,9 @@ function applyRowHeader(row, device) {
     // (src/link-verdict.js, deriveLinkInfo).
     //
     // A rate the user ignores is uncolored, amber fallback included
-    // (quick task 261209-l9k D-02); the rate text itself is unchanged.
+    // (quick task 261209-l9k D-02); the rate text itself is unchanged. So is
+    // a below-capability rate the daemon says the device does not need
+    // (quick task 261209-l9l). rateCaptionStyleClass makes both calls.
     const ignored = isDataRateIgnored(device);
     const verdictClass = rateCaptionStyleClass(link, ignored);
     if (!ignored) {
