@@ -201,6 +201,10 @@ Consumer spec section 10 steps 1-10 give the dependency order for the plans insi
 | 260917-kf4 | Add current Quick Settings screenshot to README: new capture landed at `docs/quick-settings-popover-link-speeds.png` (byte-identical copy, 405x851, 70,949 B), README `## Screenshot` repointed at it with descriptive alt text, and the superseded root-level `usbee-quick-settings-panel-device-list.png` deleted. Docs-only, three paths, nothing under `usbee@bitcreed.us/`. | 2026-09-17 | 9e2b9f2 | [260917-kf4-add-current-quick-settings-screenshot-to](./quick/260917-kf4-add-current-quick-settings-screenshot-to/) |
 | 261207-f8w | Two start choices in the daemon-not-running empty state (Start once / Start and enable at login) | 2026-12-07 | 89b5e99 | .planning/quick/261207-f8w-two-start-choices-in-the-daemon-not-running-empty-state-repl |
 | 261207-f8x | Hide the popover Options submenu while usbeehive is not on the bus | 2026-12-07 | 3990297 | .planning/quick/261207-f8x-hide-the-options-submenu-src-popover-js-buildoptionssection |
+| 261209-l9i | Quick batch item task-1 (usbee verdict color/hint/ignore) | 2026-12-09 | dc99574 | .planning/quick/261209-l9i-task-1-color-only-non-nominal-states-remove-the-green-2ec27e |
+| 261209-l9j | Quick batch item task-2 (usbee verdict color/hint/ignore) | 2026-12-09 | 0a2fcbd | .planning/quick/261209-l9j-task-2-tile-hint-for-actionable-slowness-in-src-link-verdict |
+| 261209-l9k | Quick batch item task-3 (usbee verdict color/hint/ignore) | 2026-12-09 | d1da512 | .planning/quick/261209-l9k-task-3-per-device-ignore-speed-mismatch-switch-add-a-per-dev |
+| 261209-l9l | Quick batch item task-4 (usbee verdict color/hint/ignore) | 2026-12-09 | 35a745e | .planning/quick/261209-l9l-task-4-forward-compatible-bandwidth-sensitive-fact-a-paralle |
 
 ---
 *State initialized: 2026-05-11 after roadmap creation*

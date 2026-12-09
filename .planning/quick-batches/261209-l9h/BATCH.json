@@ -10,7 +10,7 @@
       "quick_id": "261209-l9i",
       "client_id": null,
       "description": "Task 1 (color only non-nominal states): Remove the green (#2ec27e) for at_capability everywhere in usbee@bitcreed.us (stylesheet.css ~260/293, src/link-verdict.js verdictStyleClass/verdictTileStyleClass/verdictTileStyleClasses, popover Link row captions in src/popover.js ~1753-1844, tile subtitle in src/tile.js) so nominal uses the default text color. Remove ALL verdict text coloring from the tile subtitle (it sits on GNOME's accent fill where any color fails contrast; the words carry the state). Keep orange (#e5a50a) for below_capability and red (#e01b24) for degraded in the popover only. Update stylesheet, class helpers and their tests. Decision 260910-n10: below_capability must never read as an error. Run a targeted gjs test after the task; commit with a conventional commit, path-scoped git commit -- <paths>, never git add -A. depends_on: none. Context: complaint was the tile's green \"full capability\" subtitle on the orange accent fill while popover rows are orange.",
-      "status": "pending",
+      "status": "complete",
       "depends_on": [],
       "planned_files": [
         "usbee@bitcreed.us/src/device-store.js",
@@ -28,14 +28,14 @@
       "dispatched_branch": null,
       "dispatched_base": null,
       "wave": 0,
-      "commit": null,
+      "commit": "dc99574",
       "failure_reason": null
     },
     {
       "quick_id": "261209-l9j",
       "client_id": null,
       "description": "Task 2 (tile hint for actionable slowness): In src/link-verdict.js and src/device-store.js deriveTileText (~258-308; tiers 0 issues, 1 power, 2 capability, 3 count) add a new tile state. Tier 0 unchanged (degraded stays an issue via hasLinkIssue ~623). When >=1 USB devices have verdicts.data_rate = below_capability AND an actionable cause (culprit \"hub\", or facts companion_missing true), the subtitle is a plural-aware gettext string, e.g. \"1 device slower than it can go\" / \"%d devices slower than they can go\" (use ngettext-style handling consistent with the codebase). Skip devices excluded by Task 3 (ignored) or Task 4 (bandwidth_sensitive false). Place it below Tier 1 power and above Tier 2 capability unless planning artifacts give a reason otherwise (mark as inferred decision). Uncolored, no warning icon (260910-n10). below_capability with culprit \"unknown\" and no companion_missing stays popover-only. See usbeehive spec /home/blk/projects/oss/usbeehive/.planning/specs/DBUS-V6-DESIGN-SPEC.md section 7.2 (~lines 1378, 1465) for culprit/facts (hub comes with limiting_hub_id; unknown may come with companion_missing bool true = only USB2 half enumerated = bad cable/port). Write tests; targeted gjs test; commit. depends_on: 1. Note: Tasks 3 and 4 hook into the exclusion predicate; implement the predicate so they can plug in (e.g. an isIgnored callback / bandwidth_sensitive check), and Task 4 adds the bandwidth_sensitive part.",
-      "status": "pending",
+      "status": "complete",
       "depends_on": [
         "261209-l9i"
       ],
@@ -51,14 +51,14 @@
       "dispatched_branch": null,
       "dispatched_base": null,
       "wave": 1,
-      "commit": null,
+      "commit": "0a2fcbd",
       "failure_reason": null
     },
     {
       "quick_id": "261209-l9k",
       "client_id": null,
       "description": "Task 3 (per-device ignore speed mismatch switch): Add a per-device \"Ignore speed mismatch on this device\" switch in the device's expanded popover panel (src/popover.js). Show it for USB devices whose data_rate verdict is below_capability or degraded; keep it visible while active so the user can undo it. Store in a NEW GSettings key (schema org.gnome.shell.extensions.usbee, add to schemas/*.gschema.xml, pick a name like data-rate-ignores with an a(ss) of key + display name; follow the pattern of the existing verdict-mutes a(sss) key), keyed by device identity not port-based entry id: \"vendor_id:product_id:serial\" when identity.serial exists, else \"vendor_id:product_id\" (which then applies to all identical devices; say so in the row subtitle). Store a display name alongside the key for prefs. An ignored device's data_rate verdict counts as nominal for the tile (Task 2 hint and Tier 0 hasLinkIssue), and its popover rate caption is uncolored. Ignored devices do not trigger data_rate notifications if the notifier emits any; mirror how existing verdict-mutes behave. List ignored devices in prefs.js inside the existing \"Muted warnings\" group with a remove button (one place for silenced things, not two lists). Do NOT migrate existing id-keyed verdict-mutes (note as a follow-up in the summary). All user-visible strings via gettext. Tests; targeted gjs test; commit. depends_on: 2.",
-      "status": "pending",
+      "status": "complete",
       "depends_on": [
         "261209-l9j"
       ],
@@ -90,14 +90,14 @@
       "dispatched_branch": null,
       "dispatched_base": null,
       "wave": 2,
-      "commit": null,
+      "commit": "d1da512",
       "failure_reason": null
     },
     {
       "quick_id": "261209-l9l",
       "client_id": null,
       "description": "Task 4 (forward-compatible bandwidth_sensitive fact): A parallel usbeehive task adds an optional boolean fact bandwidth_sensitive to the data_rate verdict's facts (false when the device function does not need the higher rate: audio/HID-only). When present and false on a below_capability verdict: exclude the device from the Task 2 tile hint and render its popover caption uncolored. When absent, treat as true. Ignore the fact for degraded. Then finalize: regenerate po/usbee@bitcreed.us.pot with the exact xgettext command in CLAUDE.md \"Regenerating the translation template\", add entries under \"## [Unreleased]\" in CHANGELOG.md for all four tasks (US spelling), run the full suite (count with rtk bypass) and commit. Tests; targeted gjs test; commit. depends_on: 3.",
-      "status": "pending",
+      "status": "complete",
       "depends_on": [
         "261209-l9k"
       ],
@@ -111,7 +111,7 @@
       "dispatched_branch": null,
       "dispatched_base": null,
       "wave": 3,
-      "commit": null,
+      "commit": "35a745e",
       "failure_reason": null
     }
   ]
