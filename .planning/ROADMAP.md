@@ -134,9 +134,14 @@ Plans:
 **Plans**: 4 plans
 
 Plans:
+**Wave 1**
 - [ ] 07-01-PLAN.md — Tracer: the Features gate from the store to the list and tile, then the USB Ethernet link row and its two network findings; tiers and labels for every Phase 7 key (KIND-01, NET-01, NET-02)
 - [ ] 07-02-PLAN.md — Tracer: hold-and-pair coalescing of renumbered display and Thunderbolt toasts with per-id state moves (KIND-02)
+
+**Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 07-03-PLAN.md — Tracer: monitor rows and display findings, Thunderbolt generation and class, icons, no USB wording on Thunderbolt entries (DSP-01, DSP-03, DSP-04, TB-01)
+
+**Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 07-04-PLAN.md — Tracer: grouping under the Type-C port or dock, the port via fix, the full data_link family and cable trust row; CHANGELOG, .pot, private-bus live check (DSP-02, TB-02, TB-03)
 **UI hint**: yes
 
