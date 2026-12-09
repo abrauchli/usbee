@@ -455,6 +455,27 @@ print('# iconForDevice');
         iconForDevice({id: 'x', category: 'usb_device', icon: ''})
             === 'drive-removable-media-symbolic');
 
+    // The Phase 7 kinds carry no identity.device_class, and their daemon
+    // icons ('video-display', 'thunderbolt') fail the symbolic regex (D-14).
+    const screen = dev('drm:card0-DP-1', 'display', 'connected',
+        {display: {connector: 'DP-1'}}, {icon: 'video-display', headline: 'LS34A650U'});
+    const dock = dev('tb:0-1', 'thunderbolt_device', 'connected',
+        {link: {tb_generation: 3}}, {icon: 'thunderbolt', headline: 'TB3 Dock'});
+    const peer = dev('tb:0-3', 'thunderbolt_peer', 'connected',
+        {link: {xdomain: true}}, {icon: 'thunderbolt', headline: 'Other Laptop'});
+    check("a display with daemon icon 'video-display' gives video-display-symbolic",
+        iconForDevice(screen) === 'video-display-symbolic');
+    check("a thunderbolt_device before initIcons gives the theme name thunderbolt-symbolic",
+        iconForDevice(dock) === 'thunderbolt-symbolic');
+    check('a thunderbolt_peer gives computer-symbolic',
+        iconForDevice(peer) === 'computer-symbolic');
+    check('a symbolic daemon icon still wins over the category',
+        iconForDevice(dev('drm:card0-DP-2', 'display', 'connected', {},
+            {icon: 'video-joined-displays-symbolic'})) === 'video-joined-displays-symbolic');
+    check('a display without any daemon icon gives video-display-symbolic',
+        iconForDevice(dev('drm:card0-DP-3', 'display', 'connected', {}))
+            === 'video-display-symbolic');
+
     const hub = dev('usb:3', 'hub', 'connected', {identity: {device_class: 'hub'}});
     check("'hub' before initIcons is the theme name",
         iconForDevice(hub) === 'network-proxy-symbolic');
@@ -464,6 +485,16 @@ print('# iconForDevice');
     check('the Gio icon points at the bundled SVG',
         gicon instanceof Gio.Icon
         && gicon.to_string().endsWith('/icons/network-proxy-symbolic.svg'));
+
+    const bolt = iconForDevice(dock);
+    check('a thunderbolt_device after initIcons is a Gio icon', bolt instanceof Gio.Icon);
+    check('the bolt points at the bundled thunderbolt SVG',
+        bolt instanceof Gio.Icon
+        && bolt.to_string().endsWith('/icons/thunderbolt-symbolic.svg'));
+    check('a display after initIcons is still the theme name',
+        iconForDevice(screen) === 'video-display-symbolic');
+    check('a thunderbolt_peer after initIcons is still the theme name',
+        iconForDevice(peer) === 'computer-symbolic');
 }
 
 // --- Summary ----------------------------------------------------------------

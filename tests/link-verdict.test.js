@@ -688,6 +688,44 @@ print('# usbIdRowText suppresses only when the ID is absent or already on screen
     check('undefined in, empty string out', usbIdRowText(undefined) === '');
 }
 
+print('# Thunderbolt and display entries borrow no USB wording (Phase 7)');
+{
+    // Daemon-real fixtures (07-RESEARCH.md "Pattern 2" example).
+    const tbDock = () => device({id: 'tb:0-1', category: 'thunderbolt_device',
+        headline: 'TB3 Dock', icon: 'thunderbolt', sections: {
+            identity: {vendor_id: 0x8086, product_id: 0x1234},
+            topology: {tb_route: '0-1', tb_depth: 1},
+            link: {speed_mbps: 40000, tb_generation: 3, tb_class: 'gen3_class'},
+        }});
+    const tbPeer = () => device({id: 'tb:0-3', category: 'thunderbolt_peer',
+        headline: 'Other Laptop', sections: {
+            identity: {vendor_id: 0x8086, product_id: 0x1234},
+            link: {speed_mbps: 40000, xdomain: true},
+        }});
+    check('a thunderbolt_device shows no USB ID row', usbIdRowText(tbDock()) === '');
+    check('a thunderbolt_peer shows no USB ID row', usbIdRowText(tbPeer()) === '');
+    check('a USB entry with the same ids still shows its USB ID',
+        usbIdRowText(withId(0x8086, 0x1234, {headline: 'Intel Thing',
+            identity: {product: 'Intel Thing'}})) === '8086:1234');
+
+    const disk = device({id: 'usb:2-1', sections: {link: {speed_mbps: 5000}}});
+    const tile = deriveCapabilityTile([disk, tbDock()]);
+    check('the tile picks the USB device over a 40000 Mb/s Thunderbolt dock',
+        tile?.id === 'usb:2-1');
+    check('the tile brand stays the USB device ceiling', tile?.ceiling === 5000);
+    check('with only Thunderbolt entries the tile is null',
+        deriveCapabilityTile([tbDock(), tbPeer()]) === null);
+
+    const screen = (headline, sections) => device({id: 'drm:card0-DP-1',
+        category: 'display', icon: 'video-display', headline, sections});
+    check("a display headline equal to identity.product stays 'LS34A650U'",
+        resolveHeadline(screen('LS34A650U', {identity: {product: 'LS34A650U'},
+            display: {connector: 'DP-1'}})) === 'LS34A650U');
+    check("a display headline 'Display on DP-1' with no identity is verbatim",
+        resolveHeadline(screen('Display on DP-1', {display: {connector: 'DP-1'}}))
+            === 'Display on DP-1');
+}
+
 print('# maxPdoIndex marks a ceiling only when it is unambiguous');
 {
     // power.pdos elements as design spec section 12 (a) shows them.
