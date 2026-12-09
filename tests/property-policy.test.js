@@ -302,6 +302,81 @@ print('# link.bos_suppressed renders only for true (WR-02)');
         body.includes('shouldRenderPropertyValue(key, value)'));
 }
 
+// --- Phase 7 keys (KIND-01, D-04, D-07, D-11) -------------------------------
+
+print('# Phase 7 keys have a tier (KIND-01)');
+{
+    // Rendered only by the popover's network, display and Thunderbolt
+    // blocks: never a bare row at any setting.
+    for (const key of ['network.speed_mbps', 'network.duplex', 'network.carrier',
+        'network.operstate', 'network.rx_errors_count', 'network.tx_errors_count',
+        'display.connector', 'display.connector_type', 'display.pnp_id',
+        'display.max_width_px', 'display.max_height_px', 'display.max_refresh_hz',
+        'display.live_width_px', 'display.live_height_px', 'display.live_refresh_hz',
+        'display.live_mode_status', 'link.tb_generation', 'link.tb_class']) {
+        check(`${key} is dedicated and never a bare row`,
+            propertyTier(key) === 'dedicated'
+            && shouldRenderProperty(key, false) === false
+            && shouldRenderProperty(key, true) === false);
+    }
+    // Technical tier: labelled, shown only with technical details on.
+    for (const key of ['network.ifname', 'network.adapter_max_mbps',
+        'display.edid_version', 'topology.tb_route', 'topology.tb_depth',
+        'link.rx_lanes', 'link.tx_lanes', 'link.rx_lane_speed_mbps',
+        'link.tx_lane_speed_mbps', 'link.xdomain', 'link.authorized',
+        'typec.dp_pin_assignment']) {
+        check(`${key} is tech`,
+            propertyTier(key) === 'tech' && GATED_KEYS.has(key)
+            && shouldRenderProperty(key, false) === false
+            && shouldRenderProperty(key, true) === true);
+    }
+    // Default tier: known, glanceable.
+    for (const key of ['link.host_max_mbps', 'link.cable_max_mbps', 'typec.dp_lanes']) {
+        check(`${key} is default`,
+            propertyTier(key) === 'default' && KNOWN_KEYS.has(key)
+            && shouldRenderProperty(key, false) === true);
+    }
+}
+
+print('# Phase 7 labels and token tables');
+{
+    const src = readSource('usbee@bitcreed.us/src/label-table.js');
+    const valueTableSrc = src.slice(src.indexOf('function valueTable()'),
+        src.indexOf('function flagValueTable()'));
+    const block = key => {
+        const at = valueTableSrc.indexOf(`['${key}', new Map([`);
+        return at < 0 ? '' : valueTableSrc.slice(at, valueTableSrc.indexOf('])]', at));
+    };
+    check("display.connector_type maps 'hdmi_a'",
+        block('display.connector_type').includes("['hdmi_a',"));
+    check("display.live_mode_status maps 'feature_disabled'",
+        block('display.live_mode_status').includes("['feature_disabled',"));
+    check("display.live_mode_status leaves 'read' and 'unknown' unmapped",
+        block('display.live_mode_status') !== ''
+        && !block('display.live_mode_status').includes("['read',")
+        && !block('display.live_mode_status').includes("['unknown',"));
+    check("link.tb_class maps 'gen3_class'", block('link.tb_class').includes("['gen3_class',"));
+    check("network.duplex maps 'full'", block('network.duplex').includes("['full',"));
+    check("network.operstate maps 'lower_layer_down'",
+        block('network.operstate').includes("['lower_layer_down',"));
+    check('label-table.js names no Thunderbolt marketing generation',
+        !/Thunderbolt [45]/.test(src));
+    for (const [key, label] of [['network.ifname', 'Interface'],
+        ['network.adapter_max_mbps', 'Adapter maximum'],
+        ['display.edid_version', 'EDID version'], ['link.host_max_mbps', 'Host maximum'],
+        ['topology.tb_route', 'Thunderbolt route'], ['topology.tb_depth', 'Thunderbolt depth'],
+        ['typec.dp_lanes', 'DisplayPort lanes']]) {
+        check(`${key} reads _('${label}')`,
+            new RegExp(`\\['${key.replace('.', '\\.')}',\\s*\\(\\)\\s*=>\\s*_\\('${label}'\\)\\]`)
+                .test(src));
+    }
+    const rateKeys = src.slice(src.indexOf('const RATE_KEYS'),
+        src.indexOf(']);', src.indexOf('const RATE_KEYS')));
+    for (const key of ['network.adapter_max_mbps', 'link.host_max_mbps',
+        'link.cable_max_mbps', 'link.rx_lane_speed_mbps', 'link.tx_lane_speed_mbps'])
+        check(`${key} renders through formatRate`, rateKeys.includes(`'${key}'`));
+}
+
 // --- Summary ----------------------------------------------------------------
 print('');
 if (failures === 0)
