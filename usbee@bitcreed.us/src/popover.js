@@ -26,7 +26,7 @@ import {buildEmptyStateItem, buildEmptyStateDetailsItem,
     buildDaemonNotInstalledItem, buildDaemonOutOfDateItem,
     buildDaemonTooNewItem, buildServiceNotSetUpItem} from './empty-state.js';
 import {hasIssue, formatVolts, formatAmps, formatWatts} from './device-store.js';
-import {batteryRowParts} from './charging-policy.js';
+import {batteryRowParts, nonPdPowerMode, trustedPower} from './charging-policy.js';
 import {iconForDevice} from './device-icon.js';
 import {formatValueForKey, labelForKey} from './label-table.js';
 import {dataLinkForPort, deriveAltMode, deriveHubInfo, deriveLinkInfo,
@@ -896,7 +896,12 @@ function populateDeviceRowMenu(row, device, ctx) {
 
     const sections = device.sections ?? {};
     const identity = sections.identity ?? {};
-    const power = sections.power ?? {};
+    // CHG-04: on a port whose UCSI reading the daemon distrusts,
+    // contract_mv and requested_ma are unknown, so no contract row renders.
+    // The PD contract row below is this variable's only reader.
+    const power = trustedPower(sections.power);
+    // CHG-05: a port without USB PD shows its current level instead.
+    const nonPdMode = nonPdPowerMode(device);
     const link = deriveLinkInfo(device);
 
     // --- Transport pill strip (CONTEXT 260526-dmj §C) ---
@@ -988,9 +993,19 @@ function populateDeviceRowMenu(row, device, ctx) {
     // show-technical-details because cable safety is glance priority.
     buildTrustRow(detailBox, device);
 
-    // The negotiated PD contract, composed from two keys into one row.
-    if (typeof power.contract_mv === 'number'
+    if (nonPdMode !== null) {
+        // A port without USB PD (CHG-05) has no contract: one always-visible
+        // "Power mode" row ("USB default power", "1.5 A", "3.0 A") goes where
+        // the contract row would. buildPropertyLoop skips the key and
+        // typec.pd_revision on such a port.
+        detailBox.add_child(buildPropertyRow(
+            labelForKey('typec.power_op_mode'),
+            formatValueForKey('typec.power_op_mode', nonPdMode),
+            device.category));
+    } else if (typeof power.contract_mv === 'number'
         && typeof power.requested_ma === 'number') {
+        // The negotiated PD contract, composed from two keys into one row,
+        // only from figures the daemon trusts (trustedPower above).
         detailBox.add_child(buildPropertyRow(
             labelForKey('power.contract_mv'),
             // Translators: a USB PD contract, voltage then current, e.g.
@@ -1189,7 +1204,13 @@ function buildTopologyCaptions(detailBox, device, ctx) {
  * reaches a label (RESEARCH Pitfall 4).
  *
  * `power.charger_max_mw` is skipped when `power.pdos` is non-empty: the
- * Charger PDOs block already shows that capability. A TRUE_ONLY_KEYS key
+ * Charger PDOs block already shows that capability. On a port without USB
+ * PD (nonPdPowerMode, CHG-05), `typec.power_op_mode` is skipped because the
+ * "Power mode" row above already shows it, and `typec.pd_revision` is
+ * skipped too: the daemon omits it on a non-PD port only when the partner
+ * also shows no PD evidence, so the client suppresses it (RESEARCH Pitfall
+ * 4). For `usb_power_delivery`, `unknown`, an unrecognized token or an
+ * absent key nothing changes. A TRUE_ONLY_KEYS key
  * (`link.bos_suppressed`) renders only for `true`: every USB entry carries
  * it, and a "false" row would read as "no capability".
  *
@@ -1200,9 +1221,12 @@ function buildTopologyCaptions(detailBox, device, ctx) {
 function buildPropertyLoop(detailBox, device, ctx) {
     const pdos = device.sections?.power?.pdos;
     const hasPdos = Array.isArray(pdos) && pdos.length > 0;
+    const nonPdMode = nonPdPowerMode(device);
 
     const pairs = flattenSections(device.sections).filter(([key, value]) =>
         !(key === 'power.charger_max_mw' && hasPdos)
+        && !(nonPdMode !== null
+            && (key === 'typec.power_op_mode' || key === 'typec.pd_revision'))
         && shouldRenderPropertyValue(key, value)
         && shouldRenderProperty(key, ctx.showTech));
 

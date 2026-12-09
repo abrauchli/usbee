@@ -121,6 +121,10 @@ export const DEDICATED_KEYS = new Set([
     'battery.charge_behaviour',
     'battery.charge_type',
     'battery.ac_online',
+    // UCSI trust flag (CHG-04, CHG-05): read only by charging-policy.js
+    // trustedPower, never rendered as a row. Unknown keys otherwise print
+    // raw under technical details (RESEARCH Pitfall 3).
+    'power.contract_trusted',
 ]);
 
 /**

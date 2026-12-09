@@ -236,6 +236,44 @@ print('# property-policy and label-table stay in step');
         && !src.includes("'Unsuccessful'"));
     check('the dropped cable e-marker and data-limit labels are gone',
         !src.includes('cable.no_emarker') && !src.includes('cable.data_speed_limit'));
+    // CHG-05 wording: the power-mode token reads "USB default power"; the
+    // cable current keeps its own "USB default".
+    check("typec.power_op_mode 'default' reads _('USB default power')",
+        block('typec.power_op_mode').includes("_('USB default power')"));
+    check("cable.current still reads _('USB default')",
+        block('cable.current').includes("_('USB default')"));
+}
+
+print('# contract trust and non-PD rows (CHG-04, CHG-05)');
+{
+    check("power.contract_trusted is 'dedicated'",
+        propertyTier('power.contract_trusted') === 'dedicated'
+        && DEDICATED_KEYS.has('power.contract_trusted'));
+    check('power.contract_trusted never renders, even with technical details on',
+        shouldRenderProperty('power.contract_trusted', true) === false);
+
+    // popover.js cannot load under bare gjs; guard its wiring as text.
+    const src = readSource('usbee@bitcreed.us/src/popover.js');
+    const body = head => {
+        const start = src.indexOf(head);
+        return start < 0 ? '' : src.slice(start, src.indexOf('\n}\n', start));
+    };
+    check("popover.js imports trustedPower and nonPdPowerMode from './charging-policy.js'",
+        /import\s*\{[^}]*\btrustedPower\b[^}]*\}\s*from\s*'\.\/charging-policy\.js'/.test(src)
+        && /import\s*\{[^}]*\bnonPdPowerMode\b[^}]*\}\s*from\s*'\.\/charging-policy\.js'/
+            .test(src));
+    const menu = body('function populateDeviceRowMenu(');
+    check('populateDeviceRowMenu reads trustedPower(sections.power)',
+        menu.includes('trustedPower(sections.power)'));
+    check('populateDeviceRowMenu reads nonPdPowerMode(device)',
+        menu.includes('nonPdPowerMode(device)'));
+    const loop = body('function buildPropertyLoop(');
+    check('buildPropertyLoop reads nonPdPowerMode(device)',
+        loop.includes('nonPdPowerMode(device)'));
+    check("buildPropertyLoop skips 'typec.power_op_mode' on a non-PD port",
+        loop.includes("'typec.power_op_mode'"));
+    check("buildPropertyLoop skips 'typec.pd_revision' on a non-PD port",
+        loop.includes("'typec.pd_revision'"));
 }
 
 print('# link.bos_suppressed renders only for true (WR-02)');

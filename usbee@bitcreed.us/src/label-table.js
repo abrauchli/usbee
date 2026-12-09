@@ -196,7 +196,7 @@ function valueTable() {
             ])],
             // Design spec table 4.17.
             ['typec.power_op_mode', new Map([
-                ['default',            _('USB default')],
+                ['default',            _('USB default power')],
                 ['typec_1_5a',         _('1.5 A')],
                 ['typec_3_0a',         _('3.0 A')],
                 ['usb_power_delivery', _('USB Power Delivery')],
