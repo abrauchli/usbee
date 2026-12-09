@@ -932,6 +932,12 @@ print('# structure: the data_link family and the cable trust row (TB-03, D-13)')
         && dataLink.includes("_('The SuperSpeed half of the hub above did not connect; only its USB 2 half is linked')"));
     check('an unknown data_link code shows the daemon summary',
         dataLink.includes('daemonText(verdict.summary)'));
+    // WR-04: a single-lane peer link must not read "over 1 lanes".
+    check("host_to_host words one lane as _('Host-to-host link at %s over 1 lane')",
+        /lanes === 1\)[\s\S]{0,200}_\('Host-to-host link at %s over 1 lane'\)/.test(dataLink));
+    check('the %d lanes msgid is only used above one lane',
+        /lanes > 1\)[\s\S]{0,300}_\('Host-to-host link at %s over %d lanes'\)/.test(dataLink)
+        && !/lanes > 0\)/.test(dataLink));
 
     const flags = between(text, 'export function trustFlagText(code)');
     for (const code of ['zero_vid', 'vid_unknown', 'reserved_bits',

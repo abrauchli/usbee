@@ -560,7 +560,11 @@ export function dataLinkRowText(verdict) {
     case 'host_to_host': {
         const rate = rateFact(facts, 'active_mbps');
         const lanes = numberFact(facts, 'lanes');
-        if (rate !== '' && Number.isInteger(lanes) && lanes > 0)
+        if (rate !== '' && lanes === 1)
+            // Translators: a link between two computers over Thunderbolt
+            // on a single lane; %s is a link rate, e.g. "20 Gb/s".
+            value = _('Host-to-host link at %s over 1 lane').format(rate);
+        else if (rate !== '' && Number.isInteger(lanes) && lanes > 1)
             // Translators: a link between two computers over Thunderbolt;
             // %s is a link rate, %d a lane count, e.g. "Host-to-host link
             // at 40 Gb/s over 2 lanes".
