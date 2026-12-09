@@ -4,8 +4,9 @@
 // Unit tests of src/link-verdict.js: rate formatting, how the data_rate
 // verdict becomes the Link block's tokens, the Capability row, hub and
 // alt-mode facts, headline resolution, the built-in filter, the USB ID row,
-// the PDO ceiling marker, the tile capability brand and ranking, the verdict
-// color classes, and the topology and data_link helpers.
+// the PDO ceiling marker, the tile capability brand and ranking, the tile's
+// "slower than it can go" predicate and count (quick task 261209-l9j), the
+// verdict color classes, and the topology and data_link helpers.
 //
 // Every fixture is a Devices6 store entry: the six core strings plus the
 // unpacked `sections` object that src/wire-unpack.js produces. No fixture
@@ -23,9 +24,10 @@ import System from 'system';
 import GLib from 'gi://GLib';
 
 import {
-    dataLinkForPort, deriveAltMode, deriveCapabilityTile, deriveHubInfo,
-    deriveLinkInfo, deriveTopologyInfo, formatCapabilityBrand, formatRate,
-    formatUsbId, hasLinkIssue, isBuiltInDevice, maxPdoIndex, resolveHeadline,
+    countActionableBelowCapability, dataLinkForPort, deriveAltMode,
+    deriveCapabilityTile, deriveHubInfo, deriveLinkInfo, deriveTopologyInfo,
+    formatCapabilityBrand, formatRate, formatUsbId, hasLinkIssue,
+    isActionableBelowCapability, isBuiltInDevice, maxPdoIndex, resolveHeadline,
     usbIdRowText, verdictStyleClass,
 } from '../usbee@bitcreed.us/src/link-verdict.js';
 import * as linkVerdict from '../usbee@bitcreed.us/src/link-verdict.js';
@@ -422,6 +424,126 @@ print('# hasLinkIssue — a data_rate warning, hub_power over_budget or a networ
     check('the network codes in another family are not an issue',
         hasLinkIssue(device({sections: {verdicts: [
             verdict('display', 'usb_link_limits', 'notice', 'unknown')]}})) === false);
+}
+
+// --- isActionableBelowCapability (quick task 261209-l9j) -------------------
+
+print('# isActionableBelowCapability — the tile hint predicate');
+{
+    const usb = (verdicts, link = {speed_mbps: 480, capable_speed_mbps: 5000},
+        category = 'usb_device') =>
+        device({id: 'usb:4-1.1', category, sections: {link, verdicts}});
+    const hubLimited = () => usb([dataRate('below_capability', 'info', 'hub',
+        {negotiated_mbps: 480, capable_mbps: 5000, limiting_hub_id: 'usb:4-1'})]);
+    const unknownCulprit = (facts = {negotiated_mbps: 480, capable_mbps: 5000}) =>
+        usb([dataRate('below_capability', 'info', 'unknown', facts)]);
+
+    // The two actionable findings.
+    check('companion_missing (live NIC fixture) qualifies',
+        isActionableBelowCapability(belowCapability()) === true);
+    check('culprit hub with limiting_hub_id qualifies',
+        isActionableBelowCapability(hubLimited()) === true);
+    check('culprit hub with no facts at all qualifies (ID-04)',
+        isActionableBelowCapability(usb([{family: 'data_rate',
+            code: 'below_capability', severity: 'info', culprit: 'hub'}])) === true);
+    check('companion_missing qualifies whatever the culprit',
+        isActionableBelowCapability(usb([dataRate('below_capability', 'info',
+            'device', {companion_missing: true})])) === true);
+
+    // Unknown culprit without the fact stays popover-only.
+    check('culprit unknown without companion_missing does not qualify',
+        isActionableBelowCapability(unknownCulprit()) === false);
+    check('companion_missing false does not qualify',
+        isActionableBelowCapability(unknownCulprit({companion_missing: false})) === false);
+    check("companion_missing 'true' (string) does not qualify",
+        isActionableBelowCapability(unknownCulprit({companion_missing: 'true'})) === false);
+    check('companion_missing 1 does not qualify',
+        isActionableBelowCapability(unknownCulprit({companion_missing: 1})) === false);
+
+    // Other codes never qualify.
+    check('degraded does not qualify (Tier 0 owns it)',
+        isActionableBelowCapability(degraded()) === false);
+    check('degraded with culprit hub on a plain usb_device does not qualify',
+        isActionableBelowCapability(usb([dataRate('degraded', 'warning', 'hub',
+            {limiting_hub_id: 'usb:4-1'})])) === false);
+    check('at_capability does not qualify',
+        isActionableBelowCapability(atCapability()) === false);
+    check('no BOS (no verdict) does not qualify',
+        isActionableBelowCapability(noBos()) === false);
+    check('an unknown future code with culprit hub does not qualify',
+        isActionableBelowCapability(usb([dataRate('way_below_capability', 'info',
+            'hub', {})])) === false);
+
+    // Only usb_device entries count (ID-03).
+    check('the live hub with a dead companion does not qualify',
+        isActionableBelowCapability(hubWithDeadCompanion()) === false);
+    check('a hub entry with below_capability + culprit hub does not qualify',
+        isActionableBelowCapability(usb([dataRate('below_capability', 'info', 'hub',
+            {limiting_hub_id: 'usb:4-1'})], undefined, 'hub')) === false);
+    check('a display entry with the same verdict does not qualify',
+        isActionableBelowCapability(usb([dataRate('below_capability', 'info', 'hub',
+            {limiting_hub_id: 'usb:4-1'})], undefined, 'display')) === false);
+
+    // The verdict decides, never the rates (BOS spec section 6).
+    check('rates alone (480 of 5000, no verdict) do not qualify',
+        isActionableBelowCapability(usb(undefined)) === false);
+    check('a hub verdict qualifies even when the rates are equal',
+        isActionableBelowCapability(usb([dataRate('below_capability', 'info', 'hub',
+            {})], {speed_mbps: 5000, capable_speed_mbps: 5000})) === true);
+
+    // Malformed input never throws.
+    check('null does not qualify', isActionableBelowCapability(null) === false);
+    check('a number does not qualify', isActionableBelowCapability(5) === false);
+    check('a string does not qualify', isActionableBelowCapability('usb') === false);
+
+    // The isIgnored hook (ID-06).
+    check('isIgnored returning true excludes',
+        isActionableBelowCapability(hubLimited(), {isIgnored: () => true}) === false);
+    check("isIgnored returning 'yes' does not exclude",
+        isActionableBelowCapability(hubLimited(), {isIgnored: () => 'yes'}) === true);
+    check('isIgnored returning 1 does not exclude',
+        isActionableBelowCapability(hubLimited(), {isIgnored: () => 1}) === true);
+    check('isIgnored returning false does not exclude',
+        isActionableBelowCapability(hubLimited(), {isIgnored: () => false}) === true);
+    const seen = [];
+    const record = d => {
+        seen.push(d);
+        return false;
+    };
+    const entry = hubLimited();
+    isActionableBelowCapability(entry, {isIgnored: record});
+    check('isIgnored receives the very entry object',
+        seen.length === 1 && seen[0] === entry);
+    seen.length = 0;
+    for (const d of [unknownCulprit(), degraded(), atCapability(), noBos(),
+        hubWithDeadCompanion(), null])
+        isActionableBelowCapability(d, {isIgnored: record});
+    check('isIgnored is never called for a non-qualifying device', seen.length === 0);
+    check('isIgnored null excludes nothing',
+        isActionableBelowCapability(hubLimited(), {isIgnored: null}) === true);
+    check('isIgnored as a string excludes nothing',
+        isActionableBelowCapability(hubLimited(), {isIgnored: 'usb:4-1.1'}) === true);
+    check('isIgnored as an object excludes nothing',
+        isActionableBelowCapability(hubLimited(), {isIgnored: {}}) === true);
+    check('options null excludes nothing',
+        isActionableBelowCapability(hubLimited(), null) === true);
+    check('options omitted excludes nothing',
+        isActionableBelowCapability(hubLimited()) === true);
+
+    // The count.
+    const companion = belowCapability();
+    const hub = hubLimited();
+    const mixed = [hub, companion, unknownCulprit(), degraded(), atCapability(),
+        hubWithDeadCompanion(), null, 5];
+    check('count over a mixed list does not throw',
+        !throws(() => countActionableBelowCapability(mixed)));
+    check('count over a mixed list is 2', countActionableBelowCapability(mixed) === 2);
+    check('count of null is 0', countActionableBelowCapability(null) === 0);
+    check('count of undefined is 0', countActionableBelowCapability(undefined) === 0);
+    check('count of {} is 0', countActionableBelowCapability({}) === 0);
+    check('count of [] is 0', countActionableBelowCapability([]) === 0);
+    check('an isIgnored matching one of the two gives 1',
+        countActionableBelowCapability(mixed, {isIgnored: d => d === hub}) === 1);
 }
 
 // --- deriveHubInfo ----------------------------------------------------------
