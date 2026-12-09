@@ -13,9 +13,11 @@
 // entry without an identity section, falls through to the generic USB icon
 // (WIRE-04).
 //
-// Resolution chain (04-01-ICON-AUDIT.md):
+// Resolution chain (04-01-ICON-AUDIT.md, Phase 7 D-14):
 //   1. Daemon-supplied device.icon — trusted only if it passes T-03-01.
 //   2. Type-C port shortcut — a port entry carries no device class.
+//   2b. Category lookup (CATEGORY_ICON) for monitors and Thunderbolt
+//      entries, which carry no device class either.
 //   3. identity.device_class token lookup (DEVICE_CLASS_ICON).
 //   4. Default fallback: drive-removable-media-symbolic.
 
@@ -33,7 +35,9 @@ export function initIcons(extensionPath) {
 // Icons shipped in icons/ that are not present in the system Adwaita theme.
 // iconForDevice() returns a Gio.FileIcon for these so St.Icon renders them
 // without a theme lookup; popover.js uses .gicon instead of .icon_name.
-const BUNDLED_ICONS = new Set(['network-proxy-symbolic']);
+// thunderbolt-symbolic is not in the GNOME 46 Adwaita theme (07-RESEARCH.md
+// A1), so it ships here too.
+const BUNDLED_ICONS = new Set(['network-proxy-symbolic', 'thunderbolt-symbolic']);
 
 // T-03-01 mitigation: accept daemon-supplied icon names only if they match
 // the GNOME symbolic icon pattern — ASCII lowercase/digit words joined by
@@ -76,12 +80,35 @@ const DEVICE_CLASS_ICON = new Map([
     ['unknown',           'drive-removable-media-symbolic'],
 ]);
 
+// Category -> icon for the Phase 7 entry kinds (D-14). These entries carry
+// no `identity.device_class`, and their daemon icons (`video-display`,
+// `thunderbolt`) fail SYMBOLIC_ICON_RE, so without this map they would fall
+// through to the generic drive icon. A Thunderbolt peer is another
+// computer joined host to host.
+const CATEGORY_ICON = new Map([
+    ['display',            'video-display-symbolic'],
+    ['thunderbolt_device', 'thunderbolt-symbolic'],
+    ['thunderbolt_peer',   'computer-symbolic'],
+]);
+
+// An icon name as St.Icon takes it: a Gio.FileIcon under icons/ for a
+// bundled icon once initIcons() has run (St renders it via .gicon without a
+// theme lookup), else the theme name.
+function resolveIcon(name) {
+    if (_iconsPath && BUNDLED_ICONS.has(name))
+        return Gio.icon_new_for_string(`${_iconsPath}/${name}.svg`);
+    return name;
+}
+
 /**
  * Derive the symbolic icon name for a device row (UI-04 / DISP-02).
  *
- * Resolution chain (04-01-ICON-AUDIT.md):
+ * Resolution chain (04-01-ICON-AUDIT.md, Phase 7 D-14):
  *   1. Daemon-supplied device.icon — trusted only if it passes T-03-01.
  *   2. Type-C port shortcut — a port entry carries no device class.
+ *   2b. Category lookup: a monitor gives video-display-symbolic, a
+ *      Thunderbolt router the bundled thunderbolt-symbolic, a Thunderbolt
+ *      peer computer-symbolic.
  *   3. identity.device_class token lookup (WIRE-04: unknown tokens fall
  *      through).
  *   4. Default fallback: drive-removable-media-symbolic.
@@ -103,15 +130,15 @@ export function iconForDevice(device) {
     if (device.category === 'typec_port')
         return 'drive-removable-media-symbolic';
 
+    // 2b. Category lookup for the kinds without a device class (D-14).
+    const fromCategory = CATEGORY_ICON.get(device.category);
+    if (fromCategory)
+        return resolveIcon(fromCategory);
+
     // 3. Class token lookup (WIRE-04: unknown tokens fall through).
     const fromClass = DEVICE_CLASS_ICON.get(device.sections?.identity?.device_class);
-    if (fromClass) {
-        // Bundled icons ship as SVGs in icons/; return Gio.FileIcon so
-        // St.Icon renders them via .gicon without a system theme lookup.
-        if (_iconsPath && BUNDLED_ICONS.has(fromClass))
-            return Gio.icon_new_for_string(`${_iconsPath}/${fromClass}.svg`);
-        return fromClass;
-    }
+    if (fromClass)
+        return resolveIcon(fromClass);
 
     // 4. Default fallback — generic USB icon.
     return 'drive-removable-media-symbolic';

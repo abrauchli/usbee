@@ -505,6 +505,19 @@ export function formatUsbId(device) {
 }
 
 /**
+ * True for a Thunderbolt router or peer entry (Phase 7). Their identity and
+ * link keys share names with USB entries but carry Thunderbolt values, so
+ * USB-worded readers skip them.
+ *
+ * @param {object} device  Unpacked store entry.
+ * @returns {boolean}
+ */
+function isThunderbolt(device) {
+    return device?.category === 'thunderbolt_device'
+        || device?.category === 'thunderbolt_peer';
+}
+
+/**
  * The USB ID as the detail panel should render it: '' when the row would be
  * redundant.
  *
@@ -518,12 +531,16 @@ export function formatUsbId(device) {
  *
  * Suppressed when the displayed headline already CONTAINS the ID (trimmed,
  * case-insensitive substring). A substring rule cannot lose information: if
- * the ID is inside the headline, it is already on screen.
+ * the ID is inside the headline, it is already on screen. Also suppressed
+ * for Thunderbolt entries, whose ids are not USB ids (Phase 7).
  *
  * @param {object} device  Unpacked store entry.
  * @returns {string}  '' when the row should not render.
  */
 export function usbIdRowText(device) {
+    // Thunderbolt routers publish Thunderbolt vendor and device ids in the
+    // same identity keys; those are not USB ids, so no "USB ID" row.
+    if (isThunderbolt(device)) return '';
     const id = formatUsbId(device);
     if (id === '') return '';
     const headline = resolveHeadline(device).trim().toLowerCase();
@@ -638,6 +655,9 @@ export function hasLinkIssue(device) {
  */
 export function deriveCapabilityTile(devices) {
     const ranked = (Array.isArray(devices) ? devices : [])
+        // A Thunderbolt link rate is not a USB brand (07-RESEARCH.md A3): a
+        // 40000 Mb/s dock must never read "USB 40Gbps".
+        .filter(d => !isThunderbolt(d))
         .map(d => {
             const link = sectionOf(d, 'link') ?? {};
             const capableMbps = numberOrNull(link.capable_speed_mbps);
@@ -654,9 +674,10 @@ export function deriveCapabilityTile(devices) {
                 verdict: KNOWN_VERDICTS.has(code) ? code : null,
             };
         })
-        // A positive ceiling is the ONLY admission test. Type-C port entries
-        // carry neither a negotiated speed nor a declared capability, so
-        // this one test excludes them too.
+        // Besides not being a Thunderbolt entry (filtered above), a positive
+        // ceiling is the only admission test. Type-C port entries carry
+        // neither a negotiated speed nor a declared capability, so this one
+        // test excludes them too.
         .filter(e => Number.isFinite(e.ceiling) && e.ceiling > 0)
         .sort((a, b) => b.ceiling - a.ceiling
                      || rankNegotiated(b) - rankNegotiated(a)
