@@ -24,7 +24,7 @@ import System from 'system';
 import GLib from 'gi://GLib';
 
 import {
-    dataRateMuteEntries, deviceChangeSubject, isNotifiableVerdict,
+    dataRateMuteEntries, deviceChangeSubject, isNotifiableVerdict, isVerdictMuted,
     shouldToastDeviceChange, snapshotKeepsVerdictNotification,
 } from '../usbee@bitcreed.us/src/notify-policy.js';
 
@@ -126,6 +126,21 @@ print('# notify-policy — isNotifiableVerdict (warning only)');
     check('an unknown severity does not notify',
         isNotifiableVerdict('raised', {severity: 'critical'}) === false);
     check('a missing verdict does not notify', isNotifiableVerdict('raised', undefined) === false);
+}
+
+print('# on_battery_with_charger rides the single verdict path (CHG-03)');
+{
+    check('raised on_battery_with_charger at warning notifies',
+        isNotifiableVerdict('raised', {family: 'charging',
+            code: 'on_battery_with_charger', severity: 'warning'}) === true);
+    check('an update to charge_paused at info does not notify',
+        isNotifiableVerdict('updated', {family: 'charging',
+            code: 'charge_paused', severity: 'info'}) === false);
+    const entries = [['typec:port1', 'charging', 'USB-C Port 1']];
+    check('a (typec:port1, charging) mute silences it',
+        isVerdictMuted(entries, 'typec:port1', 'charging') === true);
+    check('the same mute leaves (typec:port1, data_rate) unmuted',
+        isVerdictMuted(entries, 'typec:port1', 'data_rate') === false);
 }
 
 print('# notify-policy — snapshotKeepsVerdictNotification (CR-02)');
@@ -260,7 +275,9 @@ print('# verdict-text.js covers every parity code');
         check(`verdict-text.js exports ${fn}`, src.includes(`export function ${fn}`));
     for (const code of ['cable_limit', 'cable_no_emarker', 'device_limit', 'sink_limit',
         'fine', 'degraded', 'below_capability', 'at_capability', 'zero_vid',
-        'vid_unknown', 'reserved_bits']) {
+        'vid_unknown', 'reserved_bits', 'battery_full', 'charge_limit_reached',
+        'charge_paused', 'firmware_charge_limit', 'charging_on_hold', 'not_charging',
+        'on_battery_with_charger', 'charger_held_back']) {
         check(`verdict-text.js has a branch for ${code}`,
             src.includes(`case '${code}':`) || src.includes(`=== '${code}'`));
     }
@@ -273,6 +290,26 @@ print('# verdict-text.js covers every parity code');
     check('verdict-text.js imports only gettext and the shared formatters',
         src.includes("from './device-store.js'") && src.includes("from './link-verdict.js'")
         && !src.includes("from 'gi://"));
+
+    // Phase 6: one shared code set, no hedge, no requested figure.
+    check("verdict-text.js imports from './charging-policy.js'",
+        /from\s+'\.\/charging-policy\.js'/.test(src));
+    check('the notification branch tests KNOWN_CHARGING_CODES.has(',
+        src.includes('KNOWN_CHARGING_CODES.has('));
+    check('verdict-text.js defines no code Set of its own',
+        !src.includes('new Set('));
+    check('the sink_limit charge-limit hedge is gone',
+        !src.includes('Often a battery charge limit'));
+    check("capacity is read through percentFact(facts, 'capacity_pct')",
+        src.includes("percentFact(facts, 'capacity_pct')"));
+    const at = src.indexOf("case 'on_battery_with_charger':");
+    const next = at < 0 ? -1 : src.indexOf("case '", at + 1);
+    const onBattery = at < 0 ? '' : src.slice(at, next < 0 ? undefined : next);
+    check('the on_battery_with_charger case exists', onBattery.length > 0);
+    check('the on_battery_with_charger case never reads requested_mw',
+        onBattery.length > 0 && !onBattery.includes('requested_mw'));
+    check('every percent in verdict-text.js is %d%%',
+        !/%d%(?!%)/.test(src.replace(/%d%%/g, '')));
 }
 
 // --- Summary ----------------------------------------------------------------

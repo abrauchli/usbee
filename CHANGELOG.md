@@ -8,6 +8,16 @@ unrelated.
 
 ## [Unreleased]
 
+### Added
+
+- **A battery row on Type-C ports.** When usbeehive lists the battery
+  feature, each Type-C port's details show the battery's charge, status and
+  name, its charge thresholds, charge behavior, charge type and whether AC
+  power is connected. The figures refresh each time the popover opens.
+- **A notification when the laptop runs on battery with a charger plugged
+  in.** Muting it silences charging warnings for that port, since mutes are
+  per port and kind of warning.
+
 ### Changed
 
 - **USBee now requires usbeehive 0.13.0 or later.** It talks to the
@@ -34,6 +44,16 @@ unrelated.
 - **A device behind hidden hubs says how it is connected.** With hubs
   hidden, its details show how many hubs it is connected through, and a
   slow-link explanation still names the hub responsible.
+- **Battery states replace misleading low-wattage readings.** A full,
+  paused or limited battery reads "Battery" with its state ("Charging
+  paused", "Charge limit reached") instead of a small wattage, and the
+  "drawing less than the contract" row no longer guesses at a charge limit.
+- **Power figures the daemon does not trust are no longer shown.** A port
+  whose reading usbeehive flags as unreliable shows no negotiated contract
+  or wattage.
+- **Ports without USB Power Delivery say so.** They show "USB default
+  power", "1.5 A" or "3.0 A" instead of a contract row, with no PD revision
+  row.
 
 ### Removed
 

@@ -12,7 +12,9 @@
 //   - For a code this file knows, the daemon's `summary` and `detail` are
 //     never shown; they are advisory English (design 7.1). Only a code this
 //     file does not know falls back to them, verbatim, as plain text. That
-//     fallback is what Phases 6-8 replace as they add codes.
+//     fallback is what Phases 6-8 replace as they add codes. The known
+//     charging codes are one set, KNOWN_CHARGING_CODES in charging-policy.js,
+//     shared with the tile so the list cannot drift from the switch below.
 //   - A fact the daemon could not read is absent, never 0 (design 3). A
 //     missing fact selects the shorter sentence; it never leaves an em-dash
 //     placeholder inside prose.
@@ -30,7 +32,9 @@
 
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 
+import {KNOWN_CHARGING_CODES} from './charging-policy.js';
 import {formatAmps, formatWatts} from './device-store.js';
+import {formatValueForKey} from './label-table.js';
 import {formatRate} from './link-verdict.js';
 
 // The verdict's facts dict, or an empty one.
@@ -44,6 +48,12 @@ function numberFact(facts, key) {
     const value = facts[key];
     return typeof value === 'number' && Number.isFinite(value) && value >= 0
         ? value : null;
+}
+
+// An integer percent fact from 0 to 100, else null (absent means unknown).
+function percentFact(facts, key) {
+    const value = facts[key];
+    return Number.isInteger(value) && value >= 0 && value <= 100 ? value : null;
 }
 
 // A non-empty string from the daemon, else null.
@@ -112,7 +122,8 @@ export function chargingRowText(verdict) {
             ? _('Drawing %s of a %s contract').format(
                 formatWatts(requestedMw / 1000), formatWatts(contractMw / 1000))
             : _('Drawing less than the contract allows');
-        detail = _('Often a battery charge limit.');
+        // No hedge about a charge limit: usbeehive 0.13.0 reports battery
+        // states as their own codes (RESEARCH Pitfall 7).
         break;
     }
     case 'fine': {
@@ -121,6 +132,89 @@ export function chargingRowText(verdict) {
             // Translators: %s is a power, e.g. "Charging at the full 65 W contract".
             ? _('Charging at the full %s contract').format(formatWatts(contractMw / 1000))
             : _('Charging normally');
+        break;
+    }
+    // --- Battery states (Phase 6, CHG-02): calm, info or notice ---
+    case 'battery_full': {
+        const cap = percentFact(facts, 'capacity_pct');
+        value = _('Battery full');
+        detail = cap !== null
+            // Translators: second line of a charging row; %d%% is the
+            // battery charge, e.g. "100%".
+            ? _('The battery is at %d%%; the charger keeps it topped up.').format(cap)
+            : _('The charger keeps the battery topped up.');
+        break;
+    }
+    case 'charge_limit_reached': {
+        const end = percentFact(facts, 'charge_end_threshold_pct');
+        const cap = percentFact(facts, 'capacity_pct');
+        value = end !== null
+            // Translators: %d%% is the battery charge limit, e.g.
+            // "Charge limit reached (80%)".
+            ? _('Charge limit reached (%d%%)').format(end)
+            : _('Charge limit reached');
+        detail = cap !== null
+            // Translators: second line of a charging row; %d%% is the
+            // battery charge, e.g. "80%".
+            ? _('The battery is at %d%%; charging pauses at the limit.').format(cap)
+            : null;
+        break;
+    }
+    case 'charge_paused': {
+        const start = percentFact(facts, 'charge_start_threshold_pct');
+        const end = percentFact(facts, 'charge_end_threshold_pct');
+        value = _('Charging paused');
+        if (start !== null && end !== null) {
+            // Translators: second line of a charging row; the first %d%% is
+            // the charge start threshold, the second the charge limit, e.g.
+            // "Charging resumes below 75% and stops at 80%."
+            detail = _('Charging resumes below %d%% and stops at %d%%.').format(start, end);
+        } else if (end !== null) {
+            // Translators: second line of a charging row; %d%% is the
+            // battery charge limit, e.g. "80%".
+            detail = _('The battery is just under its %d%% limit; charging usually resumes a few points lower.')
+                .format(end);
+        }
+        break;
+    }
+    case 'firmware_charge_limit':
+        value = _('Charge limited by firmware');
+        detail = _('Likely a battery-saver limit set by firmware.');
+        break;
+    case 'charging_on_hold': {
+        const behaviour = daemonText(facts.charge_behaviour);
+        value = _('Charging on hold');
+        detail = behaviour !== null
+            // Translators: second line of a charging row; %s is the battery
+            // charge behavior setting, e.g. "charging inhibited".
+            ? _('Charge behavior: %s').format(
+                formatValueForKey('battery.charge_behaviour', behaviour))
+            : null;
+        break;
+    }
+    case 'not_charging':
+        value = _('Not charging');
+        detail = _('No charge limit or hold setting explains it; usually firmware or thermal policy.');
+        break;
+    // --- The actionable case (CHG-03): a warning, notified ---
+    case 'on_battery_with_charger':
+        value = _('Charger connected but running on battery');
+        // The requested figure is a request, never a measurement (CHG-04),
+        // so only the charger's capability is stated.
+        detail = chargerSentence(facts);
+        break;
+    // --- Not produced by usbeehive 0.13.0; rendered from the spec row ---
+    case 'charger_held_back': {
+        const maxMw = numberFact(facts, 'charger_max_mw');
+        const ratedMw = numberFact(facts, 'charger_rated_mw');
+        value = _('The cable may be holding the charger back');
+        detail = maxMw !== null && ratedMw !== null
+            // Translators: second line of a charging row; both %s are
+            // powers, e.g. "The charger offers 60 W of the 100 W it is
+            // rated for."
+            ? _('The charger offers %s of the %s it is rated for.').format(
+                formatWatts(maxMw / 1000), formatWatts(ratedMw / 1000))
+            : chargerSentence(facts);
         break;
     }
     default:
@@ -212,9 +306,6 @@ export function trustFlagText(code) {
         return null;
     }
 }
-
-const KNOWN_CHARGING_CODES = new Set(
-    ['cable_limit', 'cable_no_emarker', 'device_limit', 'sink_limit', 'fine']);
 
 /**
  * The title and body of a warning-verdict notification.
