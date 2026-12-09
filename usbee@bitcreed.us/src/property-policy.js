@@ -6,7 +6,8 @@
 // tiers, consulted by src/popover.js's generic property loop over the
 // flattened sections and mirrored in the `show-technical-details` schema
 // description. The `verdicts` and `sources` sections are not rows and never
-// reach this table.
+// reach this table. The tokens of the `sources` section are validated here
+// too (sourceTokenOf, SRC-01/SRC-02); their caption wording is not.
 //
 // THIS MODULE MUST HAVE ZERO IMPORTS — same contract as src/daemon-status.js.
 // It carries no user-visible strings (labels live in src/label-table.js), so
@@ -303,6 +304,86 @@ export const TRUE_ONLY_KEYS = new Set([
  */
 export function shouldRenderPropertyValue(key, value) {
     return !TRUE_ONLY_KEYS.has(key) || value === true;
+}
+
+/**
+ * Every source token USBee can caption (SRC-01): the wire tokens of
+ * usbeehive's `Source` enum, design spec section 4.21. The daemon marks that
+ * enum non-exhaustive, so a later daemon may send a token missing here; it
+ * renders no caption (SRC-02). The caption wording lives in
+ * src/label-table.js `sourceCaption`.
+ */
+export const SOURCE_TOKENS = new Set([
+    'emarker_claim',
+    'charger_claim',
+    'negotiated',
+    'measured',
+    'descriptor',
+    'database',
+    'kernel',
+]);
+
+// Sections whose keys never carry a caption, even if a later daemon labels
+// them (D-07): Type-C plumbing, topology, trust and verdicts are USBee's or
+// the kernel's structure, not a claimed or measured value.
+const NO_CAPTION_SECTIONS = new Set(['typec', 'topology', 'trust', 'verdicts']);
+
+/**
+ * The source token shared by the given key or keys of a device's `sources`
+ * section, or null when no single known token applies (SRC-01, SRC-02).
+ *
+ * - `enabled` must be exactly true: the daemon's Features lists `sources`
+ *   (D-05). Anything else gives null.
+ * - `sources` must be a non-null, non-array object (the unpacked
+ *   `device.sections.sources`); anything else gives null.
+ * - `keys` is one `section.key` string or an array of them; any other value
+ *   gives null.
+ * - Non-string keys, and keys that are not own properties of `sources`, are
+ *   skipped (prototype names such as `toString` never match).
+ * - A key whose section is typec, topology, trust or verdicts gives null
+ *   (D-07).
+ * - A present key whose value is not a string in SOURCE_TOKENS gives null.
+ * - Present keys that disagree give null (a composite row built from two
+ *   provenances gets no caption, RESEARCH Pitfall 7), and no present key
+ *   gives null.
+ *
+ * Never throws, never logs (SRC-02).
+ *
+ * @param {*} sources          The device's `sources` section.
+ * @param {string|string[]} keys  The key or keys the row renders.
+ * @param {*} enabled          The Features flag, ctx.sources.
+ * @returns {?string}
+ */
+export function sourceTokenOf(sources, keys, enabled) {
+    if (enabled !== true)
+        return null;
+    if (sources === null || typeof sources !== 'object' || Array.isArray(sources))
+        return null;
+    let list;
+    if (typeof keys === 'string')
+        list = [keys];
+    else if (Array.isArray(keys))
+        list = keys;
+    else
+        return null;
+
+    let token = null;
+    for (const key of list) {
+        if (typeof key !== 'string')
+            continue;
+        const dot = key.indexOf('.');
+        if (NO_CAPTION_SECTIONS.has(dot < 0 ? key : key.slice(0, dot)))
+            return null;
+        if (!Object.hasOwn(sources, key))
+            continue;
+        const value = sources[key];
+        if (typeof value !== 'string' || !SOURCE_TOKENS.has(value))
+            return null;
+        if (token !== null && value !== token)
+            return null;
+        token = value;
+    }
+    return token;
 }
 
 /**

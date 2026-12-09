@@ -22,9 +22,9 @@ import System from 'system';
 import GLib from 'gi://GLib';
 
 import {
-    DEDICATED_KEYS, GATED_KEYS, HIDDEN_KEYS, KNOWN_KEYS, TRUE_ONLY_KEYS,
+    DEDICATED_KEYS, GATED_KEYS, HIDDEN_KEYS, KNOWN_KEYS, SOURCE_TOKENS, TRUE_ONLY_KEYS,
     ZERO_IS_TECH_KEYS, formatTypedValue, isTechnicalKey, propertyTier,
-    propertyTierFor, shouldRenderProperty, shouldRenderPropertyValue,
+    propertyTierFor, shouldRenderProperty, shouldRenderPropertyValue, sourceTokenOf,
 } from '../usbee@bitcreed.us/src/property-policy.js';
 
 let failures = 0;
@@ -419,6 +419,123 @@ print('# Phase 7 labels and token tables');
     for (const key of ['network.adapter_max_mbps', 'link.host_max_mbps',
         'link.cable_max_mbps', 'link.rx_lane_speed_mbps', 'link.tx_lane_speed_mbps'])
         check(`${key} renders through formatRate`, rateKeys.includes(`'${key}'`));
+}
+
+print('# sourceTokenOf (SRC-01, SRC-02, D-05, D-07)');
+{
+    const S = {
+        'cable.max_power_mw': 'emarker_claim', 'power.pdos': 'charger_claim',
+        'cable.vendor': 'database', 'x.future': 'telepathy', 'x.num': 3,
+        'x.null': null, 'x.obj': {token: 'kernel'},
+    };
+    check('a known token reads back',
+        sourceTokenOf(S, 'cable.max_power_mw', true) === 'emarker_claim');
+    check('a charger claim reads back', sourceTokenOf(S, 'power.pdos', true) === 'charger_claim');
+    for (const off of [false, undefined, 'true', 1, null])
+        check(`the Features flag ${JSON.stringify(off) ?? 'undefined'} gives null`,
+            sourceTokenOf(S, 'cable.max_power_mw', off) === null);
+    check('an unknown token gives null', sourceTokenOf(S, 'x.future', true) === null);
+    check('a number token gives null', sourceTokenOf(S, 'x.num', true) === null);
+    check('a null token gives null', sourceTokenOf(S, 'x.null', true) === null);
+    check('an object token gives null', sourceTokenOf(S, 'x.obj', true) === null);
+    check('a key absent from sources gives null', sourceTokenOf(S, 'cable.speed', true) === null);
+    for (const bad of [undefined, null, 'emarker_claim', 42, ['emarker_claim']])
+        check(`a non-dict sources (${JSON.stringify(bad) ?? 'undefined'}) gives null`,
+            sourceTokenOf(bad, 'cable.speed', true) === null);
+    for (const name of ['toString', '__proto__', 'constructor', 'hasOwnProperty'])
+        check(`a prototype name (${name}) is not a key`, sourceTokenOf({}, name, true) === null);
+
+    const contract = {'power.contract_mv': 'negotiated', 'power.requested_ma': 'negotiated'};
+    check('agreeing composite keys share the token',
+        sourceTokenOf(contract, ['power.contract_mv', 'power.requested_ma'], true) === 'negotiated');
+    check('disagreeing composite keys give null',
+        sourceTokenOf({'a.b': 'kernel', 'a.c': 'measured'}, ['a.b', 'a.c'], true) === null);
+    check('a composite with one unknown token gives null',
+        sourceTokenOf({'a.b': 'kernel', 'a.c': 'telepathy'}, ['a.b', 'a.c'], true) === null);
+    check('composite keys absent from sources are skipped',
+        sourceTokenOf(contract, ['power.contract_mv', 'power.missing'], true) === 'negotiated');
+    check('a composite with no present key gives null',
+        sourceTokenOf(contract, ['a.x', 'a.y'], true) === null);
+    check('an empty key list gives null', sourceTokenOf(contract, [], true) === null);
+    check('non-string entries in the key list are skipped',
+        sourceTokenOf(contract, [null, 7, {}, 'power.contract_mv'], true) === 'negotiated');
+    for (const bad of [null, undefined, 42, {}, true])
+        check(`a keys argument of ${JSON.stringify(bad) ?? 'undefined'} gives null`,
+            sourceTokenOf(contract, bad, true) === null);
+
+    // D-07: these sections never carry a caption, even with a known token.
+    for (const key of ['typec.power_op_mode', 'topology.usb_device_id',
+        'trust.state', 'verdicts.charging'])
+        check(`${key} never yields a token (D-07)`,
+            sourceTokenOf({[key]: 'kernel'}, key, true) === null);
+    check('a D-07 key in a composite gives null',
+        sourceTokenOf({'typec.x': 'negotiated', 'power.contract_mv': 'negotiated'},
+            ['power.contract_mv', 'typec.x'], true) === null);
+
+    const spec = ['emarker_claim', 'charger_claim', 'negotiated', 'measured',
+        'descriptor', 'database', 'kernel'];
+    check('SOURCE_TOKENS holds exactly the seven spec tokens',
+        SOURCE_TOKENS.size === 7 && spec.every(t => SOURCE_TOKENS.has(t)));
+    for (const t of spec)
+        check(`token ${t} reads back`, sourceTokenOf({'cable.x': t}, 'cable.x', true) === t);
+
+    let threw = false;
+    try {
+        for (const s of [undefined, null, 5, 'x', [], {}, Object.create(null), S])
+            for (const k of [undefined, null, 5, 'x', [], ['x'], 'cable.vendor'])
+                sourceTokenOf(s, k, true);
+    } catch {
+        threw = true;
+    }
+    check('sourceTokenOf never throws', !threw);
+    check('a null-prototype sources still reads',
+        sourceTokenOf(Object.assign(Object.create(null), {'cable.speed': 'emarker_claim'}),
+            'cable.speed', true) === 'emarker_claim');
+}
+
+print('# structure: source captions (SRC-01, D-05, D-08)');
+{
+    const labels = readSource('usbee@bitcreed.us/src/label-table.js');
+    const pop = readSource('usbee@bitcreed.us/src/popover.js');
+    const css = readSource('usbee@bitcreed.us/stylesheet.css');
+    check('label-table.js exports sourceCaption(token)',
+        labels.includes('export function sourceCaption(token)'));
+    const capSrc = labels.slice(labels.indexOf('export function sourceCaption(token)'));
+    check('the caption table is built lazily',
+        labels.includes('let _sourceTable = null;')
+        && capSrc.includes('if (_sourceTable === null)'));
+    for (const [token, msgid] of [['emarker_claim', 'e-marker claim'],
+        ['charger_claim', 'charger claim'], ['negotiated', 'negotiated'],
+        ['measured', 'measured'], ['descriptor', 'from descriptor'],
+        ['database', 'from database'], ['kernel', 'from kernel']])
+        check(`${token} reads _('${msgid}')`,
+            capSrc.includes(`['${token}', _('${msgid}')]`));
+    check('label-table.js imports nothing new for captions',
+        !/import[^;]*sourceTokenOf/.test(labels));
+
+    check("buildRenderContext reads sources: store.hasFeature('sources')",
+        pop.includes("sources: store.hasFeature('sources')"));
+    const fp = pop.slice(pop.indexOf('function rowFingerprint('),
+        pop.indexOf('\n}\n', pop.indexOf('function rowFingerprint(')));
+    check('rowFingerprint covers sources: ctx.sources', fp.includes('sources: ctx.sources'));
+    check('buildPropertyRow takes a fourth caption argument',
+        pop.includes('function buildPropertyRow(key, value, _category, caption = null)'));
+    const rowSrc = pop.slice(pop.indexOf('function buildPropertyRow('));
+    check('the caption label carries usbee-detail-source',
+        rowSrc.includes("style_class: 'usbee-detail-source'"));
+    check('the caption is set through .text, never markup',
+        rowSrc.includes('text:        caption,') && !/markup/.test(rowSrc));
+    check('popover.js defines sourceCaptionFor(device, ctx, keys)',
+        pop.includes('function sourceCaptionFor(device, ctx, keys)'));
+    check('sourceCaptionFor composes sourceCaption(sourceTokenOf(',
+        pop.includes('sourceCaption(sourceTokenOf(device?.sections?.sources, keys, ctx?.sources))'));
+    const loop = pop.slice(pop.indexOf('function buildPropertyLoop('),
+        pop.indexOf('\n}\n', pop.indexOf('function buildPropertyLoop(')));
+    check('both buildPropertyLoop row loops pass sourceCaptionFor(device, ctx, key)',
+        loop.split('sourceCaptionFor(device, ctx, key)').length - 1 === 2);
+    check("the 'Technical details' separator gets no caption",
+        loop.includes("buildPropertyRow(_('Technical details'), '', device.category);"));
+    check('stylesheet.css has .usbee-detail-source', css.includes('.usbee-detail-source {'));
 }
 
 // --- Summary ----------------------------------------------------------------

@@ -123,6 +123,17 @@
     color: inherit;
 }
 
+/* SRC-01: the small caption after a detail value naming where the value
+ * came from ("e-marker claim", "negotiated"). Same dim as .usbee-detail-key,
+ * but neither existing dim class is reused: .usbee-detail-key carries a
+ * min-width and .usbee-row-rate a max-width, both of which would misplace a
+ * short caption.
+ */
+.usbee-detail-source {
+    color: rgba(255, 255, 255, 0.55);
+    font-size: 0.9em;
+}
+
 /* Diagnostic and speed values look better in monospace — apply via a
  * style_class hook the popover.js can opt-in per row if needed.
  * Default value rows remain proportional.

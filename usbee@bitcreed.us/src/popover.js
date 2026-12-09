@@ -30,12 +30,12 @@ import {batteryRowParts, nonPdPowerMode, trustedPower} from './charging-policy.j
 import {iconForDevice} from './device-icon.js';
 import {countsAsUsbDevice, displayRowParts, gateEntries, groupInsertIndex, groupOrder,
     groupsContiguous, kindFlags, networkRowParts, thunderboltRowParts} from './entry-kinds.js';
-import {formatValueForKey, labelForKey} from './label-table.js';
+import {formatValueForKey, labelForKey, sourceCaption} from './label-table.js';
 import {dataLinkForPort, deriveAltMode, deriveHubInfo, deriveLinkInfo,
     deriveTopologyInfo, formatRate, isBuiltInDevice, maxPdoIndex,
     resolveHeadline, usbIdRowText, verdictStyleClass} from './link-verdict.js';
-import {propertyTierFor, shouldRenderProperty, shouldRenderPropertyValue}
-    from './property-policy.js';
+import {propertyTierFor, shouldRenderProperty, shouldRenderPropertyValue,
+    sourceTokenOf} from './property-policy.js';
 import {cableTrustVerdictText, chargingRowText, dataLinkRowText,
     dataRateCulpritText, displayVerdictText, formatMode, networkLinkRowText,
     trustFlagText, trustStateText}
@@ -232,13 +232,16 @@ function visibleDevices(gated, flags, byId) {
  *   snapshot  gatedSnapshot() result for the same pass.
  * @param {Map<string, string>} anchors  visibleDevices().anchors.
  * @returns {{showTech: boolean, showHubs: boolean, battery: boolean,
- *   kinds: object, byId: Map<string, object>, anchors: Map<string, string>}}
+ *   sources: boolean, kinds: object, byId: Map<string, object>,
+ *   anchors: Map<string, string>}}
  */
 function buildRenderContext(store, flags, snapshot, anchors) {
     return {
         showTech: flags.showTech,
         showHubs: flags.showHubs,
         battery: store.hasFeature('battery'),
+        // Source captions render only when the daemon lists them (D-05).
+        sources: store.hasFeature('sources'),
         kinds: snapshot.kinds,
         byId: snapshot.byId,
         anchors: anchors instanceof Map ? anchors : new Map(),
@@ -867,6 +870,9 @@ function rowFingerprint(device, ctx) {
             showTech: ctx.showTech,
             // The Features gate: a row repaints when it changes.
             battery: ctx.battery,
+            // The source-caption gate: a late Features re-read that turns
+            // `sources` on repaints the open rows (RESEARCH Pitfall 6).
+            sources: ctx.sources,
             // The Phase 7 Features flags: a late Features re-read
             // (applyFeatures emits 'changed') repaints the open rows (D-03).
             kinds: ctx.kinds,
@@ -1528,6 +1534,26 @@ function buildTopologyCaptions(detailBox, device, ctx) {
 }
 
 /**
+ * The source caption for a row built from the given key or keys of a
+ * device's sections (SRC-01): the translated caption when the daemon lists
+ * `sources` in Features (ctx.sources, D-05) and the present keys share one
+ * known token, else null. Every validation rule lives in
+ * property-policy.js `sourceTokenOf`; an unknown token, an absent section
+ * or a missing feature gives null without a throw or a log (SRC-02).
+ *
+ * Display-only (D-07): the caption annotates a detail row and is never used
+ * for the collapsed row, the tile, a notification or sorting.
+ *
+ * @param {object} device  Unpacked store entry.
+ * @param {object} ctx  buildRenderContext() result.
+ * @param {string|string[]} keys  The `section.key` or keys the row renders.
+ * @returns {?string}
+ */
+function sourceCaptionFor(device, ctx, keys) {
+    return sourceCaption(sourceTokenOf(device?.sections?.sources, keys, ctx?.sources));
+}
+
+/**
  * The generic property rows: every `section.key` the daemon published,
  * flattened in insertion order, minus the `verdicts` and `sources` sections
  * (consumer spec section 8).
@@ -1580,7 +1606,8 @@ function buildPropertyLoop(detailBox, device, ctx) {
     for (const [key, value] of pairs) {
         if (propertyTierFor(key, value) === 'tech') continue;
         detailBox.add_child(buildPropertyRow(
-            labelForKey(key), formatValueForKey(key, value), device.category));
+            labelForKey(key), formatValueForKey(key, value), device.category,
+            sourceCaptionFor(device, ctx, key)));
     }
 
     if (!ctx.showTech) return;
@@ -1593,7 +1620,8 @@ function buildPropertyLoop(detailBox, device, ctx) {
     detailBox.add_child(sep);
     for (const [key, value] of technical) {
         detailBox.add_child(buildPropertyRow(
-            labelForKey(key), formatValueForKey(key, value), device.category));
+            labelForKey(key), formatValueForKey(key, value), device.category,
+            sourceCaptionFor(device, ctx, key)));
     }
 }
 
@@ -2011,12 +2039,19 @@ function buildPdoListBlock(detailBox, device) {
  * wrap, its minimum width is its natural width — the key is always shown
  * in full and the value column absorbs the squeeze.
  *
+ * An optional caption (SRC-01, D-08) is appended as a third label after the
+ * value, in the dim .usbee-detail-source style, so index 1 stays the value
+ * label. It is set through .text like the others and is never ellipsized:
+ * a short caption must never be cut. Without one the row keeps exactly its
+ * two children.
+ *
  * @param {string} key    Translated left-column label (e.g. 'Speed').
  * @param {string} value  Raw daemon string — rendered via .text, never markup.
  * @param {string} _category  Device category (unused here; passed for forward use).
+ * @param {?string} [caption]  Translated source caption from sourceCaptionFor().
  * @returns {St.BoxLayout}
  */
-function buildPropertyRow(key, value, _category) {
+function buildPropertyRow(key, value, _category, caption = null) {
     // WR-06: St.BoxLayout defaults to horizontal (vertical: false). The
     // .usbee-detail-row style_class gives the inter-column spacing instead of
     // a generic descendant selector on StBoxLayout.
@@ -2047,5 +2082,16 @@ function buildPropertyRow(key, value, _category) {
 
     row.add_child(keyLbl);
     row.add_child(valLbl);
+
+    if (typeof caption === 'string' && caption !== '') {
+        const srcLbl = new St.Label({
+            text:        caption,
+            x_expand:    false,
+            y_align:     Clutter.ActorAlign.START,
+            style_class: 'usbee-detail-source',
+        });
+        srcLbl.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+        row.add_child(srcLbl);
+    }
     return row;
 }

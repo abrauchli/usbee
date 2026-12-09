@@ -168,6 +168,51 @@ export function labelForKey(key) {
     return _labelTable.get(key) ?? key;
 }
 
+// Source token → caption, built lazily on first sourceCaption() call for the
+// same reason as the label table. Validation (which tokens count, the
+// Features gate, the D-07 exclusions) lives in src/property-policy.js
+// `sourceTokenOf`; only the wording lives here.
+let _sourceTable = null;
+
+/**
+ * The small caption shown after a detail value, naming where the value came
+ * from (SRC-01, D-06). Display-only: never used for the tile, a notification
+ * or sorting (D-07).
+ *
+ * @param {*} token  A token from src/property-policy.js `sourceTokenOf`.
+ * @returns {?string}  The translated caption, or null for a non-string or
+ *                     unknown token (SRC-02).
+ */
+export function sourceCaption(token) {
+    if (_sourceTable === null) {
+        _sourceTable = new Map([
+            // Translators: a small caption after a value naming where the
+            // value came from: the cable's e-marker chip claims this rating;
+            // nothing measured it.
+            ['emarker_claim', _('e-marker claim')],
+            // Translators: a small caption after a value naming where the
+            // value came from: the charger advertises this; nothing measured it.
+            ['charger_claim', _('charger claim')],
+            // Translators: a small caption after a value naming where the
+            // value came from: the two ends agreed on this value.
+            ['negotiated', _('negotiated')],
+            // Translators: a small caption after a value naming where the
+            // value came from: the system measured this value.
+            ['measured', _('measured')],
+            // Translators: a small caption after a value naming where the
+            // value came from: the device's own USB descriptor declares it.
+            ['descriptor', _('from descriptor')],
+            // Translators: a small caption after a value naming where the
+            // value came from: the system's hardware database.
+            ['database', _('from database')],
+            // Translators: a small caption after a value naming where the
+            // value came from: the Linux kernel reports it.
+            ['kernel', _('from kernel')],
+        ]);
+    }
+    return typeof token === 'string' ? _sourceTable.get(token) ?? null : null;
+}
+
 // Number-valued keys whose unit is implicit in the key name. USBee owns
 // user-facing presentation — the unit is appended here, not by the daemon.
 const UNIT_BY_KEY = new Map([
