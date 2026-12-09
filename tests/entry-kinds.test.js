@@ -20,7 +20,7 @@
 import System from 'system';
 import GLib from 'gi://GLib';
 
-import {gateEntries, kindFlags, networkRowParts}
+import {displayRowParts, formatRefresh, gateEntries, kindFlags, networkRowParts}
     from '../usbee@bitcreed.us/src/entry-kinds.js';
 
 let failures = 0;
@@ -384,7 +384,158 @@ print('# entry-kinds — networkRowParts');
     check('a non-boolean carrier gives null', networkRowParts(noCarrier, on)?.carrier === null);
 }
 
+// --- formatRefresh -----------------------------------------------------------
+
+print('# entry-kinds — formatRefresh');
+{
+    check("60 gives '60'", formatRefresh(60) === '60');
+    check("60.0 gives '60'", formatRefresh(60.0) === '60');
+    check("59.951 gives '59.95'", formatRefresh(59.951) === '59.95');
+    check("99.98 gives '99.98'", formatRefresh(99.98) === '99.98');
+    check("143.9 gives '143.9'", formatRefresh(143.9) === '143.9');
+    check("59.999 rounds to '60'", formatRefresh(59.999) === '60');
+    for (const bad of [NaN, -60, 0, '60', undefined, null, Infinity]) {
+        check(`${String(bad)} gives null`, formatRefresh(bad) === null);
+    }
+}
+
+// --- displayRowParts ---------------------------------------------------------
+
+// The ultrawide of the daemon test (usbeehive design spec table lines
+// 1537-1539): EDID top mode 3440x1440 @ 100 Hz, driven at 2560x1440.
+function ultrawide() {
+    return {id: 'drm:card0-DP-1', category: 'display', status: 'connected',
+        headline: 'LS34A650U',
+        sections: {
+            identity: {product: 'LS34A650U'},
+            topology: {via: 'typec:port0'},
+            display: {connector: 'DP-1', connector_type: 'displayport', pnp_id: 'SAM',
+                edid_version: '1.4', max_width_px: 3440, max_height_px: 1440,
+                max_refresh_hz: 100, live_mode_status: 'read', live_width_px: 2560,
+                live_height_px: 1440, live_refresh_hz: 99.98},
+            verdicts: [{family: 'display', code: 'adapter_limit', severity: 'notice',
+                culprit: 'adapter', summary: '',
+                facts: {max_width_px: 3440, max_height_px: 1440, max_refresh_hz: 100,
+                    live_width_px: 2560, live_height_px: 1440, live_refresh_hz: 99.98,
+                    dp_lanes: 2}}],
+        }};
+}
+
+print('# entry-kinds — displayRowParts');
+{
+    const on = flagsFrom(ALL_FEATURES);
+    const p = displayRowParts(ultrawide(), on);
+    check("connector 'DP-1'", p?.connector === 'DP-1');
+    check("connectorType 'displayport'", p?.connectorType === 'displayport');
+    check("pnpId 'SAM'", p?.pnpId === 'SAM');
+    check('maxWidth 3440 and maxHeight 1440', p?.maxWidth === 3440 && p?.maxHeight === 1440);
+    check('maxRefreshHz 100', p?.maxRefreshHz === 100);
+    check("liveModeStatus 'read'", p?.liveModeStatus === 'read');
+    check('liveWidth 2560 and liveHeight 1440', p?.liveWidth === 2560 && p?.liveHeight === 1440);
+    check('liveRefreshHz 99.98', p?.liveRefreshHz === 99.98);
+    check('exactly the ten fields', p !== null && Object.keys(p).length === 10);
+
+    check('null without the display flag',
+        displayRowParts(ultrawide(), flagsWithout('display')) === null);
+    check('null for no flags at all', displayRowParts(ultrawide(), undefined) === null);
+    check('null for an entry with no display section', displayRowParts(plainUsb(), on) === null);
+    const nonObj = ultrawide();
+    nonObj.sections.display = 'DP-1';
+    check('null for a non-object section', displayRowParts(nonObj, on) === null);
+    const arr = ultrawide();
+    arr.sections.display = ['DP-1'];
+    check('null for an array section', displayRowParts(arr, on) === null);
+    check('null for a null device', displayRowParts(null, on) === null);
+
+    const unk = ultrawide();
+    unk.sections.display.connector_type = 'unknown';
+    unk.sections.display.live_mode_status = 'unknown';
+    const u = displayRowParts(unk, on);
+    check("connector_type 'unknown' gives null", u?.connectorType === null);
+    check("live_mode_status 'unknown' gives null", u?.liveModeStatus === null);
+    const odd = ultrawide();
+    odd.sections.display.connector_type = 'thunderbolt_video';
+    odd.sections.display.live_mode_status = 'sleeping';
+    const o = displayRowParts(odd, on);
+    check("an unrecognized connector type 'thunderbolt_video' is kept verbatim",
+        o?.connectorType === 'thunderbolt_video');
+    check("an unrecognized live mode token 'sleeping' is kept verbatim",
+        o?.liveModeStatus === 'sleeping');
+
+    const noDrm = displayRowParts(ultrawide(), flagsWithout('drm'));
+    check('without drm the live width, height and refresh are null',
+        noDrm?.liveWidth === null && noDrm?.liveHeight === null
+        && noDrm?.liveRefreshHz === null);
+    check('without drm liveModeStatus is kept', noDrm?.liveModeStatus === 'read');
+    check('without drm the top mode is kept', noDrm?.maxWidth === 3440);
+
+    for (const bad of [0, -1, 1.5, NaN, Infinity, '3440']) {
+        const s = ultrawide();
+        s.sections.display.max_width_px = bad;
+        s.sections.display.live_height_px = bad;
+        const r = displayRowParts(s, on);
+        check(`pixel count ${String(bad)} gives null`,
+            r?.maxWidth === null && r?.liveHeight === null);
+    }
+    for (const bad of [0, -60, NaN, '60']) {
+        const s = ultrawide();
+        s.sections.display.max_refresh_hz = bad;
+        check(`refresh ${String(bad)} gives null`,
+            displayRowParts(s, on)?.maxRefreshHz === null);
+    }
+    const blank = ultrawide();
+    blank.sections.display.connector = '';
+    blank.sections.display.pnp_id = 7;
+    const b = displayRowParts(blank, on);
+    check('an empty connector and a non-string PnP ID give null',
+        b?.connector === null && b?.pnpId === null);
+}
+
 // --- Structural guards on the gettext consumers ------------------------------
+
+print('# structure: the display text (DSP-01, DSP-03, DSP-04)');
+{
+    const text = readSource('usbee@bitcreed.us/src/verdict-text.js');
+    check('verdict-text.js exports displayVerdictText(verdict)',
+        text.includes('export function displayVerdictText(verdict)'));
+    check('verdict-text.js exports formatMode(width, height, hz)',
+        text.includes('export function formatMode(width, height, hz)'));
+    const fn = between(text, 'export function displayVerdictText(');
+    for (const code of ['fine', 'below_monitor_maximum', 'adapter_limit', 'unknown_mode']) {
+        check(`displayVerdictText has case '${code}':`, fn.includes(`case '${code}':`));
+    }
+    check("displayVerdictText uses _('DisplayPort on %d lanes')",
+        fn.includes("_('DisplayPort on %d lanes')"));
+    check('displayVerdictText falls back to the daemon summary',
+        fn.includes('daemonText(verdict.summary)'));
+    check('no template literal inside _( in displayVerdictText',
+        fn.length > 0 && !/_\(\s*`/.test(fn));
+    check('verdict-text.js still defines no Set', !text.includes('new Set('));
+    check('verdict-text.js still imports no gi module', !/from\s+'gi:/.test(text));
+
+    const popover = readSource('usbee@bitcreed.us/src/popover.js');
+    check('popover.js defines buildDisplayBlock', popover.includes('function buildDisplayBlock'));
+    const menu = between(popover, 'function populateDeviceRowMenu(');
+    check('populateDeviceRowMenu calls buildDisplayBlock(detailBox, device, ctx)',
+        menu.includes('buildDisplayBlock(detailBox, device, ctx)'));
+    check('buildDisplayBlock comes after buildNetworkBlock',
+        menu.indexOf('buildNetworkBlock(') >= 0
+        && menu.indexOf('buildDisplayBlock(') > menu.indexOf('buildNetworkBlock('));
+    const block = between(popover, 'function buildDisplayBlock(');
+    check('buildDisplayBlock reads displayRowParts(device, ctx.kinds)',
+        block.includes('displayRowParts(device, ctx.kinds)'));
+    check('buildDisplayBlock renders the verdict through displayVerdictText(',
+        block.includes('displayVerdictText('));
+    check("buildDisplayBlock reads verdictOf(device, 'display')",
+        block.includes("verdictOf(device, 'display')"));
+    check('buildDisplayBlock never paints the display rows amber',
+        block.length > 0 && !block.includes('usbee-detail-warning'));
+    check('buildDisplayBlock adds no markup',
+        block.length > 0 && !block.includes('use_markup') && !block.includes('set_markup'));
+    check('no template literal inside _( in buildDisplayBlock',
+        block.length > 0 && !/_\(\s*`/.test(block));
+}
+
 
 print('# structure: entry-kinds.js and its consumers');
 {
