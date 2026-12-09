@@ -58,19 +58,25 @@ jobs:
 
       # Every tests/*.test.js runs here, so every one must be CI-safe: it
       # imports only gi:// modules and the bare-gjs-loadable src/ modules.
-      # Those are the zero-import modules src/daemon-status.js,
-      # src/property-policy.js, src/link-verdict.js, src/notify-policy.js and
-      # src/wire-unpack.js; the gi-only src/service-probe.js, whose
-      # filesystem probes run anywhere and whose D-Bus surface is guarded
-      # structurally rather than exercised (no systemd user manager on a CI
-      # runner); and src/dbus-client.js, which imports only gi:// modules and
-      # daemon-status.js. Anything importing the gnome-shell extension
-      # resource URI (resource:///org/gnome/shell/extensions/extension.js —
-      # device-store.js, popover.js, notifier.js and friends, for gettext)
+      # Those are the zero-import modules src/charging-policy.js,
+      # src/daemon-status.js, src/notify-policy.js, src/property-policy.js,
+      # src/renumber-coalescer.js and src/wire-unpack.js; the modules that
+      # import only those, src/link-verdict.js, src/store-mutations.js and
+      # src/tile-policy.js, and src/entry-kinds.js on top of
+      # charging-policy.js and link-verdict.js; the gi-only
+      # src/device-icon.js, src/signal-registry.js and src/service-probe.js
+      # (the last one's filesystem probes run anywhere, and its D-Bus
+      # surface is guarded structurally rather than exercised: no systemd
+      # user manager on a CI runner); and src/dbus-client.js, which imports
+      # only gi:// modules plus the zero-import daemon-status.js,
+      # wire-unpack.js, notify-policy.js and renumber-coalescer.js. Anything
+      # importing the gnome-shell extension resource URI
+      # (resource:///org/gnome/shell/extensions/extension.js — device-store.js,
+      # popover.js, notifier.js, verdict-text.js and friends, for gettext)
       # can ONLY run inside gnome-shell, so those files are covered by
       # source-level structural guards inside these suites instead. That is
       # also why the verdict, containment and notification logic lives in
-      # the zero-import modules.
+      # the bare-gjs-loadable modules.
       #
       # The glob picks up a new CI-safe test file with no edit here, so
       # parallel plans can add test files without sharing this workflow.

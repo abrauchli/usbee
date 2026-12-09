@@ -17,6 +17,22 @@ unrelated.
 - **A notification when the laptop runs on battery with a charger plugged
   in.** Muting it silences charging warnings for that port, since mutes are
   per port and kind of warning.
+- **USB Ethernet adapters show their own link.** An adapter's details show
+  its network rate and duplex, "No link" when no cable is connected, and
+  any receive or transmit errors. When the USB link caps the network rate,
+  or the network runs below what the adapter supports, the row says so.
+- **Monitors appear in the list.** Each monitor shows its connector, its
+  PnP ID, the top mode it supports and the mode it runs at, and says when it
+  runs below its top mode or an adapter limits it, with the number of
+  DisplayPort lanes in use.
+- **Thunderbolt docks and host-to-host links appear in the list.** They
+  show the Thunderbolt generation and class.
+- **Devices behind a USB-C port or Thunderbolt dock are listed under it.**
+  A dock, the devices behind it and a monitor on that port follow the port,
+  indented, and the whole group moves up when any of them has an issue.
+- **A monitor or dock that re-enumerates no longer raises an unplug and a
+  plug notification.** When it comes back under a new connector or route
+  within moments, USBee treats it as the same device.
 
 ### Changed
 
@@ -54,6 +70,15 @@ unrelated.
 - **Ports without USB Power Delivery say so.** They show "USB default
   power", "1.5 A" or "3.0 A" instead of a contract row, with no PD revision
   row.
+- **Every data-link finding and the full cable trust state are worded by
+  USBee.** Host, device, hub and cable limits, a degraded or unauthorized
+  link and a host-to-host link each read as their own sentence, on the port
+  and on the device that carries the finding. The cable trust row states the
+  cable's trust state, names all nine kinds of unusual cable data, and
+  flags a cable whose power claim contradicts itself.
+- **Rows appear only for what the running usbeehive reports.** Network,
+  monitor and Thunderbolt rows, and their findings, show only when the
+  daemon lists them in its features.
 
 ### Removed
 
