@@ -191,7 +191,7 @@ These are the inferred decisions from the plan objective, applied as written in 
 None.
 
 ## Phase UAT List (needs a Shell restart or hardware)
-- A Type-C port with an e-marked cable and a PD charger: "e-marker claim" on the cable rows, "charger claim" on the Charger PDOs header (and on the charger max power when there is no PDO list), and "negotiated" on the PD contract.
+- A Type-C port with an e-marked cable and a PD charger: "e-marker claim" on the cable rows, "charger claim" on the Charger PDOs header, and "negotiated" on the PD contract.
 - A USB device: "negotiated" on its Link row, still in its verdict color, and "from descriptor" on Capability. No caption on a Link row that reads "below the X this device needs".
 - A monitor: captions on PnP ID, Top mode and Live mode, none on Connector. An Ethernet adapter: "negotiated" on a plain Ethernet row, none on "No link" or on a row with a verdict clause, and "measured" on Errors.
 - How the caption looks next to a value that wraps to several lines.

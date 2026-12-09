@@ -41,8 +41,8 @@ unrelated.
   has counted any. A count of zero appears only with technical details on.
 - **Small captions saying where a value came from.** When usbeehive lists
   source labels, a detail value carries a dim caption after it: "e-marker
-  claim" on cable ratings, "charger claim" on a charger's advertised power
-  and its PDO list, "negotiated" on the PD contract and the link speed, and
+  claim" on cable ratings, "charger claim" on a charger's PDO list,
+  "negotiated" on the PD contract and the link speed, and
   "measured", "from descriptor", "from database" or "from kernel"
   elsewhere. A rating the cable only claims no longer reads as a
   measurement. Values whose source USBee does not recognize carry no
