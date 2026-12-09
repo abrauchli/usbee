@@ -833,10 +833,21 @@ export const DBusClient = GObject.registerClass({
     // the root's post-refetch classification, through the renumber
     // coalescer for a display or Thunderbolt root (KIND-02). Bails when the
     // daemon left meanwhile.
+    //
+    // The snapshot awaited is the newest one: a newer generation that starts
+    // another ListDevices while this one is in flight makes this reply stale,
+    // and _snapshotImmediate drops it without touching the store. Toasting
+    // then would read a store that lacks the added root and skip the
+    // coalescer, so wait again until no newer snapshot replaced the one
+    // awaited (CR-02).
     async _toastAdded(rootId, pairs) {
         const lifecycle = this._lifecycle;
-        await this._pendingSnapshot;
-        if (this._proxy === null || lifecycle !== this._lifecycle) return;
+        let pending;
+        do {
+            pending = this._pendingSnapshot;
+            await pending;
+            if (this._proxy === null || lifecycle !== this._lifecycle) return;
+        } while (pending !== this._pendingSnapshot);
         const entry = this._rootIdentity(rootId);
         const info = this._rootInfo(rootId);
         if (RENUMBER_CATEGORIES.has(entry?.category))

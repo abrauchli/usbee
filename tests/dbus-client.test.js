@@ -918,7 +918,11 @@ print('# an added that lands before its removed pairs the same way (D-15)');
     proxy._emit('DevicesChanged', devicesChanged(5, 'removed', 'drm:card1-DP-3',
         [['drm:card1-DP-3', 'DELL U2720Q']], {notable: ['b', true]}));
     check('the removed of the batch is held first', fake.live.length === 1);
+    // Each D-Bus reply is its own main-loop dispatch in gnome-shell, and
+    // promise jobs drain between them: flush after the stale reply alone.
     proxy.pendingLists.shift()([[]], null);                       // stale (4)
+    await flush();
+    check('the stale reply alone toasts nothing', notifier.deviceChangeCalls.length === 0);
     proxy.pendingLists.shift()([[displayTuple('drm:card1-DP-5')]], null);
     await flush();
     check('the batch pairs too: no toast, a second move',
@@ -943,7 +947,8 @@ print('# a Thunderbolt dock renumbering pairs on vendor and product (KIND-02)');
         [['tb:0-301', 'TB3 Dock']], {notable: ['b', true]}));
     proxy._emit('DevicesChanged', devicesChanged(3, 'added', 'tb:0-501',
         [['tb:0-501', 'TB3 Dock']], {notable: ['b', true]}));
-    proxy.pendingLists.shift()([[]], null);
+    proxy.pendingLists.shift()([[]], null);                       // stale (2)
+    await flush();
     proxy.pendingLists.shift()([[tb('tb:0-501', '501')]], null);
     await flush();
     check('no toast for the renumbered dock', notifier.deviceChangeCalls.length === 0);
