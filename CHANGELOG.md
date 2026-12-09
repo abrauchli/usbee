@@ -33,8 +33,26 @@ unrelated.
 - **A monitor or dock that re-enumerates no longer raises an unplug and a
   plug notification.** When it comes back under a new connector or route
   within moments, USBee treats it as the same device.
+- **A notification when a hub port reports an over-current fault.** It
+  names the port or device and how many over-current events the port
+  counted. Muting it silences fault warnings for that device, and the
+  preferences list shows the mute as "Fault warnings muted".
+- **An "Over-current events" row in a device's details** when its hub port
+  has counted any. A count of zero appears only with technical details on.
+- **Small captions saying where a value came from.** When usbeehive lists
+  source labels, a detail value carries a dim caption after it: "e-marker
+  claim" on cable ratings, "charger claim" on a charger's advertised power
+  and its PDO list, "negotiated" on the PD contract and the link speed, and
+  "measured", "from descriptor", "from database" or "from kernel"
+  elsewhere. A rating the cable only claims no longer reads as a
+  measurement. Values whose source USBee does not recognize carry no
+  caption.
 
 ### Changed
+
+- **The popover header counts every listed row.** It reads "N devices"
+  when monitors or Thunderbolt docks are listed and "N USB devices"
+  otherwise.
 
 - **USBee now requires usbeehive 0.13.0 or later.** It talks to the
   daemon's new `org.usbeehive.Devices6` interface and nothing older. With
