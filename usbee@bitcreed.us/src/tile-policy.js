@@ -14,17 +14,22 @@
 // gettext strings and must not re-derive any of them.
 //
 // Absence means unknown (consumer spec section 2 item 11). Every numeric
-// read checks `typeof value === 'number'`; a missing power figure becomes a
-// null wattage, which formatWatts renders as the em-dash, never as 0 W.
+// read goes through num(), which keeps only finite numbers of 0 or more; a
+// missing or invalid power figure becomes a null wattage, which formatWatts
+// renders as the em-dash, never as 0 W.
 // Power figures are read through trustedPower (CHG-04): a figure the daemon
 // distrusts is unknown, so it becomes a null wattage too.
 
 import {CALM_BATTERY_CODES, nonPdPowerMode, trustedPower} from './charging-policy.js';
 import {verdictOf} from './wire-unpack.js';
 
-// A number from the wire, or null when the key is absent or not a number.
+// A finite, non-negative number from the wire, else null: an absent key, a
+// non-number, NaN, an infinity or a negative value is unknown, as in
+// verdict-text.js numberFact. Every power figure and port number arrives in
+// an a{sv}, so the daemon picks the type and a d variant can carry NaN.
 function num(value) {
-    return typeof value === 'number' ? value : null;
+    return typeof value === 'number' && Number.isFinite(value) && value >= 0
+        ? value : null;
 }
 
 // The larger of the present values, or null when none is present.

@@ -375,6 +375,31 @@ print('# non-PD current level (CHG-05)');
     }
 }
 
+print('# invalid wire numbers are unknown (WR-02)');
+{
+    for (const [label, value] of [['NaN', NaN], ['-1', -1], ['Infinity', Infinity]]) {
+        const p = port(0, 'charging', {role: 'sink', requested_mw: value},
+            {typec: {port_number: 0, power_op_mode: 'typec_1_5a'}});
+        const t = deriveChargingTier([p]);
+        check(`requested_mw ${label} gives watts null`, t?.watts === null);
+        check(`requested_mw ${label} keeps nonPdMode typec_1_5a`, t?.nonPdMode === 'typec_1_5a');
+    }
+
+    const negReq = port(0, 'charging', {role: 'sink', requested_mw: -5000, contract_mw: 65000});
+    check('a negative requested_mw is not sinkLimited',
+        deriveChargingTier([negReq])?.sinkLimited === false);
+
+    const nanPort = port(0, 'charging', {role: 'sink', requested_mw: NaN});
+    const good = port(1, 'charging', {role: 'sink', requested_mw: 45000});
+    check('a NaN wattage sorts after a known one',
+        deriveChargingTier([nanPort, good])?.device === good);
+
+    const issue = port(1, 'charging', {requested_mw: NaN, sourcing_mw: -1},
+        {verdicts: [verdict('charging', 'cable_limit', 'warning')]});
+    check('a charging_issue with NaN and negative figures has watts null',
+        deriveChargingTier([issue])?.watts === null);
+}
+
 // --- Forward compat ---------------------------------------------------------
 
 print('# unknown tokens and missing sections fall through');
