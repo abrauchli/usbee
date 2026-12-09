@@ -219,6 +219,9 @@ export const KNOWN_KEYS = new Set([
     'link.host_max_mbps',
     'link.cable_max_mbps',
     'typec.dp_lanes',
+    // Phase 8 (FLT-02): hub port over-current events since connect. A zero
+    // count drops to the technical tier, see ZERO_IS_TECH_KEYS.
+    'kernel.over_current_count',
     ...GATED_KEYS,
     ...DEDICATED_KEYS,
     ...HIDDEN_KEYS,
@@ -237,6 +240,32 @@ export function propertyTier(key) {
     // The reversal: an unrecognised key is technical by default.
     if (!KNOWN_KEYS.has(key)) return 'tech';
     return 'default';
+}
+
+/**
+ * Default-tier count keys whose 0 is the normal state. The daemon publishes
+ * `kernel.over_current_count` with value 0 on every USB device whose hub
+ * port has a readable counter, which is essentially every USB device
+ * (Phase 8 RESEARCH F4). A zero row therefore belongs with the technical
+ * details and a non-zero count in the default panel. An absent key gives no
+ * pair and so no row at all.
+ */
+export const ZERO_IS_TECH_KEYS = new Set(['kernel.over_current_count']);
+
+/**
+ * Which tier a (`section.key`, value) pair belongs to: propertyTier(key),
+ * except 'tech' for a default-tier key in ZERO_IS_TECH_KEYS whose value is
+ * exactly 0 (FLT-02, D-03a). Every other key keeps its key-only tier.
+ *
+ * @param {string} key  A Devices6 `section.key` string.
+ * @param {*} value     The unpacked value.
+ * @returns {'hidden'|'dedicated'|'tech'|'default'}
+ */
+export function propertyTierFor(key, value) {
+    const tier = propertyTier(key);
+    if (tier === 'default' && ZERO_IS_TECH_KEYS.has(key) && value === 0)
+        return 'tech';
+    return tier;
 }
 
 /**

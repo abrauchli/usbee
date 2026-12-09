@@ -138,6 +138,9 @@ const LABEL_SPECS = [
     // Translators: whether the Thunderbolt device has been authorized to
     // connect.
     ['link.authorized',          () => _('Authorized')],
+    // Translators: row label; how many over-current events the device's hub
+    // port reported since the device was connected.
+    ['kernel.over_current_count', () => _('Over-current events')],
 ];
 
 // Every key this build can label. Compared against property-policy.js's

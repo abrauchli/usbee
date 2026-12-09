@@ -23,8 +23,8 @@ import GLib from 'gi://GLib';
 
 import {
     DEDICATED_KEYS, GATED_KEYS, HIDDEN_KEYS, KNOWN_KEYS, TRUE_ONLY_KEYS,
-    formatTypedValue, isTechnicalKey, propertyTier, shouldRenderProperty,
-    shouldRenderPropertyValue,
+    ZERO_IS_TECH_KEYS, formatTypedValue, isTechnicalKey, propertyTier,
+    propertyTierFor, shouldRenderProperty, shouldRenderPropertyValue,
 } from '../usbee@bitcreed.us/src/property-policy.js';
 
 let failures = 0;
@@ -50,12 +50,14 @@ print('# property-policy — unknown keys are contained, never dropped');
     // The regression this whole tier exists to prevent: an unmodified
     // extension printing a pile of raw section.key rows the day the daemon
     // publishes a key this build does not know.
+    // A key no daemon publishes, so it stays unknown however the known set
+    // grows (Phase 8 made kernel.over_current_count known).
     check('an unknown key is technical',
-        propertyTier('kernel.over_current_count') === 'tech');
+        propertyTier('kernel.future_counter') === 'tech');
     check('an unknown key is hidden by default',
-        shouldRenderProperty('kernel.over_current_count', false) === false);
+        shouldRenderProperty('kernel.future_counter', false) === false);
     check('an unknown key IS reachable with the toggle on',
-        shouldRenderProperty('kernel.over_current_count', true) === true);
+        shouldRenderProperty('kernel.future_counter', true) === true);
     check('an unknown section is technical too',
         propertyTier('some_future_section.some_key') === 'tech');
 
@@ -300,6 +302,48 @@ print('# link.bos_suppressed renders only for true (WR-02)');
     const body = start < 0 ? '' : src.slice(start, src.indexOf('\n}\n', start));
     check('buildPropertyLoop filters on shouldRenderPropertyValue(key, value)',
         body.includes('shouldRenderPropertyValue(key, value)'));
+}
+
+// --- Phase 8: the over-current count (FLT-02) -------------------------------
+
+print('# kernel.over_current_count (FLT-02)');
+{
+    const k = 'kernel.over_current_count';
+    check('KNOWN_KEYS holds kernel.over_current_count', KNOWN_KEYS.has(k));
+    check('its key-only tier is default', propertyTier(k) === 'default');
+    check('a count of 3 is default tier', propertyTierFor(k, 3) === 'default');
+    check('a count of 1 is default tier', propertyTierFor(k, 1) === 'default');
+    check('a count of 0 is technical tier', propertyTierFor(k, 0) === 'tech');
+    check('a zero cable power stays default tier (not a ZERO_IS_TECH key)',
+        propertyTierFor('cable.max_power_mw', 0) === 'default');
+    check('identity.serial stays technical whatever its value',
+        propertyTierFor('identity.serial', 5) === 'tech');
+    check('an unknown counter at 0 stays technical',
+        propertyTierFor('kernel.future_counter', 0) === 'tech');
+    check('kernel.reenumeration_count stays technical (D-03)',
+        propertyTierFor('kernel.reenumeration_count', 0) === 'tech'
+        && propertyTier('kernel.reenumeration_count') === 'tech');
+    for (const key of ZERO_IS_TECH_KEYS) {
+        check(`ZERO_IS_TECH_KEYS member ${key} is a known default-tier key`,
+            KNOWN_KEYS.has(key) && propertyTier(key) === 'default');
+    }
+
+    // popover.js cannot load under bare gjs; guard its property loop as text.
+    const src = readSource('usbee@bitcreed.us/src/popover.js');
+    const start = src.indexOf('function buildPropertyLoop(');
+    const loop = start < 0 ? '' : src.slice(start, src.indexOf('\n}\n', start));
+    check('buildPropertyLoop decides the tier per pair: propertyTierFor(key, value)',
+        loop.includes('propertyTierFor(key, value)'));
+    check('buildPropertyLoop drops a technical-tier pair while technical details are off',
+        loop.includes("(ctx.showTech || propertyTierFor(key, value) !== 'tech')"));
+    check('buildPropertyLoop still filters on shouldRenderProperty(key, ctx.showTech)',
+        loop.includes('shouldRenderProperty(key, ctx.showTech)'));
+    check('the technical list filters on the per-pair tier',
+        loop.includes("([key, value]) => propertyTierFor(key, value) === 'tech'"));
+    check('popover.js no longer uses the key-only technical helper',
+        !src.includes('isTechnicalKey'));
+    check('property-policy.js stays import-free',
+        !/^import/m.test(readSource('usbee@bitcreed.us/src/property-policy.js')));
 }
 
 // --- Phase 7 keys (KIND-01, D-04, D-07, D-11) -------------------------------

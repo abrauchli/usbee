@@ -34,7 +34,7 @@ import {formatValueForKey, labelForKey} from './label-table.js';
 import {dataLinkForPort, deriveAltMode, deriveHubInfo, deriveLinkInfo,
     deriveTopologyInfo, formatRate, isBuiltInDevice, maxPdoIndex,
     resolveHeadline, usbIdRowText, verdictStyleClass} from './link-verdict.js';
-import {isTechnicalKey, shouldRenderProperty, shouldRenderPropertyValue}
+import {propertyTierFor, shouldRenderProperty, shouldRenderPropertyValue}
     from './property-policy.js';
 import {cableTrustVerdictText, chargingRowText, dataLinkRowText,
     dataRateCulpritText, displayVerdictText, formatMode, networkLinkRowText,
@@ -1546,6 +1546,12 @@ function buildTopologyCaptions(detailBox, device, ctx) {
  * (`link.bos_suppressed`) renders only for `true`: every USB entry carries
  * it, and a "false" row would read as "no capability".
  *
+ * The tier is decided per pair, not per key, through propertyTierFor(): a
+ * `kernel.over_current_count` of 0 (published on essentially every USB
+ * device) is technical, so it shows only under technical details, while a
+ * non-zero count renders in the default panel (FLT-02, D-03a). An absent
+ * key gives no pair and no row. Every other key keeps its key-only tier.
+ *
  * @param {St.BoxLayout} detailBox
  * @param {object} device
  * @param {object} ctx  buildRenderContext() result.
@@ -1560,16 +1566,17 @@ function buildPropertyLoop(detailBox, device, ctx) {
         && !(nonPdMode !== null
             && (key === 'typec.power_op_mode' || key === 'typec.pd_revision'))
         && shouldRenderPropertyValue(key, value)
-        && shouldRenderProperty(key, ctx.showTech));
+        && shouldRenderProperty(key, ctx.showTech)
+        && (ctx.showTech || propertyTierFor(key, value) !== 'tech'));
 
     for (const [key, value] of pairs) {
-        if (isTechnicalKey(key)) continue;
+        if (propertyTierFor(key, value) === 'tech') continue;
         detailBox.add_child(buildPropertyRow(
             labelForKey(key), formatValueForKey(key, value), device.category));
     }
 
     if (!ctx.showTech) return;
-    const technical = pairs.filter(([key]) => isTechnicalKey(key));
+    const technical = pairs.filter(([key, value]) => propertyTierFor(key, value) === 'tech');
     if (technical.length === 0) return;
 
     // A thin separator above the first technical row.
