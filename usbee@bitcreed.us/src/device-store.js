@@ -72,6 +72,75 @@ export function formatAmps(ma) {
 }
 
 /**
+ * The tile subtitle under "Battery" for a calm battery code (CHG-02). The
+ * code decision is tile-policy.js's (CALM_BATTERY_CODES); this only maps it
+ * to a string. The msgids are identical to the verdict-text.js row values,
+ * so xgettext merges them; this module cannot import verdict-text.js, which
+ * imports formatWatts from here.
+ *
+ * @param {?string} code  A charging verdict code.
+ * @returns {string}  The state label, or the em-dash for any other code.
+ */
+function batteryStateLabel(code) {
+    switch (code) {
+    case 'battery_full':
+        // Translators: Tile subtitle under "Battery" when the battery is full.
+        return _('Full');
+    case 'charge_limit_reached':
+        // Translators: Tile subtitle under "Battery", and a port row value:
+        // the battery stopped charging at its configured charge limit.
+        return _('Charge limit reached');
+    case 'charge_paused':
+        // Translators: Tile subtitle under "Battery", and a port row value:
+        // charging paused between the charge thresholds.
+        return _('Charging paused');
+    case 'firmware_charge_limit':
+        // Translators: Tile subtitle under "Battery", and a port row value:
+        // firmware (e.g. a battery-saver mode) caps the charge.
+        return _('Charge limited by firmware');
+    case 'charging_on_hold':
+        // Translators: Tile subtitle under "Battery", and a port row value:
+        // the battery's charge behavior setting holds charging.
+        return _('Charging on hold');
+    case 'not_charging':
+        // Translators: Tile subtitle under "Battery", and a port row value:
+        // the battery is not charging and no setting explains it.
+        return _('Not charging');
+    default:
+        return _('—');
+    }
+}
+
+/**
+ * The tile subtitle for a port without USB Power Delivery (CHG-05), under
+ * the charging direction word. The msgids are identical to label-table.js's
+ * typec.power_op_mode values, so xgettext merges them.
+ *
+ * @param {?string} token  A non-PD typec.power_op_mode token from
+ *   tile-policy.js (nonPdMode), or null.
+ * @returns {?string}  The current level, or null for any other token.
+ */
+function nonPdModeLabel(token) {
+    switch (token) {
+    case 'default':
+        // Translators: Tile subtitle under the charging direction word, and
+        // the "Power mode" row value: the port supplies USB default power
+        // (no USB Power Delivery).
+        return _('USB default power');
+    case 'typec_1_5a':
+        // Translators: Tile subtitle under the charging direction word, and
+        // the "Power mode" row value: the Type-C 1.5 A current level.
+        return _('1.5 A');
+    case 'typec_3_0a':
+        // Translators: Tile subtitle under the charging direction word, and
+        // the "Power mode" row value: the Type-C 3.0 A current level.
+        return _('3.0 A');
+    default:
+        return null;
+    }
+}
+
+/**
  * Derive the tile title + subtitle (two-line pill) from the current device list.
  * Implements CONTEXT.md D-09 / UI-SPEC #copywriting Tier 1-4 in the post-04-02
  * polish shape where the top line carries the *kind* of fact ("Charging",
@@ -99,17 +168,39 @@ export function deriveTileText(devices) {
     // and was already Tier 1. Only a warning verdict qualifies — never a
     // notice or info one, which is informational (BOS spec section 6).
     //
+    // A charging warning with code on_battery_with_charger (CHG-03) is its
+    // own tier, `on_battery`: the laptop runs on battery although a charger
+    // is plugged in, so the tile shows no wattage at all.
+    //
+    // --- Battery tier: a calm battery state (CHG-02) ---
+    // A full, limited, paused or held battery reads "Battery" over its state
+    // instead of a low wattage ("up to 7 W" while charging is paused). Its
+    // codes are info or notice, so it never outranks a warning above.
+    //
     // --- Tier 1: Active USB-C charging-or-sourcing port ---
     // DISP-03 / UX-3: Sourcing widens the Tier-1 filter but does NOT
     // trigger issue-first sort (hasIssue keys off warning verdicts only).
+    // Wattages are read through trustedPower (CHG-04): a figure the daemon
+    // distrusts is a null wattage. A port without USB PD and no wattage
+    // shows its current level ("USB default power", "1.5 A", "3.0 A",
+    // CHG-05) instead of the em-dash.
     //
-    // Every token decision for both tiers (verdict severities, category and
+    // Every token decision for these tiers (verdict severities, category and
     // status tokens, the power role, which power key to read, the ranking)
     // lives in tile-policy.js, which loads under bare gjs and is unit-tested
     // in tests/device-readers.test.js. This block only maps its result to
     // gettext strings. A null wattage means the daemon published no figure;
     // formatWatts renders it as the em-dash placeholder, never as 0 W.
     const tier = deriveChargingTier(devices);
+    if (tier?.tier === 'on_battery') {
+        return {
+            // Translators: Tile title when a charger is plugged in but the
+            // laptop runs on battery.
+            title: _('On battery'),
+            // Translators: Tile subtitle under "On battery".
+            subtitle: _('charger connected'),
+        };
+    }
     if (tier?.tier === 'charging_issue') {
         return tier.watts > 0
             ? {
@@ -127,25 +218,39 @@ export function deriveTileText(devices) {
             subtitle: tier.device.headline || tier.device.id || '',
         };
     }
+    if (tier?.tier === 'battery') {
+        return {
+            // Translators: Tile title over a calm battery state such as
+            // "Charging paused" or "Charge limit reached".
+            title: _('Battery'),
+            subtitle: batteryStateLabel(tier.code),
+        };
+    }
     if (tier?.tier === 'power') {
+        // A non-PD port with no wattage names its current level instead.
+        const nonPd = tier.watts === null ? nonPdModeLabel(tier.nonPdMode) : null;
         if (tier.direction === 'sink') {
-            return {
-                title: _('Charging'),
-                subtitle: tier.sinkLimited
-                    // Translators: Tile subtitle when the sink requests less
-                    // than its PD contract allows (e.g. a battery charge
-                    // limit); %s is a formatted wattage like "15 W".
-                    ? _('up to %s').format(formatWatts(tier.watts))
-                    : formatWatts(tier.watts),
-            };
+            let subtitle;
+            if (nonPd !== null)
+                subtitle = nonPd;
+            else if (tier.sinkLimited)
+                // Translators: Tile subtitle when the sink requests less
+                // than its PD contract allows (e.g. a battery charge
+                // limit); %s is a formatted wattage like "15 W".
+                subtitle = _('up to %s').format(formatWatts(tier.watts));
+            else
+                subtitle = formatWatts(tier.watts);
+            return {title: _('Charging'), subtitle};
         }
         if (tier.direction === 'source')
-            return {title: _('Powering'), subtitle: formatWatts(tier.watts)};
+            return {title: _('Powering'), subtitle: nonPd ?? formatWatts(tier.watts)};
         // Unknown direction — still Tier 1 (charging port is user's focus)
-        return {
-            title: _('USB-C'),
-            subtitle: tier.watts > 0 ? formatWatts(tier.watts) : _('charging'),
-        };
+        let subtitle;
+        if (nonPd !== null)
+            subtitle = nonPd;
+        else
+            subtitle = tier.watts > 0 ? formatWatts(tier.watts) : _('charging');
+        return {title: _('USB-C'), subtitle};
     }
 
     // --- Tier 2: Maximum link capability, qualified by what it is reaching ---

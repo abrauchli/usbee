@@ -2,8 +2,9 @@
 // src/charging-policy.js
 //
 // The token and number decisions behind the popover's battery block (Phase 6,
-// CHG-01) and, later, the charging tiers, over Devices6 entries as
-// src/wire-unpack.js leaves them.
+// CHG-01), the charging code sets the tile and the verdict text share
+// (CHG-02, CHG-03), contract trust (CHG-04) and non-PD detection (CHG-05),
+// over Devices6 entries as src/wire-unpack.js leaves them.
 //
 // Why a separate module: popover.js, label-table.js and device-store.js
 // import gnome-shell's extension resource for gettext, so they cannot load
@@ -117,4 +118,93 @@ export function batteryPortIds(devices, batteryFeature) {
             ids.push(device.id);
     }
     return ids;
+}
+
+/**
+ * The `charging` verdict codes the tile treats as calm battery states
+ * (design spec table 7.2): the battery explains why little or no power
+ * flows, so the tile names the state instead of a low wattage. Severity
+ * stays the daemon's: all six are `info` except `charging_on_hold`
+ * (`notice`), and none can outrank a warning. `on_battery_with_charger`
+ * (a warning) and `charger_held_back` (a cable notice) are not calm.
+ *
+ * @type {Set<string>}
+ */
+export const CALM_BATTERY_CODES = new Set([
+    'battery_full',
+    'charge_limit_reached',
+    'charge_paused',
+    'firmware_charge_limit',
+    'charging_on_hold',
+    'not_charging',
+]);
+
+/**
+ * Every `charging` verdict code verdict-text.js renders from `code` and
+ * `facts`. For these the daemon's `summary` and `detail` are never shown;
+ * any other code falls back to them verbatim. verdict-text.js imports this
+ * set so the list cannot drift from its switch.
+ *
+ * @type {Set<string>}
+ */
+export const KNOWN_CHARGING_CODES = new Set([
+    'cable_limit',
+    'cable_no_emarker',
+    'device_limit',
+    'sink_limit',
+    'fine',
+    ...CALM_BATTERY_CODES,
+    'on_battery_with_charger',
+    'charger_held_back',
+]);
+
+/**
+ * The `typec.power_op_mode` tokens of a port without USB Power Delivery
+ * (design spec table 4.17): the partner draws USB default power or a Type-C
+ * current level, with no PD contract.
+ *
+ * @type {Set<string>}
+ */
+export const NON_PD_POWER_MODES = new Set(['default', 'typec_1_5a', 'typec_3_0a']);
+
+/**
+ * The non-PD power mode of a Type-C port, when it has one.
+ *
+ * @param {*} device  An unpacked store entry.
+ * @returns {?string}  The `typec.power_op_mode` token when the entry is a
+ *   `typec_port` and the token is in NON_PD_POWER_MODES; null for
+ *   `usb_power_delivery`, `unknown`, an unrecognized token, an absent key or
+ *   any other entry. Never throws.
+ */
+export function nonPdPowerMode(device) {
+    if (device === null || typeof device !== 'object') return null;
+    if (device.category !== 'typec_port') return null;
+    const mode = device.sections?.typec?.power_op_mode;
+    return typeof mode === 'string' && NON_PD_POWER_MODES.has(mode) ? mode : null;
+}
+
+/**
+ * The `power` section with the operating-point figures the daemon distrusts
+ * removed (CHG-04).
+ *
+ * When `power.contract_trusted` is exactly `false`, usbeehive says its UCSI
+ * reading is unreliable: `requested_mw`, `contract_mv` and `requested_ma`
+ * are unknown, and are stripped even if a daemon sent them. An absent
+ * `contract_trusted` (no UCSI supply) is unknown, not false, and keeps what
+ * the daemon sent (CONTEXT "UCSI trust and no-PD"). Every other key,
+ * `contract_trusted` itself included, passes through.
+ *
+ * @param {*} power  The entry's `power` section.
+ * @returns {object}  A new object when keys are stripped, else the input
+ *   itself (never modified); `{}` for null, non-objects and arrays.
+ */
+export function trustedPower(power) {
+    if (power === null || typeof power !== 'object' || Array.isArray(power))
+        return {};
+    if (power.contract_trusted !== false) return power;
+    const out = {...power};
+    delete out.requested_mw;
+    delete out.contract_mv;
+    delete out.requested_ma;
+    return out;
 }
