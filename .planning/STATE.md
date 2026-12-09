@@ -5,16 +5,16 @@ milestone_name: Devices6 (in progress)
 current_phase: 7
 current_phase_name: New entry kinds
 status: executing
-stopped_at: Completed 07-02-PLAN.md
-last_updated: "2026-12-09T03:08:12.201Z"
-last_activity: 2026-12-08
+stopped_at: Completed 07-03-PLAN.md
+last_updated: "2026-12-09T03:16:18.936Z"
+last_activity: 2026-12-09
 last_activity_desc: Phase 6 execution started
-state_head: dd314652a6cfb16292bb5c78fd019fb129fb315e
+state_head: 4c1e935e88adffdd3bfbe600d387091e4156f25a
 progress:
   total_phases: 4
   completed_phases: 0
   total_plans: 13
-  completed_plans: 11
+  completed_plans: 12
   percent: 0
 ---
 
@@ -33,9 +33,9 @@ progress:
 ## Current Position
 
 Phase: 7 (New entry kinds) — EXECUTING
-Plan: 3 of 4 (07-01, 07-02 complete)
-Status: Executing
-Last activity: 2026-12-09 — Completed 07-02 (renumber coalescing, KIND-02)
+Plan: 4 of 4 (07-01, 07-02, 07-03 complete)
+Status: Ready to execute
+Last activity: 2026-12-09 — Completed 07-03 (display and Thunderbolt rows, icons; DSP-01, DSP-03, DSP-04, TB-01)
 
 Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 
@@ -65,6 +65,7 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 | Phase 06 P02 | 5min | 3 tasks | 13 files |
 | Phase 7 P01 | 9min | 3 tasks | 10 files |
 | Phase 7 P02 | 6min | 2 tasks | 7 files |
+| Phase 7 P03 | 6min | 3 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -114,8 +115,8 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 
 ## Session Continuity
 
-**Last session:** 2026-12-09T03:08:11.918Z
-**Stopped at:** Completed 07-02-PLAN.md
+**Last session:** 2026-12-09T03:16:18.644Z
+**Stopped at:** Completed 07-03-PLAN.md
 **Resume file:** None
 
 ### Latest Session
@@ -244,6 +245,10 @@ Consumer spec section 10 steps 1-10 give the dependency order for the plans insi
 - [Phase 7]: 07-02 onEntriesRemoved stays immediate for held removed events; open notifications and mutes move via onDevicesReconnected on a pair (inferred)
 - [Phase 7]: 07-02 a removed root missing from the pre-refetch store, or a same-kind re-offer, toasts at once (inferred)
 - [Phase 7]: 07-02 the renumber hold is dbus-client's only GLib timeout, registered with the SignalRegistry; vanish clears every hold
+- [Phase 7]: 07-03: Display verdict renders as a neutral Display row plus a Detail row for the DisplayPort lane count; never amber (inferred)
+- [Phase 7]: 07-03: thunderbolt-symbolic SVG bundled in icons/ and BUNDLED_ICONS for GNOME 46 (RESEARCH A1, inferred)
+- [Phase 7]: 07-03: Thunderbolt entries never win the USB nGbps tile and get no USB ID row (RESEARCH A3, inferred)
+- [Phase 7]: 07-03: Mode format '3840x2160 @ 60 Hz', refresh at most two decimals; 'DisplayPort on 1 lane' singular msgid (inferred)
 
 ## Deferred Verification
 

@@ -131,7 +131,7 @@ Plans:
   3. A monitor (`drm:` entry) shows its connector, connector type, PnP id, EDID top mode, live mode and live-mode status (plus DisplayPort lane count where the Type-C port reports it), sits under the Type-C port or dock it hangs off, and unknown connector types, modes or display verdict codes render neutrally or verbatim without raising; the `display` verdict codes read in gettext.
   4. A Thunderbolt/USB4 entry (`tb:`) shows its generation, class and host maximum; a dock groups its devices under the Type-C port, including docks with their own xHCI; the `data_link` and `cable_trust` families render, and the cable trust row reads from `trust.state` and `trust.flags`.
   5. When a Thunderbolt domain, DRM card or MST connector is renumbered (the daemon sends `removed` plus `added`, never `reconnected`), USBee does not toast a separate unplug and plug where it can tell it is the same device.
-**Plans**: 2/4 plans executed
+**Plans**: 3/4 plans executed
 
 Plans:
 **Wave 1**
@@ -139,7 +139,7 @@ Plans:
 - [x] 07-02-PLAN.md — Tracer: hold-and-pair coalescing of renumbered display and Thunderbolt toasts with per-id state moves (KIND-02)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 07-03-PLAN.md — Tracer: monitor rows and display findings, Thunderbolt generation and class, icons, no USB wording on Thunderbolt entries (DSP-01, DSP-03, DSP-04, TB-01)
+- [x] 07-03-PLAN.md — Tracer: monitor rows and display findings, Thunderbolt generation and class, icons, no USB wording on Thunderbolt entries (DSP-01, DSP-03, DSP-04, TB-01)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 07-04-PLAN.md — Tracer: grouping under the Type-C port or dock, the port via fix, the full data_link family and cable trust row; CHANGELOG, .pot, private-bus live check (DSP-02, TB-02, TB-03)
@@ -170,7 +170,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8
 | 4. Devices2 wire-shape migration | v2.0 | 3/3 | Complete | 2026-05-14 |
 | 5. Migration core | v3.0 | 7/7 | In Progress | - |
 | 6. Charging | v3.0 | 2/2 | In Progress | - |
-| 7. New entry kinds | v3.0 | 2/4 | In Progress | - |
+| 7. New entry kinds | v3.0 | 3/4 | In Progress | - |
 | 8. Faults and source labels | v3.0 | 0/TBD | Not started | - |
 
 ## Coverage Map

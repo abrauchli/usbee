@@ -43,11 +43,11 @@ here; the coordinator cuts it after the phases.
 - [x] **KIND-02**: `tb:` and `drm:` groups are never paired by the daemon, so a renumbered Thunderbolt domain, DRM card or MST connector (`removed` plus `added`) does not produce separate unplug/plug toasts where usbee can tell
 - [x] **NET-01**: A USB Ethernet adapter shows a link row from the `network` section (`speed_mbps`, `duplex`, `carrier`, `operstate`, error counts, `adapter_max_mbps`), e.g. "1000 Mb/s full duplex, limited by USB 2.0"
 - [x] **NET-02**: The `network` verdict codes `usb_link_limits` and `below_adapter_maximum` have gettext text and feed the tile and issue-first sort at their severity
-- [ ] **DSP-01**: `display` entries with `drm:` ids render with connector, connector type, PnP id, EDID top mode, live mode and `live_mode_status`
+- [x] **DSP-01**: `display` entries with `drm:` ids render with connector, connector type, PnP id, EDID top mode, live mode and `live_mode_status`
 - [ ] **DSP-02**: A monitor is grouped under the Type-C port or dock it hangs off via `topology.via`
-- [ ] **DSP-03**: The `display` verdict codes `below_monitor_maximum`, `adapter_limit` and `unknown_mode` have gettext text; `typec.dp_lanes` is shown where present
-- [ ] **DSP-04**: Unknown connector types, modes and verdict codes degrade to a verbatim or neutral rendering without raising
-- [ ] **TB-01**: `thunderbolt_device` / `thunderbolt_peer` entries (`tb:<route>`) render with `link.tb_generation`, `link.tb_class` and `link.host_max_mbps`
+- [x] **DSP-03**: The `display` verdict codes `below_monitor_maximum`, `adapter_limit` and `unknown_mode` have gettext text; `typec.dp_lanes` is shown where present
+- [x] **DSP-04**: Unknown connector types, modes and verdict codes degrade to a verbatim or neutral rendering without raising
+- [x] **TB-01**: `thunderbolt_device` / `thunderbolt_peer` entries (`tb:<route>`) render with `link.tb_generation`, `link.tb_class` and `link.host_max_mbps`
 - [ ] **TB-02**: Thunderbolt/USB4 docks group their devices under the Type-C port through `topology.via` (consumer spec section 7, including docks with their own xHCI)
 - [ ] **TB-03**: The `data_link` and `cable_trust` families render, and the cable trust row comes from `trust.state` (`proven`, `clean`, `noted`, `warned`, ...) and `trust.flags` rather than individual flags
 
@@ -308,11 +308,11 @@ All v1.0, v1.1, v2.0 and v3.0 requirements are mapped to exactly one phase by th
 | KIND-02 | Phase 7 | Complete |
 | NET-01 | Phase 7 | Complete |
 | NET-02 | Phase 7 | Complete |
-| DSP-01 | Phase 7 | Pending |
+| DSP-01 | Phase 7 | Complete |
 | DSP-02 | Phase 7 | Pending |
-| DSP-03 | Phase 7 | Pending |
-| DSP-04 | Phase 7 | Pending |
-| TB-01 | Phase 7 | Pending |
+| DSP-03 | Phase 7 | Complete |
+| DSP-04 | Phase 7 | Complete |
+| TB-01 | Phase 7 | Complete |
 | TB-02 | Phase 7 | Pending |
 | TB-03 | Phase 7 | Pending |
 | FLT-01 | Phase 8 | Pending |
