@@ -45,6 +45,26 @@ function percent(value, min = 0) {
 }
 
 /**
+ * The charge start and end thresholds under one rule, shared by the battery
+ * block and verdict-text.js's charge_paused row so the two renderings of the
+ * same facts agree. `endPct` is an integer 0 to 100; `startPct` is an integer
+ * 1 to 100 (0 is thinkpad_acpi's firmware default, design spec row 1112) and
+ * null when the end is known and the start is not below it. Each is null when
+ * its value is absent or invalid.
+ *
+ * @param {*} start  `charge_start_threshold_pct` from the wire.
+ * @param {*} end  `charge_end_threshold_pct` from the wire.
+ * @returns {{startPct: ?number, endPct: ?number}}
+ */
+export function chargeThresholds(start, end) {
+    const endPct = percent(end);
+    let startPct = percent(start, 1);
+    if (startPct !== null && endPct !== null && startPct >= endPct)
+        startPct = null;
+    return {startPct, endPct};
+}
+
+/**
  * The parts of a Type-C port's battery block, when the block shows at all.
  *
  * The block shows only when the daemon lists `battery` in its Features
@@ -83,10 +103,8 @@ export function batteryRowParts(device, batteryFeature) {
     if (battery === null || typeof battery !== 'object' || Array.isArray(battery))
         return null;
 
-    const endPct = percent(battery.charge_end_threshold_pct);
-    let startPct = percent(battery.charge_start_threshold_pct, 1);
-    if (startPct !== null && endPct !== null && startPct >= endPct)
-        startPct = null;
+    const {startPct, endPct} = chargeThresholds(
+        battery.charge_start_threshold_pct, battery.charge_end_threshold_pct);
 
     const parts = {
         name:        text(battery.name),

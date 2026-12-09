@@ -32,7 +32,7 @@
 
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 
-import {KNOWN_CHARGING_CODES, token} from './charging-policy.js';
+import {KNOWN_CHARGING_CODES, chargeThresholds, token} from './charging-policy.js';
 import {formatAmps, formatWatts} from './device-store.js';
 import {formatValueForKey} from './label-table.js';
 import {formatRate} from './link-verdict.js';
@@ -161,8 +161,11 @@ export function chargingRowText(verdict) {
         break;
     }
     case 'charge_paused': {
-        const start = percentFact(facts, 'charge_start_threshold_pct');
-        const end = percentFact(facts, 'charge_end_threshold_pct');
+        // The battery block's threshold rule: a start of 0, or one not below
+        // the end, is dropped, never rendered as "resumes below 80% and stops
+        // at 80%".
+        const {startPct: start, endPct: end} = chargeThresholds(
+            facts.charge_start_threshold_pct, facts.charge_end_threshold_pct);
         value = _('Charging paused');
         if (start !== null && end !== null) {
             // Translators: second line of a charging row; the first %d%% is

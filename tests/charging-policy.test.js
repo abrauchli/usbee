@@ -24,7 +24,8 @@ import System from 'system';
 import GLib from 'gi://GLib';
 
 import {CALM_BATTERY_CODES, KNOWN_CHARGING_CODES, NON_PD_POWER_MODES,
-    batteryPortIds, batteryRowParts, nonPdPowerMode, token, trustedPower}
+    batteryPortIds, batteryRowParts, chargeThresholds, nonPdPowerMode, token,
+    trustedPower}
     from '../usbee@bitcreed.us/src/charging-policy.js';
 import {DEDICATED_KEYS, propertyTier} from '../usbee@bitcreed.us/src/property-policy.js';
 
@@ -346,6 +347,22 @@ print('# the battery keys are dedicated (never a raw row)');
     }
 }
 
+print('# chargeThresholds: the shared start/end rule (IN-03)');
+{
+    const t = (start, end) => JSON.stringify(chargeThresholds(start, end));
+    check('75 / 80 keeps both', t(75, 80) === JSON.stringify({startPct: 75, endPct: 80}));
+    check('80 / 80 drops the start', t(80, 80) === JSON.stringify({startPct: null, endPct: 80}));
+    check('90 / 80 drops the start', t(90, 80) === JSON.stringify({startPct: null, endPct: 80}));
+    check('0 / 80 drops the start (firmware default)',
+        t(0, 80) === JSON.stringify({startPct: null, endPct: 80}));
+    check('a start with no end is kept', t(40, undefined)
+        === JSON.stringify({startPct: 40, endPct: null}));
+    check('an end of 0 is kept', t(undefined, 0) === JSON.stringify({startPct: null, endPct: 0}));
+    check('non-integers and out-of-range values are null',
+        t(75.5, 101) === JSON.stringify({startPct: null, endPct: null})
+        && t('75', null) === JSON.stringify({startPct: null, endPct: null}));
+}
+
 print('# token: the shared battery token rule (WR-03)');
 {
     check("'inhibit_charge' is kept", token('inhibit_charge') === 'inhibit_charge');
@@ -401,6 +418,9 @@ print('# structure: charging-policy.js and its consumers');
         !/from\s+'\.\/(verdict-text|label-table)\.js'/.test(store));
 
     const verdictText = readSource('usbee@bitcreed.us/src/verdict-text.js');
+    check('charge_paused reads its thresholds through chargeThresholds() (IN-03)',
+        between(verdictText, "    case 'charge_paused': {", '\n        break;\n')
+            .includes('chargeThresholds('));
     check('charging_on_hold reads charge_behaviour through token() (WR-03)',
         between(verdictText, "    case 'charging_on_hold': {", '\n        break;\n')
             .includes('token(facts.charge_behaviour)'));
