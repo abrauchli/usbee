@@ -52,7 +52,8 @@ function between(src, start, end = '\n}\n') {
 }
 
 const ALL_FEATURES = ['network', 'verdict:network', 'ethtool', 'display', 'drm',
-    'verdict:display', 'thunderbolt', 'verdict:data_link', 'verdict:cable_trust'];
+    'verdict:display', 'thunderbolt', 'verdict:data_link', 'verdict:cable_trust',
+    'verdict:fault'];
 
 function flagsFrom(names) {
     const set = new Set(names);
@@ -154,16 +155,18 @@ print('# entry-kinds — kindFlags');
 {
     const on = flagsFrom(ALL_FEATURES);
     const keys = ['network', 'verdictNetwork', 'ethtool', 'display', 'drm',
-        'verdictDisplay', 'thunderbolt', 'verdictDataLink', 'verdictCableTrust'];
-    check('every flag is true when Features lists all nine names',
+        'verdictDisplay', 'thunderbolt', 'verdictDataLink', 'verdictCableTrust',
+        'verdictFault'];
+    check('every flag is true when Features lists all ten names',
         keys.every(k => on[k] === true));
-    check('the result has exactly the nine flags',
-        Object.keys(on).length === 9 && keys.every(k => k in on));
+    check('the result has exactly the ten flags',
+        Object.keys(on).length === 10 && keys.every(k => k in on));
     const names = new Map([['network', 'network'], ['verdictNetwork', 'verdict:network'],
         ['ethtool', 'ethtool'], ['display', 'display'], ['drm', 'drm'],
         ['verdictDisplay', 'verdict:display'], ['thunderbolt', 'thunderbolt'],
         ['verdictDataLink', 'verdict:data_link'],
-        ['verdictCableTrust', 'verdict:cable_trust']]);
+        ['verdictCableTrust', 'verdict:cable_trust'],
+        ['verdictFault', 'verdict:fault']]);
     for (const [flag, name] of names) {
         const only = flagsFrom([name]);
         check(`${name} alone turns on ${flag} and nothing else`,
@@ -282,6 +285,19 @@ print('# entry-kinds — gateEntries removes verdict families');
         !noEth[0].sections.verdicts.some(v => v.code === 'below_adapter_maximum'));
     check('without ethtool usb_link_limits is kept',
         noEth[1].sections.verdicts.some(v => v.code === 'usb_link_limits'));
+
+    // FLT-01: an over_current fault is gated on verdict:fault.
+    const faulty = plainUsb();
+    faulty.sections.verdicts = [{family: 'fault', code: 'over_current',
+        severity: 'warning', culprit: 'unknown', summary: '',
+        facts: {over_current_count: 2}}];
+    const noFault = gateEntries([faulty], flagsWithout('verdict:fault'));
+    check('without verdict:fault the fault verdict is removed',
+        !('verdicts' in noFault[0].sections));
+    const withFault = gateEntries([faulty], flagsFrom(ALL_FEATURES));
+    check('with every flag on the fault verdict is kept',
+        withFault[0].sections.verdicts?.[0]?.code === 'over_current'
+        && withFault[0].sections.verdicts[0].facts.over_current_count === 2);
 }
 
 print('# entry-kinds — gateEntries never mutates and never throws');
@@ -995,7 +1011,7 @@ print('# entry-kinds — entryAllowed and verdictAllowed share the gate tables')
     check('a USB device is never gated', entryAllowed(disk, none));
     check('a non-object entry is kept, as in gateEntries', entryAllowed(null, none));
     check('non-flags gate everything', !entryAllowed(monitor, 'nope'));
-    for (const family of ['network', 'display', 'data_link', 'cable_trust']) {
+    for (const family of ['network', 'display', 'data_link', 'cable_trust', 'fault']) {
         check(`verdict family ${family} needs its Feature`,
             verdictAllowed(family, 'x', all) && !verdictAllowed(family, 'x', none));
     }
@@ -1004,6 +1020,37 @@ print('# entry-kinds — entryAllowed and verdictAllowed share the gate tables')
         && verdictAllowed('network', 'below_adapter_maximum', all));
     check('an ungated family is always allowed',
         verdictAllowed('data_rate', 'below_capability', none));
+    check('over_current is allowed with verdict:fault listed',
+        verdictAllowed('fault', 'over_current', flagsFrom(['verdict:fault'])));
+    check('over_current is dropped without verdict:fault',
+        !verdictAllowed('fault', 'over_current', flagsWithout('verdict:fault')));
+}
+
+print('# structure: the fault notification (FLT-01, D-02, D-04)');
+{
+    const text = readSource('usbee@bitcreed.us/src/verdict-text.js');
+    check('verdict-text.js imports ngettext from the extension resource',
+        text.includes("import {gettext as _, ngettext} from 'resource:///org/gnome/shell/extensions/extension.js';"));
+    const fault = between(text, "family === 'fault'", '// Any other family');
+    check("verdictNotificationText has a family === 'fault' branch for over_current",
+        fault.includes("verdict?.code === 'over_current'"));
+    check("the finding is _('Over-current fault')",
+        fault.includes("_('Over-current fault')"));
+    check('the body reads the over_current_count fact',
+        fault.includes("numberFact(factsOf(verdict), 'over_current_count')"));
+    check('the body counts through ngettext',
+        fault.includes('ngettext(') && fault.includes('.format(count)'));
+    check('the title reuses the port and headline msgids',
+        fault.includes("_('USB-C Port %d — %s').format(portNumber, finding)")
+        && fault.includes("_('%s — %s').format(headline, finding)"));
+    check('the fault branch reads neither summary nor detail',
+        fault !== '' && !fault.includes('summary') && !fault.includes('detail'));
+    check('no template literal inside ngettext( in verdict-text.js',
+        !/ngettext\(\s*`/.test(text));
+
+    const prefs = readSource('usbee@bitcreed.us/prefs.js');
+    check("prefs.js labels a fault mute _('Fault warnings muted')",
+        /case 'fault':[\s\S]{0,200}_\('Fault warnings muted'\)/.test(prefs));
 }
 
 print('# structure: the store answers the gate for dbus-client.js (WR-03)');

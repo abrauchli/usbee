@@ -1120,6 +1120,40 @@ print('# the Features gate covers verdict toasts (D-02, WR-03)');
         notifier2.verdictCalls.length === 1);
 }
 
+print('# an over_current fault takes the single verdict path (FLT-01)');
+{
+    const fault = () => ({
+        family:   v('s', 'fault'),
+        code:     v('s', 'over_current'),
+        severity: v('s', 'warning'),
+        culprit:  v('s', 'unknown'),
+        facts:    v('a{sv}', {over_current_count: v('u', 2)}),
+    });
+
+    const store = makeStore();
+    const proxy = makeProxy(':1.3', '0.13.0', {features: ['thunderbolt']});
+    const {notifier} = await appeared(proxy, {store});
+    proxy._emit('VerdictChanged', ['usb:2-1.1', 'fault', 'raised', fault()]);
+    await flush();
+    check('an over_current fault without verdict:fault raises nothing',
+        notifier.verdictCalls.length === 0);
+    check('the store still applies it', store.callsOf('applyVerdict').length === 1);
+
+    const store2 = makeStore();
+    const proxy2 = makeProxy(':1.4', '0.13.0', {features: ['verdict:fault']});
+    const {notifier: notifier2} = await appeared(proxy2, {store: store2});
+    proxy2._emit('VerdictChanged', ['usb:2-1.1', 'fault', 'raised', fault()]);
+    await flush();
+    check('with verdict:fault listed exactly one notifier call arrives',
+        notifier2.verdictCalls.length === 1);
+    const [nid, nfam, nchange, nverdict] = notifier2.verdictCalls[0] ?? [];
+    check('it carries id, family and change',
+        nid === 'usb:2-1.1' && nfam === 'fault' && nchange === 'raised');
+    check('it carries the over_current code and the unpacked count',
+        nverdict?.code === 'over_current' && nverdict?.severity === 'warning'
+        && nverdict?.facts?.over_current_count === 2);
+}
+
 print('# dbus-client.js structure: the old event path is gone');
 {
     const src = readSource('usbee@bitcreed.us/src/dbus-client.js');

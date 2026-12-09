@@ -93,6 +93,10 @@ export default class USBeePreferences extends ExtensionPreferences {
                 return _('Charging warnings muted');
             case 'data_rate':
                 return _('Data-rate warnings muted');
+            case 'fault':
+                // Translators: subtitle of a muted device in the preferences;
+                // its hub port over-current fault warnings are muted.
+                return _('Fault warnings muted');
             default:
                 return _('Warnings muted');
             }

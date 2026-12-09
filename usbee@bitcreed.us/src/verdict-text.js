@@ -30,7 +30,7 @@
 // inside gnome-shell. Bare-gjs CI covers it with structural guards
 // (tests/notify-policy.test.js), the same way popover.js is covered.
 
-import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
+import {gettext as _, ngettext} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {KNOWN_CHARGING_CODES, chargeThresholds, token} from './charging-policy.js';
 import {formatAmps, formatWatts} from './device-store.js';
@@ -714,6 +714,29 @@ export function verdictNotificationText(family, verdict, context) {
             title: _('%s — %s').format(headline, _('Slow USB link')),
             body: dataRateCulpritText(verdict, context?.headlineOf) ?? '',
         };
+    }
+
+    // A hub port over-current fault (FLT-01, D-02). The body comes from the
+    // over_current_count fact; without a usable count it is a fixed sentence,
+    // never the daemon's summary (the rule for a known code, above). It names
+    // no cause and gives no remedy: the daemon cannot tell which device on
+    // the port drew the current.
+    if (family === 'fault' && verdict?.code === 'over_current') {
+        // Translators: the finding in a notification title about a hub port.
+        const finding = _('Over-current fault');
+        const title = portNumber !== null
+            ? _('USB-C Port %d — %s').format(portNumber, finding)
+            : _('%s — %s').format(headline, finding);
+        const count = numberFact(factsOf(verdict), 'over_current_count');
+        const body = count !== null && Number.isInteger(count) && count > 0
+            // Translators: %d is how many over-current events the hub port
+            // reported.
+            ? ngettext('The hub port reported %d over-current event since this device was connected.',
+                'The hub port reported %d over-current events since this device was connected.',
+                count).format(count)
+            // Translators: notification body when the event count is unknown.
+            : _('The hub port reported an over-current condition.');
+        return {title, body};
     }
 
     // Any other family, or a code this build does not know: name the port or

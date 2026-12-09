@@ -48,6 +48,8 @@ const FEATURE_NAMES = new Map([
     ['thunderbolt', 'thunderbolt'],
     ['verdictDataLink', 'verdict:data_link'],
     ['verdictCableTrust', 'verdict:cable_trust'],
+    // Phase 8 (FLT-01): the hub port over-current fault.
+    ['verdictFault', 'verdict:fault'],
 ]);
 
 // Entry category -> the flag it needs. `usb_device`, `hub`, `typec_port`
@@ -64,6 +66,7 @@ const FAMILY_FLAG = new Map([
     ['display', 'verdictDisplay'],
     ['data_link', 'verdictDataLink'],
     ['cable_trust', 'verdictCableTrust'],
+    ['fault', 'verdictFault'],
 ]);
 
 // Keys of the `network` section that need `ethtool`.
@@ -104,14 +107,15 @@ function positive(value) {
 }
 
 /**
- * The Features flags the new entry kinds are gated on (D-01).
+ * The Features flags the new entry kinds and verdict families are gated on
+ * (D-01).
  *
  * @param {function(string): boolean} hasFeature  Usually
  *   `name => store.hasFeature(name)`.
  * @returns {{network: boolean, verdictNetwork: boolean, ethtool: boolean,
  *   display: boolean, drm: boolean, verdictDisplay: boolean,
  *   thunderbolt: boolean, verdictDataLink: boolean,
- *   verdictCableTrust: boolean}}  Each exactly `hasFeature(name) === true`;
+ *   verdictCableTrust: boolean, verdictFault: boolean}}  Each exactly `hasFeature(name) === true`;
  *   all false for a non-function argument.
  */
 export function kindFlags(hasFeature) {
@@ -211,9 +215,9 @@ function gateEntry(entry, flags) {
  * - The `network` section needs `network`; `network.adapter_max_mbps` needs
  *   `ethtool`; the `display.live_*` size and refresh keys need `drm`
  *   (`display.live_mode_status` is kept).
- * - Verdict families `network`, `display`, `data_link` and `cable_trust`
- *   need `verdict:network`, `verdict:display`, `verdict:data_link` and
- *   `verdict:cable_trust`; the network code `below_adapter_maximum` also
+ * - Verdict families `network`, `display`, `data_link`, `cable_trust` and
+ *   `fault` need `verdict:network`, `verdict:display`, `verdict:data_link`,
+ *   `verdict:cable_trust` and `verdict:fault`; the network code `below_adapter_maximum` also
  *   needs `ethtool`. An entry left with no verdict loses the key.
  *
  * Copy-on-write: an unchanged entry is returned as the same object, a
