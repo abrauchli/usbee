@@ -6,10 +6,16 @@ on:
   pull_request:
     branches: [master]
 
+# Both jobs only read the checkout.
+permissions:
+  contents: read
+
 jobs:
   shexli:
     name: EGO pre-check (shexli)
     runs-on: ubuntu-latest
+    # A hung step must not burn the 6-hour default.
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -38,6 +44,9 @@ jobs:
   unit-tests:
     name: Unit tests (gjs)
     runs-on: ubuntu-latest
+    # A test waiting on a main loop that never quits must not burn the
+    # 6-hour default; the suite runs in well under a minute.
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
