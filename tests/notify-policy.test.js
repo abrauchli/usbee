@@ -25,7 +25,7 @@ import GLib from 'gi://GLib';
 
 import {
     dataRateMuteEntries, deviceChangeSubject, isNotifiableVerdict,
-    shouldToastDeviceChange,
+    shouldToastDeviceChange, snapshotKeepsVerdictNotification,
 } from '../usbee@bitcreed.us/src/notify-policy.js';
 
 let failures = 0;
@@ -128,6 +128,35 @@ print('# notify-policy — isNotifiableVerdict (warning only)');
     check('a missing verdict does not notify', isNotifiableVerdict('raised', undefined) === false);
 }
 
+print('# notify-policy — snapshotKeepsVerdictNotification (CR-02)');
+{
+    const port = {id: 'typec:port0', sections: {verdicts: [
+        {family: 'charging', severity: 'warning'},
+        {family: 'fault', severity: 'notice'},
+    ]}};
+    const disk = {id: 'usb:1', sections: {link: {speed_mbps: 480}}};
+    const devices = [port, disk];
+    check('a stored warning of the family keeps it',
+        snapshotKeepsVerdictNotification(devices, 'typec:port0', 'charging') === true);
+    check('a verdict that left without cleared (fault on detach) drops it',
+        snapshotKeepsVerdictNotification([{id: 'typec:port0', sections: {}}],
+            'typec:port0', 'fault') === false);
+    check('a family downgraded below warning drops it',
+        snapshotKeepsVerdictNotification(devices, 'typec:port0', 'fault') === false);
+    check('an entry with no verdicts section drops it',
+        snapshotKeepsVerdictNotification(devices, 'usb:1', 'data_rate') === false);
+    check('an entry the snapshot no longer holds drops it',
+        snapshotKeepsVerdictNotification(devices, 'usb:gone', 'data_rate') === false);
+    check('an empty snapshot drops it',
+        snapshotKeepsVerdictNotification([], 'typec:port0', 'charging') === false);
+    check('a non-array snapshot is no evidence and keeps it',
+        snapshotKeepsVerdictNotification(undefined, 'typec:port0', 'charging') === true);
+    check('malformed verdict elements are skipped',
+        snapshotKeepsVerdictNotification(
+            [{id: 'x', sections: {verdicts: [null, 'junk', {family: 'data_rate', severity: 'warning'}]}}],
+            'x', 'data_rate') === true);
+}
+
 // Slice one method body out of a class source by its declaration text. A
 // lazy regex would run past the closing brace into the next method.
 function methodBody(src, decl) {
@@ -189,6 +218,17 @@ print('# notifier.js has two event entry points and no old path');
     const movedBody = methodBody(src, 'onDevicesReconnected(previousIds, ids) {');
     check('onDevicesReconnected moves the mutes through withMovedVerdictMuteIds',
         movedBody.includes('withMovedVerdictMuteIds('));
+
+    // CR-02: design 8.1 fires no `cleared` for a removed entry's verdicts.
+    const removedBody = methodBody(src, 'onEntriesRemoved(ids) {');
+    check('notifier.js defines onEntriesRemoved(ids)', removedBody !== '');
+    check('onEntriesRemoved destroys notifications by subject id',
+        removedBody.includes('gone.has(subject.id)') && removedBody.includes('.destroy('));
+    const snapshotBody = methodBody(src, 'onDevicesSnapshot(devices) {');
+    check('notifier.js defines onDevicesSnapshot(devices)', snapshotBody !== '');
+    check('onDevicesSnapshot delegates to snapshotKeepsVerdictNotification',
+        snapshotBody.includes('snapshotKeepsVerdictNotification(devices, subject.id, subject.family)')
+        && snapshotBody.includes('.destroy('));
 
     // The deleted names are assembled from pieces, so this file holds no
     // literal of them for a later grep to trip on.

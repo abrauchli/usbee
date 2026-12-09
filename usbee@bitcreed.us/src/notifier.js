@@ -16,6 +16,11 @@
 //   onDevicesReconnected(previousIds, ids)
 //                           — a dock back on a new bus number keeps its open
 //                             notifications and its mutes under the new ids
+//   onEntriesRemoved(ids)   — dismiss the removed entries' notifications
+//                             (design 8.1: no `cleared` fires for them)
+//   onDevicesSnapshot(devices)
+//                           — dismiss notifications the fresh snapshot no
+//                             longer backs with a warning verdict
 //   onDaemonVanished()      — destroy every live notification + clear map
 //   dispose()               — destroy source + all notifications
 //
@@ -50,7 +55,8 @@ import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js'
 // The mute-list and scope decisions live in a zero-import module so bare-gjs
 // CI can unit-test them; this file cannot be loaded outside gnome-shell.
 import {deviceChangeSubject, isNotifiableVerdict, isVerdictMuted,
-    runVerdictMuteMigration, shouldToastDeviceChange, verdictMuteEntries,
+    runVerdictMuteMigration, shouldToastDeviceChange,
+    snapshotKeepsVerdictNotification, verdictMuteEntries,
     withMovedVerdictMuteIds, withVerdictMute} from './notify-policy.js';
 // Every verdict title and body is composed there, under gettext, from the
 // verdict's code and facts. This file never reads the verdict's summary or
@@ -315,6 +321,40 @@ export class Notifier {
                 this._settings.set_value('verdict-mutes', new GLib.Variant('a(sss)', moved));
         } catch (e) {
             logError(e, 'USBee: moving verdict mutes failed');
+        }
+    }
+
+    /**
+     * A `DevicesChanged` `removed` event, notable or not. Design 8.1: the
+     * removed entries take their verdicts with them and no `cleared` fires,
+     * so their notifications are dismissed here or never.
+     *
+     * @param {Array<string>} ids  The removed members' ids.
+     */
+    onEntriesRemoved(ids) {
+        if (!Array.isArray(ids) || ids.length === 0) return;
+        const gone = new Set(ids);
+        // Snapshot first: each destroy handler mutates the map.
+        for (const n of Array.from(this._notifications.values())) {
+            const subject = this._subjects.get(n);
+            if (subject && gone.has(subject.id))
+                n.destroy(MessageTray.NotificationDestroyedReason.SOURCE_CLOSED);
+        }
+    }
+
+    /**
+     * A ListDevices snapshot landed in the store. Dismiss every notification
+     * whose (id, family) warning the snapshot no longer carries: a verdict
+     * that left without a `cleared`, such as a `fault` on a `typec_port`
+     * after partner detach, or a removal whose event was missed.
+     *
+     * @param {Array<object>} devices  The store's entries after the snapshot.
+     */
+    onDevicesSnapshot(devices) {
+        for (const n of Array.from(this._notifications.values())) {
+            const subject = this._subjects.get(n);
+            if (subject && !snapshotKeepsVerdictNotification(devices, subject.id, subject.family))
+                n.destroy(MessageTray.NotificationDestroyedReason.SOURCE_CLOSED);
         }
     }
 

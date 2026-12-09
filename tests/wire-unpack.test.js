@@ -104,7 +104,7 @@ print('# Real Devices6 wire through the real DBusClient into the unpack boundary
         addBusWatch() {},
         addTimeout() { return () => {}; },
     };
-    const notifier = {onDaemonAppeared() {}, onDaemonVanished() {}};
+    const notifier = {onDaemonAppeared() {}, onDaemonVanished() {}, onDevicesSnapshot() {}};
     const client = new DBusClient(registry, store, notifier);
     client._proxy = {
         gNameOwner: ':1.42',

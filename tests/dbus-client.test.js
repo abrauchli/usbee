@@ -145,6 +145,10 @@ function makeNotifier() {
         verdictCalls: [],
         deviceChangeCalls: [],
         reconnectedCalls: [],
+        removedCalls: [],
+        snapshotCalls: [],
+        onEntriesRemoved(ids) { this.removedCalls.push(ids); },
+        onDevicesSnapshot(devices) { this.snapshotCalls.push(devices); },
         onVerdictChanged(id, family, change, verdict, context) {
             this.verdictCalls.push([id, family, change, verdict, context]);
         },
@@ -1077,6 +1081,55 @@ print('# the owner-acquired gate reads Version from the new owner (CR-01)');
     await flush();
     check('the live owner is gated on its own read',
         store.daemonState === DaemonState.RUNNING);
+}
+
+print('# removed entries take their notifications with them (CR-02)');
+{
+    const store = makeStore();
+    const proxy = makeProxy(':1.3', '0.13.0');
+    const {notifier} = await appeared(proxy, {store});
+    proxy._emit('DevicesChanged', devicesChanged(4, 'removed', 'usb:5',
+        [['usb:5', 'Phone'], ['usb:5.1', 'Phone storage']],
+        {notable: ['b', true], reason: ['s', 'hotplug']}));
+    await flush();
+    check('a notable removal dismisses every member',
+        JSON.stringify(notifier.removedCalls) === JSON.stringify([['usb:5', 'usb:5.1']]));
+
+    // Non-notable (a hardwired root, resume) and malformed members alike:
+    // the verdicts still left with the entries.
+    proxy._emit('DevicesChanged', devicesChanged(5, 'removed', 'usb:6',
+        [['usb:6', 'Hub'], 'junk', [42, 'x'], ['usb:6.1', 7]],
+        {notable: ['b', false]}));
+    await flush();
+    check('a non-notable removal dismisses too, string ids only',
+        JSON.stringify(notifier.removedCalls[1]) === JSON.stringify(['usb:6', 'usb:6.1']));
+    check('the non-notable removal still toasts nothing',
+        notifier.deviceChangeCalls.length === 1);
+
+    for (const kind of ['added', 'changed', 'reconnected']) {
+        proxy._emit('DevicesChanged', devicesChanged(9, kind, 'usb:7',
+            [['usb:7', 'Disk']], {notable: ['b', true]}));
+    }
+    await flush();
+    check('only removed dismisses', notifier.removedCalls.length === 2);
+}
+
+print('# every applied snapshot reconciles the notifications (CR-02)');
+{
+    const store = makeStore();
+    const port = ['typec:port0', 'typec_port', 'empty', 'Left port', '', '', {}];
+    const proxy = makeProxy(':1.3', '0.13.0', {entries: [port]});
+    const {client, notifier} = await appeared(proxy, {store});
+    check('the appearance snapshot reaches the notifier',
+        notifier.snapshotCalls.length === 1);
+    check('with the store as it stands after setDevices',
+        notifier.snapshotCalls[0] === store.devices
+        && store.devices[0]?.id === 'typec:port0');
+
+    // A failed or stale snapshot is no evidence: nothing is reconciled.
+    proxy.ListDevicesRemote = cb => cb(null, new Error('ListDevices exploded'));
+    await client._snapshotImmediate();
+    check('a failed snapshot does not reconcile', notifier.snapshotCalls.length === 1);
 }
 
 // --- Summary ----------------------------------------------------------------

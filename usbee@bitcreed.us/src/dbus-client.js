@@ -591,6 +591,14 @@ export const DBusClient = GObject.registerClass({
 
         const removedRoot = kind === 'removed' && notable ? this._rootInfo(rootId) : null;
 
+        // Design 8.1: removed entries take their verdicts with them and no
+        // `cleared` fires, so their notifications go now, notable or not.
+        if (kind === 'removed') {
+            this._notifier?.onEntriesRemoved(list
+                .map(m => (Array.isArray(m) ? m[0] : undefined))
+                .filter(id => typeof id === 'string'));
+        }
+
         if (kind === 'reconnected' && Array.isArray(detail?.previous_ids)) {
             // previous_ids is parallel to members (same length and order),
             // so map every member, malformed ones included, to keep indexes.
@@ -659,6 +667,10 @@ export const DBusClient = GObject.registerClass({
             });
             if (seq !== this._snapshotSeq) return;
             this._store.setDevices(entries);
+            // A verdict can leave without a `cleared` (design 8.1: a
+            // `fault` on partner detach, an entry's removal); the fresh
+            // snapshot is where its notification is found stale.
+            this._notifier?.onDevicesSnapshot(this._store.devices);
             this.emit('devices-changed');
         } catch (e) {
             if (seq !== this._snapshotSeq) return;

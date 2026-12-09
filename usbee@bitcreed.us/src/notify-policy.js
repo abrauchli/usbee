@@ -252,6 +252,32 @@ export function isNotifiableVerdict(change, verdict) {
         && verdict?.severity === 'warning';
 }
 
+/**
+ * Does a fresh ListDevices snapshot still back a live verdict notification
+ * for (id, family)? Only when the snapshot holds the entry and the entry
+ * still carries a `warning` verdict of that family.
+ *
+ * Design 8.1: an entry that disappears takes its verdicts with it and no
+ * `cleared` fires — its `removed` (or `reconnected`) event is the only
+ * signal — and a `fault` on a `typec_port` goes away on partner detach the
+ * same way. The snapshot is therefore where such a notification is found
+ * stale. A snapshot that is not an array is no evidence either way, and
+ * keeps the notification.
+ *
+ * @param {*} devices  The store's entries after the snapshot.
+ * @param {string} id
+ * @param {string} family
+ * @returns {boolean}
+ */
+export function snapshotKeepsVerdictNotification(devices, id, family) {
+    if (!Array.isArray(devices)) return true;
+    const device = devices.find(d => d?.id === id);
+    const verdicts = device?.sections?.verdicts;
+    if (!Array.isArray(verdicts)) return false;
+    return verdicts.some(v => v !== null && typeof v === 'object'
+        && v.family === family && v.severity === 'warning');
+}
+
 // --- device-change toasts ---------------------------------------------------
 
 /**
