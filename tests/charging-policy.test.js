@@ -24,7 +24,7 @@ import System from 'system';
 import GLib from 'gi://GLib';
 
 import {CALM_BATTERY_CODES, KNOWN_CHARGING_CODES, NON_PD_POWER_MODES,
-    batteryPortIds, batteryRowParts, nonPdPowerMode, trustedPower}
+    batteryPortIds, batteryRowParts, nonPdPowerMode, token, trustedPower}
     from '../usbee@bitcreed.us/src/charging-policy.js';
 import {DEDICATED_KEYS, propertyTier} from '../usbee@bitcreed.us/src/property-policy.js';
 
@@ -346,6 +346,16 @@ print('# the battery keys are dedicated (never a raw row)');
     }
 }
 
+print('# token: the shared battery token rule (WR-03)');
+{
+    check("'inhibit_charge' is kept", token('inhibit_charge') === 'inhibit_charge');
+    check('an unrecognized token is kept verbatim', token('levitate') === 'levitate');
+    check("'unknown' is null", token('unknown') === null);
+    check("'' is null", token('') === null);
+    check('a non-string is null', token(7) === null && token(null) === null
+        && token(undefined) === null);
+}
+
 // --- Structural guards on the gettext consumers -----------------------------
 
 print('# structure: charging-policy.js and its consumers');
@@ -389,6 +399,11 @@ print('# structure: charging-policy.js and its consumers');
     }
     check('device-store.js imports neither verdict-text.js nor label-table.js',
         !/from\s+'\.\/(verdict-text|label-table)\.js'/.test(store));
+
+    const verdictText = readSource('usbee@bitcreed.us/src/verdict-text.js');
+    check('charging_on_hold reads charge_behaviour through token() (WR-03)',
+        between(verdictText, "    case 'charging_on_hold': {", '\n        break;\n')
+            .includes('token(facts.charge_behaviour)'));
 
     const tilePolicy = readSource('usbee@bitcreed.us/src/tile-policy.js');
     check("tile-policy.js imports from './charging-policy.js'",

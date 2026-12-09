@@ -32,7 +32,7 @@
 
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 
-import {KNOWN_CHARGING_CODES} from './charging-policy.js';
+import {KNOWN_CHARGING_CODES, token} from './charging-policy.js';
 import {formatAmps, formatWatts} from './device-store.js';
 import {formatValueForKey} from './label-table.js';
 import {formatRate} from './link-verdict.js';
@@ -182,7 +182,9 @@ export function chargingRowText(verdict) {
         detail = _('Likely a battery-saver limit set by firmware.');
         break;
     case 'charging_on_hold': {
-        const behaviour = daemonText(facts.charge_behaviour);
+        // `unknown` (design spec 4.27, "Unmappable") is no setting to name;
+        // token() drops it, as the battery block does.
+        const behaviour = token(facts.charge_behaviour);
         value = _('Charging on hold');
         detail = behaviour !== null
             // Translators: second line of a charging row; %s is the battery

@@ -24,10 +24,17 @@ function text(value) {
     return typeof value === 'string' && value !== '' ? value : null;
 }
 
-// A non-empty token other than `unknown`, else null. `unknown` says the
-// kernel could not tell, which is the same as not saying (design spec
-// 4.26-4.28); any other token, recognized or not, is kept verbatim.
-function token(value) {
+/**
+ * A non-empty token other than `unknown`, else null. `unknown` says the
+ * kernel could not tell, which is the same as not saying (design spec
+ * 4.26-4.28); any other token, recognized or not, is kept verbatim. Shared
+ * with verdict-text.js so the battery block and the charging row read the
+ * same battery tokens the same way.
+ *
+ * @param {*} value  A value from the wire.
+ * @returns {?string}
+ */
+export function token(value) {
     const t = text(value);
     return t === 'unknown' ? null : t;
 }
