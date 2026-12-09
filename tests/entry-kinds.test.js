@@ -20,8 +20,8 @@
 import System from 'system';
 import GLib from 'gi://GLib';
 
-import {anchorOf, displayRowParts, formatRefresh, gateEntries, groupOrder,
-    kindFlags, networkRowParts, thunderboltRowParts}
+import {anchorOf, displayRowParts, formatRefresh, gateEntries, groupInsertIndex,
+    groupOrder, groupsContiguous, kindFlags, networkRowParts, thunderboltRowParts}
     from '../usbee@bitcreed.us/src/entry-kinds.js';
 
 let failures = 0;
@@ -970,6 +970,57 @@ print('# structure: the data_link family and the cable trust row (TB-03, D-13)')
     check("TRUST_FLAG_ORDER lists 'reserved_current'", order.includes("'reserved_current'"));
     check('TRUST_FLAG_ORDER lists all nine codes',
         (order.match(/'[a-z0-9_]+'/g) ?? []).length === 9);
+}
+
+// --- groupInsertIndex / groupsContiguous (WR-02) ------------------------------
+
+print('# entry-kinds — groupInsertIndex');
+{
+    // The review's example: survivors [A(issue), B, Port], a Thunderbolt
+    // router with a warning appears behind Port. groupOrder gives
+    // [A, Port, TB, B], so TB's index is 2; inserting there would list it
+    // under B. It belongs right after Port.
+    const anchors = new Map([['tb', 'port']]);
+    check('a new member goes right after its root row, not at its sorted index',
+        groupInsertIndex(['a', 'b', 'port'], 'tb', 2, anchors) === 3);
+    const grouped = new Map([['m1', 'port'], ['m2', 'port'], ['m3', 'port']]);
+    check('a new member goes after the members already under its root',
+        groupInsertIndex(['port', 'm1', 'm2', 'x'], 'm3', 1, grouped) === 3);
+    check('a new root is never inserted inside a group',
+        groupInsertIndex(['port', 'm1', 'm2', 'x'], 'new', 1, grouped) === 3);
+    check('a new root at a group boundary keeps its index',
+        groupInsertIndex(['port', 'm1', 'x'], 'new', 2, grouped) === 2);
+    check('a member whose root is not listed falls back to its index',
+        groupInsertIndex(['a', 'b'], 'tb', 1, anchors) === 1);
+    check('an index past the end clamps to the end',
+        groupInsertIndex(['a'], 'n', 9, new Map()) === 1);
+    check('a malformed list or map never throws',
+        groupInsertIndex(null, 'n', 0, null) === 0);
+}
+
+print('# entry-kinds — groupsContiguous');
+{
+    const anchors = new Map([['tb', 'port'], ['m', 'port']]);
+    check('root then its members is contiguous',
+        groupsContiguous(['a', 'port', 'tb', 'm', 'b'], anchors));
+    check('a member under an unrelated row is not',
+        !groupsContiguous(['a', 'b', 'tb', 'port'], anchors));
+    check('a member split from its group by a root is not',
+        !groupsContiguous(['port', 'tb', 'x', 'm'], anchors));
+    check('a member before its root is not',
+        !groupsContiguous(['tb', 'port'], anchors));
+    check('no members is contiguous', groupsContiguous(['a', 'b'], new Map()));
+    check('a malformed list is treated as contiguous', groupsContiguous(null, anchors));
+}
+
+print('# structure: the in-place refresh keeps groups together (WR-02)');
+{
+    const popover = readSource('usbee@bitcreed.us/src/popover.js');
+    const inPlace = between(popover, 'export function updateDeviceRowsInPlace(');
+    check('updateDeviceRowsInPlace places new rows with groupInsertIndex',
+        inPlace.includes('groupInsertIndex('));
+    check('updateDeviceRowsInPlace rebuilds when groupsContiguous fails',
+        /if \(!groupsContiguous\([\s\S]*?\)\)\s*return populateDeviceRows\(/.test(inPlace));
 }
 
 // --- Summary -----------------------------------------------------------------

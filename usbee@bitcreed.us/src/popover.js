@@ -28,8 +28,8 @@ import {buildEmptyStateItem, buildEmptyStateDetailsItem,
 import {hasIssue, formatVolts, formatAmps, formatWatts} from './device-store.js';
 import {batteryRowParts, nonPdPowerMode, trustedPower} from './charging-policy.js';
 import {iconForDevice} from './device-icon.js';
-import {displayRowParts, gateEntries, groupOrder, kindFlags, networkRowParts,
-    thunderboltRowParts} from './entry-kinds.js';
+import {displayRowParts, gateEntries, groupInsertIndex, groupOrder, groupsContiguous,
+    kindFlags, networkRowParts, thunderboltRowParts} from './entry-kinds.js';
 import {formatValueForKey, labelForKey} from './label-table.js';
 import {dataLinkForPort, deriveAltMode, deriveHubInfo, deriveLinkInfo,
     deriveTopologyInfo, formatRate, isBuiltInDevice, maxPdoIndex,
@@ -494,7 +494,10 @@ export function updateDeviceRowsInPlace(section, store, extension) {
     }
 
     // Insert rows for newly visible devices, walking `devices` in ascending
-    // index order so each insert lands at its sorted position.
+    // index order. Survivors are not re-sorted, so their order can differ
+    // from groupOrder()'s: groupInsertIndex puts a new member right after its
+    // root's group and never splits a group with a new root, so an indent
+    // never claims an unrelated row as its parent (WR-02).
     // _getMenuItems() maps box children to _delegate and keeps only
     // PopupBaseMenuItem / PopupMenuSection — a submenu's delegate is a
     // PopupSubMenu (a PopupMenuBase), so it is filtered out and the array
@@ -505,11 +508,21 @@ export function updateDeviceRowsInPlace(section, store, extension) {
     for (let index = 0; index < devices.length; index++) {
         const device = devices[index];
         if (present.has(device.id)) continue;
+        const at = groupInsertIndex(rows.map(r => r._usbeeDeviceId), device.id,
+            index, ctx.anchors);
         const row = buildDeviceRow(device, ctx);
-        section.addMenuItem(row, index);
-        rows.splice(index, 0, row);
+        section.addMenuItem(row, at);
+        rows.splice(at, 0, row);
         attachAccordionHandler(section, row);
     }
+
+    // A survivor can also become a member, or lose its root's position, as
+    // anchors change. Moving it in place is not an option (moveMenuItem moves
+    // the row actor but not its submenu's), so when a member row no longer
+    // follows its group, rebuild: a collapsed panel is better than an indent
+    // that names the wrong parent (WR-02).
+    if (!groupsContiguous(rows.map(r => r._usbeeDeviceId), ctx.anchors))
+        return populateDeviceRows(section, store, extension);
 
     // Refresh the SURVIVING rows whose content changed (Plan 05-06, RESEARCH
     // Pitfall 2): a hotplug elsewhere in the tree, a verdict change, a

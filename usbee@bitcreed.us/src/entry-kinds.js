@@ -595,3 +595,62 @@ export function groupOrder(devices, byId, isIssue) {
     }
     return {devices: out, anchors};
 }
+
+/**
+ * Where the popover's in-place refresh inserts a newly visible row (WR-02).
+ *
+ * The refresh never re-sorts surviving rows, so their order can differ from
+ * groupOrder()'s. A new member therefore goes right after its root's group
+ * (the root row and the members already listed under it), not at its index
+ * in groupOrder()'s list, where it could land under an unrelated row. Any
+ * other new row goes at `index`, stepped past member rows so it never
+ * splits a group. A member whose root is not among `ids` falls back to the
+ * same rule.
+ *
+ * @param {string[]} ids  The row ids as they are listed now.
+ * @param {string} id  The new row's id.
+ * @param {number} index  Its index in groupOrder()'s list.
+ * @param {Map<string, string>} anchors  groupOrder().anchors.
+ * @returns {number}  An index from 0 to ids.length.
+ */
+export function groupInsertIndex(ids, id, index, anchors) {
+    const list = Array.isArray(ids) ? ids : [];
+    const map = anchors instanceof Map ? anchors : new Map();
+    const root = map.get(id);
+    if (root !== undefined) {
+        const at = list.indexOf(root);
+        if (at !== -1) {
+            let pos = at + 1;
+            while (pos < list.length && map.get(list[pos]) === root) pos++;
+            return pos;
+        }
+    }
+    let pos = Number.isInteger(index) ? Math.max(0, Math.min(index, list.length)) : list.length;
+    while (pos < list.length && map.has(list[pos])) pos++;
+    return pos;
+}
+
+/**
+ * Whether every member row directly follows its group: its root row, or a
+ * member listed under the same root (WR-02). An indented row claims the
+ * row group above it as its parent, so a member anywhere else is a false
+ * statement and the popover rebuilds the list instead.
+ *
+ * @param {string[]} ids  The row ids as they are listed.
+ * @param {Map<string, string>} anchors  groupOrder().anchors.
+ * @returns {boolean}
+ */
+export function groupsContiguous(ids, anchors) {
+    if (!Array.isArray(ids)) return true;
+    const map = anchors instanceof Map ? anchors : new Map();
+    let currentRoot = null;
+    for (const id of ids) {
+        const root = map.get(id);
+        if (root === undefined) {
+            currentRoot = id;
+            continue;
+        }
+        if (root !== currentRoot) return false;
+    }
+    return true;
+}
