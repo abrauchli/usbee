@@ -384,7 +384,6 @@ export const DeviceStore = GObject.registerClass({
     get devices()        { return this._devices; }
     get daemonState()    { return this._daemonState; }
     get daemonVersion()  { return this._daemonVersion; }
-    get features()       { return this._features; }
 
     /**
      * Store the running daemon's feature set. Emits nothing: both callers
@@ -392,10 +391,14 @@ export const DeviceStore = GObject.registerClass({
      * from STOPPED when a daemon is consumed, setDaemonRunning(false) on
      * vanish), so the repaint sees the new set.
      *
+     * The set is copied, and read only through hasFeature, so no caller can
+     * change the stored set behind the store's back (it is const per daemon
+     * lifetime, CHG-01).
+     *
      * @param {Set<string>} features  Any non-Set value stores an empty set.
      */
     setFeatures(features) {
-        this._features = features instanceof Set ? features : new Set();
+        this._features = features instanceof Set ? new Set(features) : new Set();
     }
 
     /**

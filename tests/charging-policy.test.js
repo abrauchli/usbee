@@ -409,6 +409,9 @@ print('# structure: charging-policy.js and its consumers');
     const store = readSource('usbee@bitcreed.us/src/device-store.js');
     check('device-store.js has hasFeature(name)', store.includes('hasFeature(name)'));
     check('device-store.js has setFeatures(', store.includes('setFeatures('));
+    check('device-store.js exposes no features getter (IN-05)',
+        !store.includes('get features()'));
+    check('setFeatures stores a copy (IN-05)', store.includes('new Set(features)'));
     for (const needle of ["tier?.tier === 'on_battery'", "tier?.tier === 'battery'",
         "_('Charging paused')", "_('Charge limit reached')", "_('On battery')",
         "_('USB default power')", "_('Full')"]) {
