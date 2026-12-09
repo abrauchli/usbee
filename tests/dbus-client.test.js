@@ -836,6 +836,204 @@ print('# an unpaired display unplug toasts when the hold expires (D-15)');
         && notifier.reconnectedCalls.length === 0);
 }
 
+print('# USB removed and added toast directly, never held (D-17)');
+{
+    const store = makeStore();
+    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true});
+    const {client, notifier} = await appeared(proxy, {store});
+    const fake = makeScheduler();
+    client._schedule = fake.schedule;
+    const disk = ['usb:3-1', 'usb_device', 'connected', 'Disk', '', '',
+        {identity: v('a{sv}', {device_class: v('s', 'storage')})}];
+    proxy.pendingLists.shift()([[disk]], null);
+    await flush();
+
+    proxy._emit('DevicesChanged', devicesChanged(2, 'removed', 'usb:3-1',
+        [['usb:3-1', 'Disk']], {notable: ['b', true]}));
+    check('the usb_device removed toasts at once',
+        notifier.deviceChangeCalls.length === 1
+        && notifier.deviceChangeCalls[0][0] === 'removed');
+    proxy.pendingLists.shift()([[]], null);
+    await flush();
+    proxy._emit('DevicesChanged', devicesChanged(3, 'added', 'usb:3-2',
+        [['usb:3-2', 'Disk']], {notable: ['b', true]}));
+    proxy.pendingLists.shift()([[['usb:3-2', 'usb_device', 'connected', 'Disk', '', '',
+        {identity: v('a{sv}', {device_class: v('s', 'storage')})}]]], null);
+    await flush();
+    check('the usb_device added toasts after its refetch',
+        notifier.deviceChangeCalls.length === 2
+        && notifier.deviceChangeCalls[1][0] === 'added');
+    check('no timer was scheduled', fake.records.length === 0);
+    check('no move for USB', store.callsOf('moveIds').length === 0
+        && notifier.reconnectedCalls.length === 0);
+
+    // A Type-C port and a hub are USB-side too.
+    const port = ['typec:port0', 'typec_port', 'connected', 'USB-C Port 0', '', '', {}];
+    const hub = ['usb:4', 'hub', 'connected', 'Hub', '', '', {}];
+    proxy._emit('DevicesChanged', devicesChanged(4, 'added', 'typec:port0',
+        [['typec:port0', 'USB-C Port 0']], {notable: ['b', true]}));
+    proxy._emit('DevicesChanged', devicesChanged(5, 'added', 'usb:4',
+        [['usb:4', 'Hub']], {notable: ['b', true]}));
+    proxy.pendingLists.shift()([[port, hub]], null);
+    proxy.pendingLists.shift()([[port, hub]], null);
+    await flush();
+    check('typec_port and hub added toast directly, no timer',
+        notifier.deviceChangeCalls.length === 4 && fake.records.length === 0);
+}
+
+print('# an added that lands before its removed pairs the same way (D-15)');
+{
+    const store = makeStore();
+    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true});
+    const {client, notifier} = await appeared(proxy, {store});
+    const fake = makeScheduler();
+    client._schedule = fake.schedule;
+    proxy.pendingLists.shift()([[displayTuple('drm:card1-DP-1')]], null);
+    await flush();
+    store.calls.length = 0;
+
+    // The added's snapshot still holds the old entry next to the new one.
+    proxy._emit('DevicesChanged', devicesChanged(2, 'added', 'drm:card1-DP-3',
+        [['drm:card1-DP-3', 'DELL U2720Q']], {notable: ['b', true]}));
+    proxy.pendingLists.shift()([[displayTuple('drm:card1-DP-1'),
+        displayTuple('drm:card1-DP-3')]], null);
+    await flush();
+    check('the added is held', fake.live.length === 1
+        && notifier.deviceChangeCalls.length === 0);
+    proxy._emit('DevicesChanged', devicesChanged(3, 'removed', 'drm:card1-DP-1',
+        [['drm:card1-DP-1', 'DELL U2720Q']], {notable: ['b', true]}));
+    proxy.pendingLists.shift()([[displayTuple('drm:card1-DP-3')]], null);
+    await flush();
+    check('no toast', notifier.deviceChangeCalls.length === 0);
+    check('no live timer', fake.live.length === 0);
+    check('the move goes removed id to added id',
+        JSON.stringify(notifier.reconnectedCalls)
+            === JSON.stringify([[['drm:card1-DP-1'], ['drm:card1-DP-3']]])
+        && JSON.stringify(store.callsOf('moveIds').map(c => c.slice(1)))
+            === JSON.stringify([[['drm:card1-DP-1'], ['drm:card1-DP-3']]]));
+
+    // Within one signal batch: added then removed before any refetch lands.
+    proxy._emit('DevicesChanged', devicesChanged(4, 'added', 'drm:card1-DP-5',
+        [['drm:card1-DP-5', 'DELL U2720Q']], {notable: ['b', true]}));
+    proxy._emit('DevicesChanged', devicesChanged(5, 'removed', 'drm:card1-DP-3',
+        [['drm:card1-DP-3', 'DELL U2720Q']], {notable: ['b', true]}));
+    check('the removed of the batch is held first', fake.live.length === 1);
+    proxy.pendingLists.shift()([[]], null);                       // stale (4)
+    proxy.pendingLists.shift()([[displayTuple('drm:card1-DP-5')]], null);
+    await flush();
+    check('the batch pairs too: no toast, a second move',
+        notifier.deviceChangeCalls.length === 0 && fake.live.length === 0
+        && JSON.stringify(notifier.reconnectedCalls[1])
+            === JSON.stringify([['drm:card1-DP-3'], ['drm:card1-DP-5']]));
+}
+
+print('# a Thunderbolt dock renumbering pairs on vendor and product (KIND-02)');
+{
+    const store = makeStore();
+    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true});
+    const {client, notifier} = await appeared(proxy, {store});
+    const fake = makeScheduler();
+    client._schedule = fake.schedule;
+    const tb = (id, route) => [id, 'thunderbolt_device', 'connected', 'TB3 Dock', '', '',
+        {identity: v('a{sv}', {vendor_id: v('s', '0x8086'), product: v('s', 'Dock Pro')}),
+            topology: v('a{sv}', {tb_route: v('s', route)})}];
+    proxy.pendingLists.shift()([[tb('tb:0-301', '301')]], null);
+    await flush();
+    proxy._emit('DevicesChanged', devicesChanged(2, 'removed', 'tb:0-301',
+        [['tb:0-301', 'TB3 Dock']], {notable: ['b', true]}));
+    proxy._emit('DevicesChanged', devicesChanged(3, 'added', 'tb:0-501',
+        [['tb:0-501', 'TB3 Dock']], {notable: ['b', true]}));
+    proxy.pendingLists.shift()([[]], null);
+    proxy.pendingLists.shift()([[tb('tb:0-501', '501')]], null);
+    await flush();
+    check('no toast for the renumbered dock', notifier.deviceChangeCalls.length === 0);
+    check('mutes move tb:0-301 to tb:0-501',
+        JSON.stringify(notifier.reconnectedCalls)
+            === JSON.stringify([[['tb:0-301'], ['tb:0-501']]]));
+}
+
+print('# a vanish cancels a held toast; its timer never toasts (D-15)');
+{
+    const store = makeStore();
+    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true});
+    const {client, notifier} = await appeared(proxy, {store});
+    const fake = makeScheduler();
+    client._schedule = fake.schedule;
+    proxy.pendingLists.shift()([[displayTuple('drm:card1-DP-1')]], null);
+    await flush();
+    proxy._emit('DevicesChanged', devicesChanged(2, 'removed', 'drm:card1-DP-1',
+        [['drm:card1-DP-1', 'DELL U2720Q']], {notable: ['b', true]}));
+    check('held before the vanish', fake.live.length === 1);
+    client._onVanished();
+    check('the vanish cancelled the timer',
+        fake.records.length === 1 && fake.records[0].cancelled === true);
+    fake.fire();
+    check('no toast ever', notifier.deviceChangeCalls.length === 0);
+}
+
+print('# a coalescible removed whose root the store no longer holds toasts at once');
+{
+    const store = makeStore();
+    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true});
+    const {client, notifier} = await appeared(proxy, {store});
+    const fake = makeScheduler();
+    client._schedule = fake.schedule;
+    proxy.pendingLists.shift()([[]], null);
+    await flush();
+    proxy._emit('DevicesChanged', devicesChanged(2, 'removed', 'drm:card1-DP-1',
+        [['drm:card1-DP-1', 'DELL U2720Q']], {notable: ['b', true]}));
+    check('one toast at once, rootInfo null',
+        notifier.deviceChangeCalls.length === 1
+        && notifier.deviceChangeCalls[0][0] === 'removed'
+        && notifier.deviceChangeCalls[0][2] === null);
+    check('nothing scheduled', fake.records.length === 0);
+
+    // A stored display with too little identity is not held either (D-16).
+    store.devices = [displayEntry('drm:card1-DP-2', {pnp: ''})];
+    proxy._emit('DevicesChanged', devicesChanged(3, 'removed', 'drm:card1-DP-2',
+        [['drm:card1-DP-2', 'DELL U2720Q']], {notable: ['b', true]}));
+    check('a null identity key toasts at once',
+        notifier.deviceChangeCalls.length === 2 && fake.records.length === 0);
+    proxy.pendingLists.splice(0).forEach(cb => cb([[]], null));
+    await flush();
+}
+
+print('# a non-notable display removed schedules nothing');
+{
+    const store = makeStore();
+    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true});
+    const {client, notifier} = await appeared(proxy, {store});
+    const fake = makeScheduler();
+    client._schedule = fake.schedule;
+    proxy.pendingLists.shift()([[displayTuple('drm:card1-DP-1')]], null);
+    await flush();
+    proxy._emit('DevicesChanged', devicesChanged(2, 'removed', 'drm:card1-DP-1',
+        [['drm:card1-DP-1', 'DELL U2720Q']], {notable: ['b', false]}));
+    check('no timer and no toast',
+        fake.records.length === 0 && notifier.deviceChangeCalls.length === 0);
+    proxy.pendingLists.splice(0).forEach(cb => cb([[]], null));
+    await flush();
+}
+
+print('# onEntriesRemoved still runs at once for a held removed (design 8.1)');
+{
+    const store = makeStore();
+    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true});
+    const {client, notifier} = await appeared(proxy, {store});
+    const fake = makeScheduler();
+    client._schedule = fake.schedule;
+    proxy.pendingLists.shift()([[displayTuple('drm:card1-DP-1')]], null);
+    await flush();
+    proxy._emit('DevicesChanged', devicesChanged(2, 'removed', 'drm:card1-DP-1',
+        [['drm:card1-DP-1', 'DELL U2720Q']], {notable: ['b', true]}));
+    check('the toast is held', fake.live.length === 1
+        && notifier.deviceChangeCalls.length === 0);
+    check('onEntriesRemoved ran with the member ids',
+        JSON.stringify(notifier.removedCalls) === JSON.stringify([['drm:card1-DP-1']]));
+    proxy.pendingLists.splice(0).forEach(cb => cb([[]], null));
+    await flush();
+}
+
 print('# dbus-client.js structure: the old event path is gone');
 {
     const src = readSource('usbee@bitcreed.us/src/dbus-client.js');

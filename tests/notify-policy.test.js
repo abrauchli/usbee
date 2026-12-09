@@ -24,7 +24,8 @@ import System from 'system';
 import GLib from 'gi://GLib';
 
 import {
-    dataRateMuteEntries, deviceChangeSubject, isNotifiableVerdict, isVerdictMuted,
+    RENUMBER_CATEGORIES, RENUMBER_HOLD_MS,
+    dataRateMuteEntries, deviceChangeSubject, identityKey, isNotifiableVerdict, isVerdictMuted,
     shouldToastDeviceChange, snapshotKeepsVerdictNotification,
 } from '../usbee@bitcreed.us/src/notify-policy.js';
 
@@ -310,6 +311,74 @@ print('# verdict-text.js covers every parity code');
         onBattery.length > 0 && !onBattery.includes('requested_mw'));
     check('every percent in verdict-text.js is %d%%',
         !/%d%(?!%)/.test(src.replace(/%d%%/g, '')));
+}
+
+print('# notify-policy — renumber identity key (KIND-02, D-16)');
+{
+    check('RENUMBER_HOLD_MS is 1500', RENUMBER_HOLD_MS === 1500);
+    check('RENUMBER_CATEGORIES holds exactly the three coalescible categories',
+        RENUMBER_CATEGORIES.size === 3
+        && ['display', 'thunderbolt_device', 'thunderbolt_peer']
+            .every(c => RENUMBER_CATEGORIES.has(c)));
+
+    const display = {id: 'drm:card1-DP-1', category: 'display', headline: 'DELL U2720Q',
+        sections: {display: {pnp_id: 'DEL'}}};
+    check('a full display entry has a key', typeof identityKey(display) === 'string');
+    check('display without pnp_id gives null',
+        identityKey({...display, sections: {display: {}}}) === null);
+    check('display without a display section gives null',
+        identityKey({...display, sections: {}}) === null);
+    check('display with an all-space headline gives null',
+        identityKey({...display, headline: '   '}) === null);
+    check('display with an all-space pnp_id gives null',
+        identityKey({...display, sections: {display: {pnp_id: ' \t'}}}) === null);
+    check('a non-string pnp_id gives null',
+        identityKey({...display, sections: {display: {pnp_id: 4268}}}) === null);
+    check('a different headline gives a different key',
+        identityKey(display) !== identityKey({...display, headline: 'DELL P2419H'}));
+
+    const tb = {id: 'tb:0-301', category: 'thunderbolt_device', headline: 'TB3 Dock',
+        sections: {identity: {vendor_id: '0x8086', product: 'Dock Pro'},
+            topology: {tb_route: '301'}}};
+    check('a full Thunderbolt entry has a key', typeof identityKey(tb) === 'string');
+    check('Thunderbolt without vendor_id gives null',
+        identityKey({...tb, sections: {identity: {product: 'Dock Pro'}}}) === null);
+    check('Thunderbolt without product falls back to the headline',
+        identityKey({...tb, sections: {identity: {vendor_id: '0x8086'}}})
+            === identityKey({...tb, headline: 'Other',
+                sections: {identity: {vendor_id: '0x8086', product: 'TB3 Dock'}}}));
+    check('Thunderbolt without product and without headline gives null',
+        identityKey({...tb, headline: '', sections: {identity: {vendor_id: '0x8086'}}})
+            === null);
+    check('Thunderbolt with product ignores the headline',
+        identityKey(tb) === identityKey({...tb, headline: 'Something else'}));
+    check('Thunderbolt entries differing only in topology.tb_route give equal keys',
+        identityKey(tb) === identityKey({...tb, id: 'tb:0-501',
+            sections: {...tb.sections, topology: {tb_route: '501'}}}));
+    check('thunderbolt_peer keys on the same parts',
+        typeof identityKey({...tb, category: 'thunderbolt_peer'}) === 'string'
+        && identityKey({...tb, category: 'thunderbolt_peer'}) !== identityKey(tb));
+    check('the category is part of the key',
+        identityKey({category: 'display', headline: 'X',
+            sections: {display: {pnp_id: 'Y'}}})
+        !== identityKey({category: 'thunderbolt_device', headline: 'X',
+            sections: {identity: {vendor_id: 'Y'}}}));
+    // NUL-joined: shifting text across the part boundary cannot collide.
+    check('no part can forge another part boundary',
+        identityKey({category: 'display', headline: 'B C', sections: {display: {pnp_id: 'A'}}})
+        !== identityKey({category: 'display', headline: 'C', sections: {display: {pnp_id: 'A B'}}}));
+
+    for (const category of ['usb_device', 'hub', 'typec_port', 'mystery']) {
+        check(`category ${category} gives null`,
+            identityKey({...display, category,
+                sections: {display: {pnp_id: 'DEL'}, identity: {vendor_id: '0x1', product: 'P'}}})
+            === null);
+    }
+    for (const [name, input] of [['null', null], ['undefined', undefined],
+        ['a string', 'display'], ['a number', 7], ['an array', ['display']]])
+        check(`${name} gives null`, identityKey(input) === null);
+    check('a null sections object gives null',
+        identityKey({...display, sections: null}) === null);
 }
 
 // --- Summary ----------------------------------------------------------------
