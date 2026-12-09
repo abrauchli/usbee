@@ -195,7 +195,7 @@ None.
 - A USB device: "negotiated" on its Link row, still in its verdict color, and "from descriptor" on Capability. No caption on a Link row that reads "below the X this device needs".
 - A monitor: captions on PnP ID, Top mode and Live mode, none on Connector. An Ethernet adapter: "negotiated" on a plain Ethernet row, none on "No link" or on a row with a verdict clause, and "measured" on Errors.
 - How the caption looks next to a value that wraps to several lines.
-- From Plan 08-01: the over-current toast and its mute ("Fault warnings muted" in preferences), the "Over-current events" row with technical details on and off, and the header reading "N devices" with a monitor listed.
+- From Plan 08-01: the over-current toast and its mute ("Fault warnings muted" in preferences), the "Over-current events" row with technical details on and off (amber, near the top, and not repeated at the bottom while the fault warning stands; review WR-01), and the header reading "N devices" with a monitor listed.
 
 ## Next Phase Readiness
 Phase 8 is complete in code, and both plans have SUMMARYs. Next is `/gsd-verify-work` for Phase 8. Its live-Shell UAT items are listed above.

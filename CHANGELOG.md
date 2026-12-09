@@ -38,7 +38,9 @@ unrelated.
   counted. Muting it silences fault warnings for that device, and the
   preferences list shows the mute as "Fault warnings muted".
 - **An "Over-current events" row in a device's details** when its hub port
-  has counted any. A count of zero appears only with technical details on.
+  has counted any. While the fault warning stands, the row sits near the
+  top with an amber label. A count of zero appears only with technical
+  details on.
 - **Small captions saying where a value came from.** When usbeehive lists
   source labels, a detail value carries a dim caption after it: "e-marker
   claim" on cable ratings, "charger claim" on a charger's PDO list,
