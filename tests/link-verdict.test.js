@@ -382,7 +382,7 @@ print('# deriveLinkInfo — the Capability row states a fact and suppresses nois
 
 // --- hasLinkIssue -----------------------------------------------------------
 
-print('# hasLinkIssue — a data_rate warning or a hub_power over_budget code');
+print('# hasLinkIssue — a data_rate warning, hub_power over_budget or a network limit');
 {
     check('no BOS is not an issue', hasLinkIssue(noBos()) === false);
     check('below_capability (info) is not an issue',
@@ -400,6 +400,27 @@ print('# hasLinkIssue — a data_rate warning or a hub_power over_budget code');
     check('a device with no sections at all is not an issue',
         hasLinkIssue(device()) === false);
     check('undefined is not an issue', hasLinkIssue(undefined) === false);
+
+    // NET-02, orchestrator ruling 1: the two network codes are daemon
+    // notices that earn the row treatment exactly like over_budget.
+    const nic = (code, severity = 'notice') => device({
+        id: 'usb:2-1.1',
+        sections: {
+            link: {speed_mbps: 480},
+            network: {speed_mbps: 1000, duplex: 'full', carrier: true, operstate: 'up'},
+            verdicts: [verdict('network', code, severity, 'hub',
+                {net_speed_mbps: 1000, usb_speed_mbps: 480, limiting_hub_id: 'usb:2-1'})],
+        },
+    });
+    check('a usb_link_limits network notice is an issue',
+        hasLinkIssue(nic('usb_link_limits')) === true);
+    check('a below_adapter_maximum network notice is an issue',
+        hasLinkIssue(nic('below_adapter_maximum')) === true);
+    check('a network verdict with any other code is not an issue',
+        hasLinkIssue(nic('at_maximum', 'info')) === false);
+    check('the network codes in another family are not an issue',
+        hasLinkIssue(device({sections: {verdicts: [
+            verdict('display', 'usb_link_limits', 'notice', 'unknown')]}})) === false);
 }
 
 // --- deriveHubInfo ----------------------------------------------------------

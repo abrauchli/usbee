@@ -411,6 +411,34 @@ print('# structure: entry-kinds.js and its consumers');
         store.includes('gateEntries(this._devices'));
 }
 
+print('# structure: the network verdict text (NET-02)');
+{
+    const text = readSource('usbee@bitcreed.us/src/verdict-text.js');
+    check('verdict-text.js exports networkLinkRowText(base, verdict, headlineOf)',
+        text.includes('export function networkLinkRowText(base, verdict, headlineOf)'));
+    const fn = between(text, 'export function networkLinkRowText(');
+    check("networkLinkRowText has case 'usb_link_limits':",
+        fn.includes("case 'usb_link_limits':"));
+    check("networkLinkRowText has case 'below_adapter_maximum':",
+        fn.includes("case 'below_adapter_maximum':"));
+    check("networkLinkRowText reuses _('Limited by the hub %s')",
+        fn.includes("_('Limited by the hub %s')"));
+    check('no template literal inside _( in networkLinkRowText',
+        fn.length > 0 && !/_\(\s*`/.test(fn));
+    check('verdict-text.js still defines no code Set', !text.includes('new Set('));
+
+    const popover = readSource('usbee@bitcreed.us/src/popover.js');
+    const block = between(popover, 'function buildNetworkBlock(');
+    check('buildNetworkBlock composes the row through networkLinkRowText(',
+        block.includes('networkLinkRowText('));
+    check("buildNetworkBlock reads verdictOf(device, 'network')",
+        block.includes("verdictOf(device, 'network')"));
+    check('buildNetworkBlock never paints the network rows amber',
+        block.length > 0 && !block.includes('usbee-detail-warning'));
+    check('no template literal inside _( in buildNetworkBlock',
+        block.length > 0 && !/_\(\s*`/.test(block));
+}
+
 // --- Summary -----------------------------------------------------------------
 print('');
 if (failures === 0)
