@@ -25,7 +25,10 @@
 // One gate point (D-01, D-02): gateEntries() returns a copy-on-write view of
 // the store entries. The popover (list, byId map, rows) and the tile both
 // read that view, so every downstream reader is gated without a flag check
-// of its own. Gate on Features only, never on Version (D-01).
+// of its own. The notifier holds single entries and verdicts rather than the
+// list, so it asks entryAllowed() and verdictAllowed() (through the store),
+// which use the same tables (WR-03). Gate on Features only, never on
+// Version (D-01).
 //
 // Absence means unknown (consumer spec section 2 item 11). A key that is
 // missing, of the wrong type or out of range becomes null and is omitted
@@ -231,6 +234,35 @@ export function gateEntries(devices, flags) {
             out.push(gated);
     }
     return out;
+}
+
+/**
+ * Whether the gate keeps one entry, for a reader that holds a single entry
+ * rather than the list: the notifier's device-change toasts (D-02, WR-03).
+ * Same tables as gateEntries(), so a toast never names an entry the popover
+ * hides. A non-object entry is kept, as in gateEntries().
+ *
+ * @param {*} entry  A store entry.
+ * @param {*} flags  kindFlags() result; anything else gates everything.
+ * @returns {boolean}
+ */
+export function entryAllowed(entry, flags) {
+    return gateEntry(entry, isDict(flags) ? flags : {}) !== DROPPED;
+}
+
+/**
+ * Whether the gate keeps one verdict, for the notifier's verdict toasts
+ * (D-02, WR-03). Same rules as gateEntries(): a gated family needs its
+ * `verdict:*` Feature, and the network code `below_adapter_maximum` also
+ * needs `ethtool`. Families this module does not gate are always kept.
+ *
+ * @param {*} family  The verdict family.
+ * @param {*} code  The verdict code, or undefined.
+ * @param {*} flags  kindFlags() result; anything else gates everything.
+ * @returns {boolean}
+ */
+export function verdictAllowed(family, code, flags) {
+    return keepVerdict({family, code}, isDict(flags) ? flags : {});
 }
 
 /**

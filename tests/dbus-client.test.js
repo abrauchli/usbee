@@ -34,6 +34,7 @@ import {DaemonState, IFACE_GENERATION, isAwaitingFirstSnapshot}
     from '../usbee@bitcreed.us/src/daemon-status.js';
 import {featureSet, unpackDeviceEntry} from '../usbee@bitcreed.us/src/wire-unpack.js';
 import {RENUMBER_HOLD_MS, identityKey} from '../usbee@bitcreed.us/src/notify-policy.js';
+import {entryAllowed, kindFlags, verdictAllowed} from '../usbee@bitcreed.us/src/entry-kinds.js';
 
 let failures = 0;
 function check(name, cond) {
@@ -148,6 +149,14 @@ function makeStore() {
             this.calls.push(['applyFeatures', [...set]]);
         },
         hasFeature(name) { return this.features.has(name); },
+        // WR-03: the real store answers these through entry-kinds.js, the
+        // one gate table; so does the double.
+        entryAllowed(entry) {
+            return entryAllowed(entry, kindFlags(n => this.hasFeature(n)));
+        },
+        verdictAllowed(family, code) {
+            return verdictAllowed(family, code, kindFlags(n => this.hasFeature(n)));
+        },
         callsOf(name) { return this.calls.filter(c => c[0] === name); },
     };
 }
@@ -288,6 +297,12 @@ function makeScheduler() {
         },
     };
 }
+
+// The Features a daemon that serves displays and Thunderbolt lists. The
+// notifier honors the Features gate (WR-03), so the coalescer tests run
+// against a daemon that lists both kinds.
+const KIND_FEATURES = ['display', 'drm', 'verdict:display', 'thunderbolt',
+    'verdict:data_link', 'verdict:cable_trust'];
 
 // A display entry as ListDevices sends it (Plan 07-02 fixtures).
 function displayTuple(id, {pnp = 'DEL', headline = 'DELL U2720Q'} = {}) {
@@ -773,7 +788,7 @@ print('# identityKey: the display key the coalescer pairs on (KIND-02, D-16)');
 print('# a renumbered display: no toast, per-id state moves (KIND-02, D-15)');
 {
     const store = makeStore();
-    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true});
+    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true, features: KIND_FEATURES});
     const {client, notifier} = await appeared(proxy, {store});
     const fake = makeScheduler();
     client._schedule = fake.schedule;
@@ -810,7 +825,7 @@ print('# a renumbered display: no toast, per-id state moves (KIND-02, D-15)');
 print('# an unpaired display unplug toasts when the hold expires (D-15)');
 {
     const store = makeStore();
-    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true});
+    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true, features: KIND_FEATURES});
     const {client, notifier} = await appeared(proxy, {store});
     const fake = makeScheduler();
     client._schedule = fake.schedule;
@@ -839,7 +854,7 @@ print('# an unpaired display unplug toasts when the hold expires (D-15)');
 print('# USB removed and added toast directly, never held (D-17)');
 {
     const store = makeStore();
-    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true});
+    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true, features: KIND_FEATURES});
     const {client, notifier} = await appeared(proxy, {store});
     const fake = makeScheduler();
     client._schedule = fake.schedule;
@@ -884,7 +899,7 @@ print('# USB removed and added toast directly, never held (D-17)');
 print('# an added that lands before its removed pairs the same way (D-15)');
 {
     const store = makeStore();
-    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true});
+    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true, features: KIND_FEATURES});
     const {client, notifier} = await appeared(proxy, {store});
     const fake = makeScheduler();
     client._schedule = fake.schedule;
@@ -934,7 +949,7 @@ print('# an added that lands before its removed pairs the same way (D-15)');
 print('# a Thunderbolt dock renumbering pairs on vendor and product (KIND-02)');
 {
     const store = makeStore();
-    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true});
+    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true, features: KIND_FEATURES});
     const {client, notifier} = await appeared(proxy, {store});
     const fake = makeScheduler();
     client._schedule = fake.schedule;
@@ -960,7 +975,7 @@ print('# a Thunderbolt dock renumbering pairs on vendor and product (KIND-02)');
 print('# a vanish cancels a held toast; its timer never toasts (D-15)');
 {
     const store = makeStore();
-    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true});
+    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true, features: KIND_FEATURES});
     const {client, notifier} = await appeared(proxy, {store});
     const fake = makeScheduler();
     client._schedule = fake.schedule;
@@ -979,7 +994,7 @@ print('# a vanish cancels a held toast; its timer never toasts (D-15)');
 print('# a coalescible removed whose root the store no longer holds toasts at once');
 {
     const store = makeStore();
-    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true});
+    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true, features: KIND_FEATURES});
     const {client, notifier} = await appeared(proxy, {store});
     const fake = makeScheduler();
     client._schedule = fake.schedule;
@@ -1006,7 +1021,7 @@ print('# a coalescible removed whose root the store no longer holds toasts at on
 print('# a non-notable display removed schedules nothing');
 {
     const store = makeStore();
-    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true});
+    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true, features: KIND_FEATURES});
     const {client, notifier} = await appeared(proxy, {store});
     const fake = makeScheduler();
     client._schedule = fake.schedule;
@@ -1023,7 +1038,7 @@ print('# a non-notable display removed schedules nothing');
 print('# onEntriesRemoved still runs at once for a held removed (design 8.1)');
 {
     const store = makeStore();
-    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true});
+    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true, features: KIND_FEATURES});
     const {client, notifier} = await appeared(proxy, {store});
     const fake = makeScheduler();
     client._schedule = fake.schedule;
@@ -1037,6 +1052,72 @@ print('# onEntriesRemoved still runs at once for a held removed (design 8.1)');
         JSON.stringify(notifier.removedCalls) === JSON.stringify([['drm:card1-DP-1']]));
     proxy.pendingLists.splice(0).forEach(cb => cb([[]], null));
     await flush();
+}
+
+print('# the Features gate covers device-change toasts (D-02, WR-03)');
+{
+    // Features empty, as after a transient Features failure: the popover
+    // hides every monitor, so no toast may name one.
+    const store = makeStore();
+    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true});
+    const {client, notifier} = await appeared(proxy, {store});
+    const fake = makeScheduler();
+    client._schedule = fake.schedule;
+    proxy.pendingLists.shift()([[displayTuple('drm:card1-DP-1')]], null);
+    await flush();
+    proxy._emit('DevicesChanged', devicesChanged(2, 'removed', 'drm:card1-DP-1',
+        [['drm:card1-DP-1', 'DELL U2720Q']], {notable: ['b', true]}));
+    proxy.pendingLists.shift()([[]], null);
+    await flush();
+    check('a gated display removed neither toasts nor holds',
+        notifier.deviceChangeCalls.length === 0 && fake.records.length === 0);
+    check('its notifications are still dropped (design 8.1)',
+        notifier.removedCalls.length === 1);
+    proxy._emit('DevicesChanged', devicesChanged(3, 'added', 'drm:card1-DP-3',
+        [['drm:card1-DP-3', 'DELL U2720Q']], {notable: ['b', true]}));
+    proxy.pendingLists.shift()([[displayTuple('drm:card1-DP-3')]], null);
+    await flush();
+    fake.fire();
+    check('a gated display added never toasts',
+        notifier.deviceChangeCalls.length === 0 && fake.records.length === 0);
+
+    // USB roots are never gated.
+    proxy._emit('DevicesChanged', devicesChanged(4, 'added', 'usb:3-1',
+        [['usb:3-1', 'Disk']], {notable: ['b', true]}));
+    proxy.pendingLists.shift()([[['usb:3-1', 'usb_device', 'connected', 'Disk', '', '', {}]]],
+        null);
+    await flush();
+    check('a USB added still toasts', notifier.deviceChangeCalls.length === 1);
+}
+
+print('# the Features gate covers verdict toasts (D-02, WR-03)');
+{
+    const store = makeStore();
+    const proxy = makeProxy(':1.3', '0.13.0', {features: ['thunderbolt']});
+    const {notifier} = await appeared(proxy, {store});
+    const epr = {family: v('s', 'cable_trust'), code: v('s', 'epr_contradiction'),
+        severity: v('s', 'warning')};
+    proxy._emit('VerdictChanged', ['typec:port0-cable', 'cable_trust', 'raised', epr]);
+    await flush();
+    check('a cable_trust verdict without verdict:cable_trust raises nothing',
+        notifier.verdictCalls.length === 0);
+    check('the store still applies it', store.callsOf('applyVerdict').length === 1);
+    proxy._emit('VerdictChanged', ['typec:port0-cable', 'cable_trust', 'cleared', {}]);
+    await flush();
+    check('a cleared always reaches the notifier', notifier.verdictCalls.length === 1
+        && notifier.verdictCalls[0][2] === 'cleared');
+    proxy._emit('VerdictChanged', ['usb:1', 'data_rate', 'raised',
+        {family: v('s', 'data_rate'), severity: v('s', 'warning')}]);
+    await flush();
+    check('an ungated family still raises', notifier.verdictCalls.length === 2);
+
+    const store2 = makeStore();
+    const proxy2 = makeProxy(':1.4', '0.13.0', {features: ['verdict:cable_trust']});
+    const {notifier: notifier2} = await appeared(proxy2, {store: store2});
+    proxy2._emit('VerdictChanged', ['typec:port0-cable', 'cable_trust', 'raised', epr]);
+    await flush();
+    check('with verdict:cable_trust listed it raises',
+        notifier2.verdictCalls.length === 1);
 }
 
 print('# dbus-client.js structure: the old event path is gone');

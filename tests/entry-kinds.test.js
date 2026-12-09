@@ -20,8 +20,9 @@
 import System from 'system';
 import GLib from 'gi://GLib';
 
-import {anchorOf, displayRowParts, formatRefresh, gateEntries, groupInsertIndex,
-    groupOrder, groupsContiguous, kindFlags, networkRowParts, thunderboltRowParts}
+import {anchorOf, displayRowParts, entryAllowed, formatRefresh, gateEntries,
+    groupInsertIndex, groupOrder, groupsContiguous, kindFlags, networkRowParts,
+    thunderboltRowParts, verdictAllowed}
     from '../usbee@bitcreed.us/src/entry-kinds.js';
 
 let failures = 0;
@@ -970,6 +971,42 @@ print('# structure: the data_link family and the cable trust row (TB-03, D-13)')
     check("TRUST_FLAG_ORDER lists 'reserved_current'", order.includes("'reserved_current'"));
     check('TRUST_FLAG_ORDER lists all nine codes',
         (order.match(/'[a-z0-9_]+'/g) ?? []).length === 9);
+}
+
+// --- entryAllowed / verdictAllowed (WR-03) -------------------------------------
+
+print('# entry-kinds — entryAllowed and verdictAllowed share the gate tables');
+{
+    const all = flagsFrom(ALL_FEATURES);
+    const none = flagsFrom([]);
+    const monitor = {id: 'drm:card1-DP-1', category: 'display', sections: {}};
+    const dock = {id: 'tb:0-1', category: 'thunderbolt_device', sections: {}};
+    const disk = {id: 'usb:1', category: 'usb_device', sections: {}};
+    check('a display is allowed with display listed', entryAllowed(monitor, all));
+    check('a display is dropped without display', !entryAllowed(monitor, none));
+    check('a Thunderbolt router is dropped without thunderbolt', !entryAllowed(dock, none));
+    check('a USB device is never gated', entryAllowed(disk, none));
+    check('a non-object entry is kept, as in gateEntries', entryAllowed(null, none));
+    check('non-flags gate everything', !entryAllowed(monitor, 'nope'));
+    for (const family of ['network', 'display', 'data_link', 'cable_trust']) {
+        check(`verdict family ${family} needs its Feature`,
+            verdictAllowed(family, 'x', all) && !verdictAllowed(family, 'x', none));
+    }
+    check('below_adapter_maximum also needs ethtool',
+        !verdictAllowed('network', 'below_adapter_maximum', flagsWithout('ethtool'))
+        && verdictAllowed('network', 'below_adapter_maximum', all));
+    check('an ungated family is always allowed',
+        verdictAllowed('data_rate', 'below_capability', none));
+}
+
+print('# structure: the store answers the gate for dbus-client.js (WR-03)');
+{
+    const store = readSource('usbee@bitcreed.us/src/device-store.js');
+    check('DeviceStore.entryAllowed goes through entry-kinds entryAllowed',
+        /entryAllowed\(entry\) \{\s*return entryAllowed\(entry, kindFlags\(/.test(store));
+    check('DeviceStore.verdictAllowed goes through entry-kinds verdictAllowed',
+        /verdictAllowed\(family, code\) \{\s*return verdictAllowed\(family, code, kindFlags\(/
+            .test(store));
 }
 
 // --- groupInsertIndex / groupsContiguous (WR-02) ------------------------------

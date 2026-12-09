@@ -634,6 +634,14 @@ export const DBusClient = GObject.registerClass({
             portNumber: typeof port === 'number' ? port : null,
             headlineOf: other => this._headlineOf(other),
         };
+        // The Features gate covers the notifier too (D-02, WR-03): a family
+        // or code the running daemon does not list, or a verdict on an
+        // entry the gate drops, raises nothing. A `cleared` always passes,
+        // so a notification raised before is never left behind.
+        if (change !== 'cleared'
+            && (this._store.verdictAllowed?.(family, verdict?.code) === false
+                || (dev && this._store.entryAllowed?.(dev) === false)))
+            return;
         this._notifier?.onVerdictChanged(id, family, change, verdict, context);
     }
 
@@ -815,6 +823,9 @@ export const DBusClient = GObject.registerClass({
         // to say.
         if (!notable || pairs.length === 0) return;
         if (kind === 'removed') {
+            // A root the Features gate drops is not on screen, so no toast
+            // names it (D-02, WR-03).
+            if (!this._rootAllowed(rootEntry)) return;
             // A display or Thunderbolt root may be renumbering: hold its
             // toast for a counterpart (KIND-02, D-15). USB roots toast
             // directly; the daemon pairs those itself (D-17).
@@ -827,6 +838,13 @@ export const DBusClient = GObject.registerClass({
         } else if (kind === 'added') {
             this._toastAdded(rootId, pairs).catch(e => logError(e, 'USBee: added toast failed'));
         }
+    }
+
+    // Whether the Features gate keeps a toast's root entry (D-02, WR-03).
+    // A root the store does not hold is allowed: nothing is known to gate
+    // on, and device-change toasts fail toward showing.
+    _rootAllowed(entry) {
+        return entry === null || this._store.entryAllowed?.(entry) !== false;
     }
 
     // Wait for the refetch that brings the added entries, then toast with
@@ -849,6 +867,7 @@ export const DBusClient = GObject.registerClass({
             if (this._proxy === null || lifecycle !== this._lifecycle) return;
         } while (pending !== this._pendingSnapshot);
         const entry = this._rootIdentity(rootId);
+        if (!this._rootAllowed(entry)) return;
         const info = this._rootInfo(rootId);
         if (RENUMBER_CATEGORIES.has(entry?.category))
             this._coalescer.offer('added', identityKey(entry), {rootId, pairs, info});

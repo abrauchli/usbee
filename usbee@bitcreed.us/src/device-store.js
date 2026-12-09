@@ -21,7 +21,7 @@ import GObject from 'gi://GObject';
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {DaemonState, isAwaitingFirstSnapshot} from './daemon-status.js';
-import {gateEntries, kindFlags} from './entry-kinds.js';
+import {entryAllowed, gateEntries, kindFlags, verdictAllowed} from './entry-kinds.js';
 import {deriveCapabilityTile, formatRate, hasLinkIssue,
     verdictTileStyleClass} from './link-verdict.js';
 import {applyVerdictTo, moveIdsIn, replaceDeviceIn} from './store-mutations.js';
@@ -427,6 +427,32 @@ export const DeviceStore = GObject.registerClass({
      */
     hasFeature(name) {
         return this._features.has(name);
+    }
+
+    /**
+     * Whether the Features gate keeps this entry (D-02, WR-03). DBusClient
+     * asks before a device-change toast, so the notifier never names an
+     * entry the popover and the tile hide. dbus-client.js cannot import
+     * entry-kinds.js itself (it keeps to zero-import modules, C4), so the
+     * store, which already gates the tile, answers for it.
+     *
+     * @param {object} entry  A store entry.
+     * @returns {boolean}
+     */
+    entryAllowed(entry) {
+        return entryAllowed(entry, kindFlags(name => this.hasFeature(name)));
+    }
+
+    /**
+     * Whether the Features gate keeps a verdict of this family and code
+     * (D-02, WR-03), asked by DBusClient before a verdict toast.
+     *
+     * @param {string} family
+     * @param {?string} code
+     * @returns {boolean}
+     */
+    verdictAllowed(family, code) {
+        return verdictAllowed(family, code, kindFlags(name => this.hasFeature(name)));
     }
 
     /**
