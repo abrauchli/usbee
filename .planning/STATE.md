@@ -262,3 +262,4 @@ Consumer spec section 10 steps 1-10 give the dependency order for the plans insi
 |-------|-------|--------|
 | 05 | verification_deferred_human | /gsd-verify-work 05 |
 | 06 | verification_deferred_human | /gsd-verify-work 06 |
+| 07 | verification_deferred_human | /gsd-verify-work 07 |
