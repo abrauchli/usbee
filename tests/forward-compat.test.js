@@ -687,8 +687,11 @@ print('# popover.js contains the property dump');
             .test(src));
     // ID-02 — the key label keeps the panel-wide amber, the value takes the
     // verdict scale, and the child index is guarded rather than assumed.
+    // SRC-01 appends a caption label last, so the guard admits a third
+    // child while index 1 stays the value (08 RESEARCH Pitfall 3).
     check('the Link row colours the VALUE column, guarded by child count',
-        src.includes('linkCells.length === 2')
+        src.includes('linkCells.length >= 2')
+        && !src.includes('linkCells.length === 2')
         && src.includes('linkCells[1].add_style_class_name(linkVerdictClass)'));
 }
 
@@ -820,6 +823,80 @@ print('# device-store.js has a Tier-0 issue tier');
     // hand-slice above ever stops finding the function.
     check('no tier builds a tile title by string interpolation',
         deriveBody !== '' && !/title:\s*`/.test(deriveBody));
+}
+
+print('# popover.js captions the dedicated rows (SRC-01, D-07)');
+{
+    const src = readSource('usbee@bitcreed.us/src/popover.js');
+    const menu = between(src, 'function populateDeviceRowMenu(', '\n}\n');
+    const link = between(src, 'function buildLinkBlock(', '\n}\n');
+    const pdo = between(src, 'function buildPdoListBlock(', '\n}\n');
+    const battery = between(src, 'function buildBatteryBlock(', '\n}\n');
+    const network = between(src, 'function buildNetworkBlock(', '\n}\n');
+    const display = between(src, 'function buildDisplayBlock(', '\n}\n');
+    const trust = between(src, 'function buildTrustRow(', '\n}\n');
+    const tb = between(src, 'function buildThunderboltBlock(', '\n}\n');
+
+    check('the PD contract row is captioned from contract_mv and requested_ma',
+        menu.includes("sourceCaptionFor(device, ctx, ['power.contract_mv', 'power.requested_ma'])"));
+    check('populateDeviceRowMenu passes ctx to buildPdoListBlock',
+        menu.includes('buildPdoListBlock(detailBox, device, ctx)'));
+    check('the non-PD Power mode row stays uncaptioned (typec.*)',
+        /formatValueForKey\('typec\.power_op_mode', nonPdMode\),\s*device\.category\)\);/
+            .test(menu));
+    check('buildPdoListBlock takes ctx',
+        src.includes('function buildPdoListBlock(detailBox, device, ctx)'));
+    check("the Charger PDOs header is captioned from ['power.pdos']",
+        pdo.includes("sourceCaptionFor(device, ctx, ['power.pdos'])"));
+    check('the individual PDO rows stay uncaptioned',
+        pdo.split('sourceCaptionFor(').length - 1 === 1);
+    check("the Link row's caption comes from ['link.speed_mbps']",
+        link.includes("sourceCaptionFor(device, ctx, ['link.speed_mbps'])"));
+    check('the Link row drops its caption when the "needs" sentence adds a figure',
+        link.includes('linkCaptioned = false;')
+        && link.includes("linkCaptioned ? sourceCaptionFor(device, ctx, ['link.speed_mbps']) : null"));
+    check("the Capability row's caption comes from ['link.capable_speed_mbps']",
+        link.includes("sourceCaptionFor(device, ctx, ['link.capable_speed_mbps'])"));
+    check('the Link block captions only the Link and Capability rows',
+        link.split('sourceCaptionFor(').length - 1 === 2);
+
+    check("buildDisplayBlock's addRow takes a keys parameter",
+        display.includes('const addRow = (key, value, keys = null) =>')
+        && display.includes('keys === null ? null : sourceCaptionFor(device, ctx, keys)'));
+    check('PnP ID passes its display key',
+        display.includes("addRow(_('PnP ID'), parts.pnpId, ['display.pnp_id']);"));
+    check('Top mode passes the three max keys',
+        display.includes("['display.max_width_px', 'display.max_height_px', 'display.max_refresh_hz']"));
+    check('Live mode passes the live keys only when the mode was read',
+        display.includes("parts.liveModeStatus === 'read'\n        ? ['display.live_width_px', 'display.live_height_px', 'display.live_refresh_hz']\n        : null"));
+    check('Connector passes no keys', display.includes("addRow(_('Connector'), connector);"));
+
+    check('the battery summary is captioned from battery.capacity_pct',
+        battery.includes("sourceCaptionFor(device, ctx, ['battery.capacity_pct'])"));
+    check('the thresholds row is captioned from the two threshold keys',
+        battery.includes("'battery.charge_end_threshold_pct'")
+        && battery.includes("thresholdKeys.push('battery.charge_start_threshold_pct')")
+        && battery.includes('sourceCaptionFor(device, ctx, thresholdKeys)'));
+    check('the Ethernet row is captioned from speed and duplex',
+        network.includes("['network.speed_mbps', 'network.duplex']"));
+    check('the Ethernet caption needs the plain link text',
+        network.includes('if (value === linkText) {'));
+    check('the Errors row is captioned from the two error-count keys',
+        network.includes("errorKeys.push('network.rx_errors_count')")
+        && network.includes("errorKeys.push('network.tx_errors_count')")
+        && network.includes('sourceCaptionFor(device, ctx, errorKeys)'));
+
+    check('buildTrustRow and buildThunderboltBlock are found', trust !== '' && tb !== '');
+    check('buildTrustRow never captions', !trust.includes('sourceCaptionFor'));
+    check('buildThunderboltBlock never captions', !tb.includes('sourceCaptionFor'));
+
+    // D-07: captions are display-only.
+    for (const file of ['tile.js', 'notifier.js', 'verdict-text.js', 'device-store.js']) {
+        const other = readSource(`usbee@bitcreed.us/src/${file}`);
+        check(`${file} is readable`, other.length > 0);
+        check(`${file} mentions neither sourceCaption nor sourceTokenOf`,
+            !/sourceCaption|sourceTokenOf/.test(other));
+    }
 }
 
 // --- Summary ----------------------------------------------------------------

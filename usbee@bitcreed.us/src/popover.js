@@ -1149,12 +1149,15 @@ function populateDeviceRowMenu(row, device, ctx) {
             // "20 V @ 3 A".
             _('%s @ %s').format(formatVolts(power.contract_mv),
                 formatAmps(power.requested_ma)),
-            device.category));
+            device.category,
+            // "negotiated" against the charger's and the cable's claims is
+            // the point of the caption (SRC-01).
+            sourceCaptionFor(device, ctx, ['power.contract_mv', 'power.requested_ma'])));
     }
 
     // Structured charger PDOs (CONTEXT 260526-dmj §D). Always visible when
     // `power.pdos` is non-empty — charging capability is glance priority.
-    buildPdoListBlock(detailBox, device);
+    buildPdoListBlock(detailBox, device, ctx);
 
     // Hub occupancy + bus-power budget (quick task 260905-b0s). No-op for
     // entries whose daemon omitted the keys.
@@ -1240,16 +1243,25 @@ function buildNetworkBlock(detailBox, device, ctx) {
     // The daemon's `network` verdict extends a live link's facts (NET-02).
     // Both known codes are notices: neutral rows, never amber (design 7.1).
     let detail = null;
+    let caption = null;
     if (value !== null && !parts.linkDown) {
+        const linkText = value;
         const text = networkLinkRowText(value, verdictOf(device, 'network'),
             headlineResolver(ctx));
         value = text.value;
         detail = text.detail;
+        // The plain link text is the negotiated speed and duplex; a verdict
+        // clause adds a USB or adapter figure, so it carries no caption
+        // (RESEARCH Pitfall 7). "No link" never does.
+        if (value === linkText) {
+            caption = sourceCaptionFor(device, ctx, parts.duplex === null
+                ? ['network.speed_mbps'] : ['network.speed_mbps', 'network.duplex']);
+        }
     }
     if (value !== null) {
         detailBox.add_child(buildPropertyRow(
             // Translators: row label for a USB network adapter's own link.
-            _('Ethernet'), value, device.category));
+            _('Ethernet'), value, device.category, caption));
         if (detail !== null) {
             detailBox.add_child(buildPropertyRow(
                 _('Detail'), detail, device.category));
@@ -1272,9 +1284,15 @@ function buildNetworkBlock(detailBox, device, ctx) {
             // Translators: network send error counter, e.g. "3 sent".
             errors = _('%d sent').format(tx);
         }
+        const errorKeys = [];
+        if (rx !== null)
+            errorKeys.push('network.rx_errors_count');
+        if (tx !== null)
+            errorKeys.push('network.tx_errors_count');
         detailBox.add_child(buildPropertyRow(
             // Translators: row label for a network adapter's error counters.
-            _('Errors'), errors, device.category));
+            _('Errors'), errors, device.category,
+            sourceCaptionFor(device, ctx, errorKeys)));
     }
 }
 
@@ -1300,9 +1318,13 @@ function buildDisplayBlock(detailBox, device, ctx) {
     const parts = displayRowParts(device, ctx.kinds);
     if (parts === null) return;
 
-    const addRow = (key, value) => {
-        if (typeof value === 'string' && value !== '')
-            detailBox.add_child(buildPropertyRow(key, value, device.category));
+    // `keys` names the display keys a row renders, for its source caption
+    // (SRC-01); rows built from no labeled key pass none.
+    const addRow = (key, value, keys = null) => {
+        if (typeof value === 'string' && value !== '') {
+            detailBox.add_child(buildPropertyRow(key, value, device.category,
+                keys === null ? null : sourceCaptionFor(device, ctx, keys)));
+        }
     };
 
     const typeLabel = parts.connectorType === null ? null
@@ -1317,12 +1339,13 @@ function buildDisplayBlock(detailBox, device, ctx) {
 
     // Translators: row label for a monitor's three-letter manufacturer code
     // from its EDID (Plug and Play ID), e.g. "SAM".
-    addRow(_('PnP ID'), parts.pnpId);
+    addRow(_('PnP ID'), parts.pnpId, ['display.pnp_id']);
 
     // Translators: row label for the best mode a monitor reports in its
     // EDID, e.g. "3840x2160 @ 60 Hz".
     addRow(_('Top mode'),
-        formatMode(parts.maxWidth, parts.maxHeight, parts.maxRefreshHz));
+        formatMode(parts.maxWidth, parts.maxHeight, parts.maxRefreshHz),
+        ['display.max_width_px', 'display.max_height_px', 'display.max_refresh_hz']);
 
     let liveMode = null;
     if (parts.liveModeStatus === 'read')
@@ -1330,7 +1353,9 @@ function buildDisplayBlock(detailBox, device, ctx) {
     else if (parts.liveModeStatus !== null)
         liveMode = formatValueForKey('display.live_mode_status', parts.liveModeStatus);
     // Translators: row label for the mode a monitor is driven at right now.
-    addRow(_('Live mode'), liveMode);
+    addRow(_('Live mode'), liveMode, parts.liveModeStatus === 'read'
+        ? ['display.live_width_px', 'display.live_height_px', 'display.live_refresh_hz']
+        : null);
 
     const verdict = displayVerdictText(verdictOf(device, 'display'));
     if (verdict !== null && verdict.value !== null) {
@@ -1427,8 +1452,12 @@ function buildBatteryBlock(detailBox, device, ctx) {
         summary = phrase === null ? parts.name : _('%s (%s)').format(phrase, parts.name);
     }
     if (summary !== null) {
+        // Captioned from the capacity alone: a status-only summary renders
+        // no capacity, so it gets no caption (RESEARCH Pitfall 7).
         detailBox.add_child(buildPropertyRow(
-            labelForKey('battery.capacity_pct'), summary, device.category));
+            labelForKey('battery.capacity_pct'), summary, device.category,
+            parts.capacityPct === null
+                ? null : sourceCaptionFor(device, ctx, ['battery.capacity_pct'])));
     }
 
     let thresholds = null;
@@ -1446,9 +1475,15 @@ function buildBatteryBlock(detailBox, device, ctx) {
         thresholds = _('starts at %d%%').format(parts.startPct);
     }
     if (thresholds !== null) {
+        // Only the thresholds the row shows count toward its caption.
+        const thresholdKeys = [];
+        if (parts.endPct !== null)
+            thresholdKeys.push('battery.charge_end_threshold_pct');
+        if (parts.startPct !== null)
+            thresholdKeys.push('battery.charge_start_threshold_pct');
         detailBox.add_child(buildPropertyRow(
             labelForKey('battery.charge_end_threshold_pct'), thresholds,
-            device.category));
+            device.category, sourceCaptionFor(device, ctx, thresholdKeys)));
     }
 
     if (parts.behaviour !== null) {
@@ -1724,6 +1759,10 @@ function buildLinkBlock(detailBox, device, link, ctx) {
     const base = link.rateText;
 
     let valueText = base;
+    // The rate alone is the negotiated `link.speed_mbps`; the "below the %s
+    // this device needs" sentence adds a descriptor figure, so that value
+    // carries no caption (RESEARCH Pitfall 7).
+    let linkCaptioned = true;
     if (link.verdict === 'at_capability') {
         // Translators: %s is a link rate ("10 Gb/s"). The device is running
         // as fast as it is able to. The Capability row below is suppressed
@@ -1736,9 +1775,12 @@ function buildLinkBlock(detailBox, device, link, ctx) {
             // device's own descriptor says it needs to work properly.
             ? _('%s — below the %s this device needs').format(base, needed)
             : base;
+        if (needed)
+            linkCaptioned = false;
     }
 
-    const linkRow = buildPropertyRow(_('Link'), valueText, device.category);
+    const linkRow = buildPropertyRow(_('Link'), valueText, device.category,
+        linkCaptioned ? sourceCaptionFor(device, ctx, ['link.speed_mbps']) : null);
     if (link.isWarning)
         linkRow.get_children()[0].add_style_class_name('usbee-detail-warning');
     // The verdict colour takes the VALUE column, leaving the key label's
@@ -1747,13 +1789,14 @@ function buildLinkBlock(detailBox, device, link, ctx) {
     // different scale, so the two compose across COLUMNS instead of
     // competing in one.
     //
-    // buildPropertyRow returns [keyLbl, valLbl], but the index is guarded
-    // the way the collapsed caption guards _triangleBin: on an unexpected
-    // child list the styling is skipped silently rather than throwing inside
-    // the compositor.
+    // buildPropertyRow returns [keyLbl, valLbl] plus, when captioned, a
+    // source label appended last, so index 1 stays the value (RESEARCH
+    // Pitfall 3). The index is guarded the way the collapsed caption guards
+    // _triangleBin: on an unexpected child list the styling is skipped
+    // silently rather than throwing inside the compositor.
     const linkVerdictClass = verdictStyleClass(link.verdict);
     const linkCells = linkRow.get_children();
-    if (linkVerdictClass !== '' && linkCells.length === 2)
+    if (linkVerdictClass !== '' && linkCells.length >= 2)
         linkCells[1].add_style_class_name(linkVerdictClass);
     detailBox.add_child(linkRow);
 
@@ -1766,7 +1809,8 @@ function buildLinkBlock(detailBox, device, link, ctx) {
             // Translators: row label for the speed the device's own
             // descriptor says it supports, as opposed to the speed it
             // actually negotiated on the "Link" row above.
-            _('Capability'), link.capableText, device.category));
+            _('Capability'), link.capableText, device.category,
+            sourceCaptionFor(device, ctx, ['link.capable_speed_mbps'])));
     }
 
     // Who limits the link, as the daemon found it (consumer spec section 6).
@@ -1958,17 +2002,22 @@ function buildTransportPillStrip(device) {
  * Voltages and currents are millivolts and milliamps on the wire and go
  * straight to formatVolts / formatAmps.
  *
+ * The "Charger PDOs" header row carries the list's source caption
+ * ("charger claim", SRC-01); the individual PDO rows carry none.
+ *
  * @param {St.BoxLayout} detailBox  Parent vertical box.
  * @param {object} device           Unpacked store entry.
+ * @param {object} ctx              buildRenderContext() result.
  */
-function buildPdoListBlock(detailBox, device) {
+function buildPdoListBlock(detailBox, device, ctx) {
     const list = device.sections?.power?.pdos;
     const pdos = Array.isArray(list)
         ? list.filter(p => p !== null && typeof p === 'object') : [];
     if (pdos.length === 0) return;
 
     detailBox.add_child(buildPropertyRow(
-        _('Charger PDOs'), '', device.category));
+        _('Charger PDOs'), '', device.category,
+        sourceCaptionFor(device, ctx, ['power.pdos'])));
 
     // Derived client-side from `power.pdos[].power_mw`. null when the list
     // has one entry (the ceiling would be itself), when the maximum is tied,
