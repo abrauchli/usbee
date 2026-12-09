@@ -270,6 +270,12 @@ export function rateCaptionStyleClass(link, ignored) {
  * - `culprit`, `limitingHubId` and `companionMissing` are the daemon's
  *   finding about who limits the link. USBee renders them; it never
  *   derives a culprit of its own.
+ * - `bandwidthSensitive` is the optional `bandwidth_sensitive` fact, from a
+ *   usbeehive revision newer than 0.13.0 (design spec 3 rule 9: a new facts
+ *   key is an additive revision). It is false only for a literal boolean
+ *   false, meaning the device's function has no use for the higher rate; an
+ *   absent or non-boolean value reads as true (quick task 261209-l9l, D-01).
+ *   The token is raw: isBandwidthInsensitive() gates it on the code.
  * - `dataRate` is the raw verdict, for src/verdict-text.js, which composes
  *   the culprit sentence from its code and facts.
  *
@@ -278,6 +284,7 @@ export function rateCaptionStyleClass(link, ignored) {
  *   negotiatedMbps: ?number, rateText: string, usbVersion: ?string,
  *   verdict: ?string, severity: ?string, culprit: ?string,
  *   limitingHubId: ?string, companionMissing: boolean,
+ *   bandwidthSensitive: boolean,
  *   capableMbps: ?number, capableText: string, capableGen: ?string,
  *   floorMbps: ?number, floorText: string, bosSuppressed: boolean,
  *   isWarning: boolean, showCapability: boolean, dataRate: ?object
@@ -306,6 +313,7 @@ export function deriveLinkInfo(device) {
         culprit:       stringOrNull(dataRate?.culprit),
         limitingHubId: stringOrNull(facts.limiting_hub_id),
         companionMissing: facts.companion_missing === true,
+        bandwidthSensitive: facts.bandwidth_sensitive !== false,
         capableMbps,
         capableText:   capableMbps === null ? '' : formatRate(capableMbps),
         capableGen:    stringOrNull(link.capable_gen),
@@ -615,6 +623,26 @@ export function hasLinkIssue(device) {
 }
 
 /**
+ * True when the daemon found a link below the device's capability and also
+ * reports that the device's function does not need the higher rate (an
+ * audio-only or HID-only device, for example), so the shortfall is not worth
+ * the user's attention (quick task 261209-l9l).
+ *
+ * Only a `below_capability` verdict is gated. A `degraded` verdict ignores
+ * the fact: a warning is the daemon's judgment and a facts key cannot
+ * silence it (D-02). The predicate affects exactly two things, the tile's
+ * "slower than it can go" hint and the rate caption color (D-03);
+ * hasLinkIssue() is untouched. This is the one consumer of the
+ * `bandwidthSensitive` token, so no other module reads the fact (D-04).
+ *
+ * @param {?object} link  deriveLinkInfo() result; null or undefined gives false.
+ * @returns {boolean}
+ */
+export function isBandwidthInsensitive(link) {
+    return link?.verdict === 'below_capability' && link.bandwidthSensitive === false;
+}
+
+/**
  * Whether a device's expanded panel carries the "Ignore speed mismatch on
  * this device" switch (quick task 261209-l9k).
  *
@@ -655,6 +683,9 @@ export function showsRateIgnoreSwitch(device) {
  * Only `usb_device` entries count. Hub rows are hidden by default, and a
  * limit on a hub shows on the devices behind it anyway.
  *
+ * A device whose function does not need the higher rate
+ * (isBandwidthInsensitive(), quick task 261209-l9l) never counts.
+ *
  * An entry the user ignores (the `dataRateIgnored` marker DeviceStore.tileText
  * sets, quick task 261209-l9k) never counts. The check comes last and is the
  * one exclusion path; further exclusions go before it.
@@ -669,6 +700,8 @@ export function isActionableBelowCapability(device) {
     if (info.verdict !== 'below_capability')
         return false;
     if (!(info.culprit === 'hub' || info.companionMissing))
+        return false;
+    if (isBandwidthInsensitive(info))
         return false;
     if (isDataRateIgnored(device))
         return false;

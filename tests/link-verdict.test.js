@@ -27,7 +27,8 @@ import {
     countActionableBelowCapability, dataLinkForPort, deriveAltMode,
     deriveCapabilityTile, deriveHubInfo, deriveLinkInfo, deriveTopologyInfo,
     formatCapabilityBrand, formatRate, formatUsbId, hasLinkIssue,
-    isActionableBelowCapability, isBuiltInDevice, maxPdoIndex, rateCaptionStyleClass,
+    isActionableBelowCapability, isBandwidthInsensitive, isBuiltInDevice, maxPdoIndex,
+    rateCaptionStyleClass,
     resolveHeadline, showsRateIgnoreSwitch, usbIdRowText, verdictStyleClass,
 } from '../usbee@bitcreed.us/src/link-verdict.js';
 import * as linkVerdict from '../usbee@bitcreed.us/src/link-verdict.js';
@@ -314,6 +315,8 @@ print('# deriveLinkInfo — the data_rate verdict, read and not derived');
         && info.companionMissing === false && info.capableMbps === null
         && info.floorMbps === null && info.bosSuppressed === false
         && info.isWarning === false && info.showCapability === false);
+    check('no sections: bandwidthSensitive defaults to true',
+        info.bandwidthSensitive === true);
     check('undefined in never throws', !throws(() => deriveLinkInfo(undefined)));
     check('a stringified speed is not a number',
         deriveLinkInfo(device({sections: {link: {speed_mbps: '480'}}}))
@@ -612,6 +615,124 @@ print('# isActionableBelowCapability — the tile hint predicate');
         countActionableBelowCapability(mixed.map(d => (d === hub ? marked(d) : d))) === 1);
     check('both marked ignored gives 0',
         countActionableBelowCapability([marked(hub), marked(companion)]) === 0);
+}
+
+// --- bandwidth_sensitive (quick task 261209-l9l) ---------------------------
+
+// A usbeehive revision newer than 0.13.0 may add the optional data_rate fact
+// `bandwidth_sensitive`: false when the device's function has no use for the
+// higher rate (audio-only, HID-only). Absent means sensitive.
+const insensitiveBelow = (culprit = 'hub', extra = {}) => device({
+    id: 'usb:4-1.3',
+    headline: 'USB Audio',
+    sections: {
+        link: {speed_mbps: 480, capable_speed_mbps: 5000},
+        verdicts: [dataRate('below_capability', 'info', culprit, {
+            negotiated_mbps: 480, capable_mbps: 5000, functional_floor_mbps: 480,
+            ...extra,
+        })],
+    },
+});
+const insensitiveDegraded = (extra = {}) => device({
+    id: 'usb:4-1.4',
+    headline: 'USB Audio',
+    sections: {
+        link: {speed_mbps: 480, capable_speed_mbps: 5000},
+        verdicts: [dataRate('degraded', 'warning', 'hub', {
+            negotiated_mbps: 480, capable_mbps: 5000, functional_floor_mbps: 5000,
+            ...extra,
+        })],
+    },
+});
+
+print('# bandwidth_sensitive — a below_capability shortfall the device does not need');
+{
+    const token = extra => deriveLinkInfo(insensitiveBelow('hub', extra)).bandwidthSensitive;
+    check('fact absent reads as sensitive', token({}) === true);
+    check('fact true reads as sensitive', token({bandwidth_sensitive: true}) === true);
+    check('fact false reads as not sensitive', token({bandwidth_sensitive: false}) === false);
+    check("the string 'false' reads as sensitive (D-01)",
+        token({bandwidth_sensitive: 'false'}) === true);
+    check('0 reads as sensitive (D-01)', token({bandwidth_sensitive: 0}) === true);
+    check('null reads as sensitive (D-01)', token({bandwidth_sensitive: null}) === true);
+    check('an array reads as sensitive (D-01)', token({bandwidth_sensitive: []}) === true);
+    check('a mistyped fact never throws',
+        !throws(() => token({bandwidth_sensitive: {nested: false}})));
+
+    const insensitive = extra => isBandwidthInsensitive(
+        deriveLinkInfo(insensitiveBelow('hub', {bandwidth_sensitive: false, ...extra})));
+    check('below_capability with the fact false is insensitive', insensitive() === true);
+    check('below_capability with the fact absent is not insensitive',
+        isBandwidthInsensitive(deriveLinkInfo(insensitiveBelow())) === false);
+    check('below_capability with the fact true is not insensitive',
+        insensitive({bandwidth_sensitive: true}) === false);
+    check("below_capability with the fact 'false' is not insensitive",
+        insensitive({bandwidth_sensitive: 'false'}) === false);
+    check('degraded with the fact false is not insensitive (D-02)',
+        isBandwidthInsensitive(deriveLinkInfo(
+            insensitiveDegraded({bandwidth_sensitive: false}))) === false);
+    check('at_capability with the fact false is not insensitive',
+        isBandwidthInsensitive(deriveLinkInfo(device({sections: {
+            link: {speed_mbps: 5000, capable_speed_mbps: 5000},
+            verdicts: [dataRate('at_capability', 'info', 'none',
+                {bandwidth_sensitive: false})],
+        }}))) === false);
+    check('an unknown code with the fact false is not insensitive',
+        isBandwidthInsensitive(deriveLinkInfo(device({sections: {
+            verdicts: [dataRate('way_below_capability', 'info', 'hub',
+                {bandwidth_sensitive: false})],
+        }}))) === false);
+    check('no verdict is not insensitive',
+        isBandwidthInsensitive(deriveLinkInfo(noBos())) === false);
+    check('null is not insensitive and never throws',
+        !throws(() => isBandwidthInsensitive(null)) && isBandwidthInsensitive(null) === false);
+    check('undefined is not insensitive and never throws',
+        !throws(() => isBandwidthInsensitive(undefined))
+        && isBandwidthInsensitive(undefined) === false);
+    check('a hand-built token with bandwidthSensitive false is insensitive',
+        isBandwidthInsensitive({verdict: 'below_capability', bandwidthSensitive: false})
+            === true);
+    check('a hand-built token missing bandwidthSensitive is not insensitive',
+        isBandwidthInsensitive({verdict: 'below_capability'}) === false);
+
+    // A degraded verdict still warns whatever the fact says (D-02).
+    const deg = insensitiveDegraded({bandwidth_sensitive: false});
+    check('degraded with the fact false is still a link issue', hasLinkIssue(deg) === true);
+    check('degraded with the fact false keeps the degraded class',
+        verdictStyleClass(deriveLinkInfo(deg).verdict) === 'usbee-link-degraded');
+    check('degraded with the fact false keeps isWarning',
+        deriveLinkInfo(deg).isWarning === true);
+
+    // The tile hint predicate skips an insensitive device.
+    check('culprit hub + limiting_hub_id + fact false is excluded from the hint',
+        isActionableBelowCapability(insensitiveBelow('hub',
+            {limiting_hub_id: 'usb:4-1', bandwidth_sensitive: false})) === false);
+    check('culprit unknown + companion_missing + fact false is excluded from the hint',
+        isActionableBelowCapability(insensitiveBelow('unknown',
+            {companion_missing: true, bandwidth_sensitive: false})) === false);
+    check('culprit hub + limiting_hub_id with the fact absent still qualifies',
+        isActionableBelowCapability(insensitiveBelow('hub',
+            {limiting_hub_id: 'usb:4-1'})) === true);
+    check('culprit unknown + companion_missing with the fact absent still qualifies',
+        isActionableBelowCapability(insensitiveBelow('unknown',
+            {companion_missing: true})) === true);
+    check('culprit hub with the fact true still qualifies',
+        isActionableBelowCapability(insensitiveBelow('hub',
+            {limiting_hub_id: 'usb:4-1', bandwidth_sensitive: true})) === true);
+    check("culprit hub with the fact 'false' (string) still qualifies",
+        isActionableBelowCapability(insensitiveBelow('hub',
+            {limiting_hub_id: 'usb:4-1', bandwidth_sensitive: 'false'})) === true);
+    check('the count skips an insensitive device',
+        countActionableBelowCapability([
+            insensitiveBelow('hub', {bandwidth_sensitive: false}),
+            insensitiveBelow('hub'),
+            insensitiveBelow('unknown', {companion_missing: true}),
+        ]) === 2);
+
+    // D-04: one reader of the fact in src/.
+    const src = readSource('usbee@bitcreed.us/src/link-verdict.js');
+    check('link-verdict.js reads facts.bandwidth_sensitive exactly once',
+        (src.match(/facts\.bandwidth_sensitive/g) ?? []).length === 1);
 }
 
 // --- deriveHubInfo ----------------------------------------------------------

@@ -327,6 +327,101 @@ print('# deriveTileText — below-capability hint precedence and plural');
             .test(store));
 }
 
+// --- bandwidth_sensitive keeps a device out of the hint (261209-l9l) -------
+
+print('# the tile hint skips a device that does not need its top speed');
+{
+    const usbDev = (id, verdicts) => ({
+        id, category: 'usb_device', status: 'connected', headline: 'Dev ' + id,
+        subtitle: '', icon: '',
+        sections: {link: {speed_mbps: 480, capable_speed_mbps: 5000}, verdicts},
+    });
+    const rate = (code, severity, culprit, facts = {}) =>
+        ({family: 'data_rate', code, severity, culprit, summary: '', facts});
+    const base = {negotiated_mbps: 480, capable_mbps: 5000, functional_floor_mbps: 480};
+    const hubLimited = (id, extra = {}) => usbDev(id, [rate('below_capability', 'info',
+        'hub', {...base, limiting_hub_id: 'usb:5-2.1', ...extra})]);
+    const companion = (id, extra = {}) => usbDev(id, [rate('below_capability', 'info',
+        'unknown', {...base, companion_missing: true, ...extra})]);
+    const HINT1 = '1 device slower than it can go';
+    const HINT2 = '2 devices slower than they can go';
+    const OFF = {bandwidth_sensitive: false};
+
+    const hubOff = deriveTileText([hubLimited('usb:5-2.1.1', OFF)]);
+    check('insensitive hub-limited device: no hint, Tier 2 title',
+        hubOff.title === 'USB 5Gbps');
+    check('insensitive hub-limited device: Tier 2 subtitle',
+        hubOff.subtitle === 'linked at 480 Mb/s');
+    const compOff = deriveTileText([companion('usb:5-2.1.2', OFF)]);
+    check('insensitive companion_missing device: no hint, Tier 2 title',
+        compOff.title === 'USB 5Gbps');
+    check('insensitive companion_missing device: Tier 2 subtitle',
+        compOff.subtitle === 'linked at 480 Mb/s');
+
+    for (const [label, extra] of [['absent', {}], ['true', {bandwidth_sensitive: true}]]) {
+        const h = deriveTileText([hubLimited('usb:5-2.1.1', extra)]);
+        check(`hub-limited device, fact ${label}: the singular hint`,
+            h.title === 'USB' && h.subtitle === HINT1);
+        const c = deriveTileText([companion('usb:5-2.1.2', extra)]);
+        check(`companion_missing device, fact ${label}: the singular hint`,
+            c.title === 'USB' && c.subtitle === HINT1);
+    }
+
+    const twoPlusOne = deriveTileText([hubLimited('usb:5-2.1.1'),
+        companion('usb:5-2.1.2'), hubLimited('usb:5-2.1.3', OFF)]);
+    check('two sensitive plus one insensitive: the plural hint for 2',
+        twoPlusOne.title === 'USB' && twoPlusOne.subtitle === HINT2);
+    const onePlusOne = deriveTileText([hubLimited('usb:5-2.1.1', OFF),
+        companion('usb:5-2.1.2')]);
+    check('one sensitive plus one insensitive: the singular hint',
+        onePlusOne.title === 'USB' && onePlusOne.subtitle === HINT1);
+
+    const degOff = deriveTileText([usbDev('usb:3-1.2', [rate('degraded', 'warning', 'hub',
+        {negotiated_mbps: 480, capable_mbps: 5000, functional_floor_mbps: 5000,
+            bandwidth_sensitive: false})])]);
+    check('a degraded device with the fact false is still "Slow USB link" (D-02)',
+        degOff.title === 'Slow USB link');
+}
+
+// The tracer: a raw wire entry carrying the boolean fact, through
+// wire-unpack and the real store.
+print('# DeviceStore.tileText — a wire bandwidth_sensitive false drops the hint');
+{
+    const v = (type, value) => new GLib.Variant(type, value);
+    const raw = sensitive => v('(ssssssa{sv})', [
+        'usb:5-2.1.1', 'usb_device', 'connected', 'USB Audio', '', '', {
+            link: v('a{sv}', {
+                speed_mbps:         v('u', 480),
+                capable_speed_mbps: v('u', 5000),
+            }),
+            verdicts: v('aa{sv}', [{
+                family:   v('s', 'data_rate'),
+                code:     v('s', 'below_capability'),
+                severity: v('s', 'info'),
+                culprit:  v('s', 'hub'),
+                facts:    v('a{sv}', {
+                    limiting_hub_id: v('s', 'usb:5-2.1'),
+                    ...(sensitive === undefined ? {}
+                        : {bandwidth_sensitive: v('b', sensitive)}),
+                }),
+            }]),
+        },
+    ]).deepUnpack();
+
+    const tile = sensitive => {
+        const store = new DeviceStore();
+        store.setDaemonRunning(true);
+        store.setDevices([raw(sensitive)]);
+        return store.tileText;
+    };
+    check('wire fact false: the tile falls to Tier 2',
+        tile(false).title === 'USB 5Gbps' && tile(false).subtitle === 'linked at 480 Mb/s');
+    check('wire fact true: the hint',
+        tile(true).subtitle === '1 device slower than it can go');
+    check('wire fact absent: the hint',
+        tile(undefined).subtitle === '1 device slower than it can go');
+}
+
 // --- The ignore list reaches the tile (261209-l9k) -------------------------
 
 print("# the tile treats an ignored device's data rate as nominal");
