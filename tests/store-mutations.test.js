@@ -138,6 +138,38 @@ print('# moveIdsIn');
         moveIdsIn(devices, undefined, ['usb:6']) === null);
 }
 
+print('# moveIdsIn — chains and swaps land whole (WR-05)');
+{
+    const dev = id => ({id, category: 'usb_device', status: 'connected',
+        headline: id, subtitle: '', icon: '', sections: {}});
+    const ids = list => list?.map(d => d.id).join(',');
+
+    const chain = [dev('A'), dev('B')];
+    check('a chain A→B, B→C ends as B, C',
+        ids(moveIdsIn(chain, ['A', 'B'], ['B', 'C'])) === 'B,C');
+    check('the chain in the other order ends the same',
+        ids(moveIdsIn(chain, ['B', 'A'], ['C', 'B'])) === 'B,C');
+    const moved = moveIdsIn(chain, ['A', 'B'], ['B', 'C']);
+    check('a moved entry keeps its other fields', moved?.[0].headline === 'A');
+
+    check('a swap A↔B renames both',
+        ids(moveIdsIn([dev('A'), dev('B')], ['A', 'B'], ['B', 'A'])) === 'B,A');
+
+    // A→X is blocked by X, which is not moving, so A keeps its id, and that
+    // in turn blocks D→A.
+    check('a blocked move cascades: nothing lands on a kept id',
+        moveIdsIn([dev('A'), dev('D'), dev('X')], ['A', 'D'], ['X', 'A']) === null);
+    check('two moves onto one id: the first wins',
+        ids(moveIdsIn([dev('A'), dev('B')], ['A', 'B'], ['Z', 'Z'])) === 'Z,B');
+    check('a repeated previous id: the first move wins',
+        ids(moveIdsIn([dev('A')], ['A', 'A'], ['B', 'C'])) === 'B');
+    check('the result never holds a duplicate id', (() => {
+        const out = moveIdsIn([dev('A'), dev('B'), dev('C')],
+            ['A', 'B', 'C'], ['B', 'C', 'A']) ?? [];
+        return new Set(out.map(d => d.id)).size === out.length && ids(out) === 'B,C,A';
+    })());
+}
+
 print('# replaceDeviceIn');
 {
     const devices = makeDevices();

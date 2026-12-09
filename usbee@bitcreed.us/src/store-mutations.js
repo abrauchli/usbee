@@ -83,7 +83,15 @@ export function applyVerdictTo(devices, id, family, change, verdict) {
  * Rename entries after a DevicesChanged `reconnected` event: the location
  * kept its name but, for example, came back on a new bus number. For each
  * index where both ids are strings and differ, the entry with the previous
- * id takes the new id, unless an entry with the new id already exists.
+ * id takes the new id, unless that id stays taken.
+ *
+ * The moves are decided together against the original list, not one after
+ * another, so a chain (A→B, B→C) or a swap (A↔B) in one event lands whole —
+ * the same rule Notifier.onDevicesReconnected and withMovedVerdictMuteIds
+ * apply, so the three per-id stores agree. The first move of an id wins. A
+ * move whose target is held by an entry that is not moving, or claimed by
+ * an earlier move, is dropped, and its entry keeps its id (which can in turn
+ * block a move onto it).
  *
  * @param {object[]} devices  Current store entries.
  * @param {string[]} previousIds  detail.previous_ids.
@@ -93,21 +101,41 @@ export function applyVerdictTo(devices, id, family, change, verdict) {
 export function moveIdsIn(devices, previousIds, ids) {
     if (!Array.isArray(devices) || !Array.isArray(previousIds) || !Array.isArray(ids))
         return null;
-    let out = null;
+    const moves = new Map();
     const n = Math.min(previousIds.length, ids.length);
     for (let i = 0; i < n; i++) {
         const from = previousIds[i];
         const to = ids[i];
         if (typeof from !== 'string' || typeof to !== 'string' || from === to)
             continue;
-        const list = out ?? devices;
-        const index = indexOfId(list, from);
-        if (index < 0 || indexOfId(list, to) >= 0)
-            continue;
-        out ??= devices.slice();
-        out[index] = {...list[index], id: to, sections: {...(list[index].sections ?? {})}};
+        if (!moves.has(from)) moves.set(from, to);
     }
-    return out;
+
+    // Settle which entries really move: drop one blocked move at a time
+    // until none is blocked, since each drop turns its entry into a fixed
+    // id that may block another move.
+    const moving = new Set(devices.map(d => d?.id).filter(id => moves.has(id)));
+    for (let blocked = true; blocked;) {
+        blocked = false;
+        const fixed = new Set(devices.map(d => d?.id).filter(id => !moving.has(id)));
+        const claimed = new Set();
+        for (const d of devices) {
+            if (!moving.has(d?.id)) continue;
+            const to = moves.get(d.id);
+            if (fixed.has(to) || claimed.has(to)) {
+                moving.delete(d.id);
+                blocked = true;
+                break;
+            }
+            claimed.add(to);
+        }
+    }
+    if (moving.size === 0)
+        return null;
+
+    return devices.map(d => (moving.has(d?.id)
+        ? {...d, id: moves.get(d.id), sections: {...(d.sections ?? {})}}
+        : d));
 }
 
 /**
