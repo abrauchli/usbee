@@ -44,7 +44,7 @@ function readSource(relPath) {
 const {
     'verdict-text.js': {faultRowText, verdictNotificationText},
     'label-table.js': {formatValueForKey, labelForKey, sourceCaption},
-    'device-store.js': {popoverHeaderText},
+    'device-store.js': {deriveTileText, popoverHeaderText},
 } = await importWithShellStub(['verdict-text.js', 'label-table.js', 'device-store.js']);
 
 // --- The over-current notification (FLT-01, D-02) ---------------------------
@@ -167,6 +167,42 @@ print('# sourceCaption — every token has a caption');
     check('the caption table holds exactly the SOURCE_TOKENS',
         tableTokens.length === SOURCE_TOKENS.size
         && tableTokens.every(t => SOURCE_TOKENS.has(t)));
+}
+
+// --- deriveTileText: no verdict color on the tile (261209-l9i) -------------
+
+// The checked tile draws its second line on the accent fill, where no color
+// holds contrast, so the words carry the state and the result has no class.
+print('# deriveTileText: the tile subtitle carries no verdict color (261209-l9i)');
+{
+    const usbDevice = (code, severity, culprit, facts, link, headline = 'A Device') => ({
+        id: 'usb:1-1', category: 'usb_device', status: 'connected',
+        headline, subtitle: '', icon: '',
+        sections: {link, verdicts: [{family: 'data_rate', code, severity, culprit,
+            summary: '', facts, since_generation: 1}]},
+    });
+    const keysOf = txt => Object.keys(txt).sort().join(',');
+
+    const at = deriveTileText([usbDevice('at_capability', 'info', 'none',
+        {negotiated_mbps: 5000, capable_mbps: 5000},
+        {speed_mbps: 5000, capable_speed_mbps: 5000})]);
+    check('at_capability: title is the capability brand', at.title === 'USB 5Gbps');
+    check('at_capability: the words say full capability', at.subtitle === 'full capability');
+    check('at_capability: only title and subtitle', keysOf(at) === 'subtitle,title');
+
+    const below = deriveTileText([usbDevice('below_capability', 'info', 'unknown',
+        {negotiated_mbps: 480, capable_mbps: 5000},
+        {speed_mbps: 480, capable_speed_mbps: 5000})]);
+    check('below_capability: title is the capability brand', below.title === 'USB 5Gbps');
+    check('below_capability: the words give the linked rate',
+        below.subtitle === 'linked at 480 Mb/s');
+    check('below_capability: only title and subtitle', keysOf(below) === 'subtitle,title');
+
+    const degraded = deriveTileText([usbDevice('degraded', 'warning', 'hub',
+        {negotiated_mbps: 480, capable_mbps: 10000, functional_floor_mbps: 5000},
+        {speed_mbps: 480, capable_speed_mbps: 10000, functional_floor_mbps: 5000}, 'X')]);
+    check('degraded: Tier 0 names the slow link', degraded.title === 'Slow USB link');
+    check('degraded: only title and subtitle', keysOf(degraded) === 'subtitle,title');
 }
 
 // --- Summary ----------------------------------------------------------------
