@@ -31,7 +31,8 @@ import {formatValueForKey, labelForKey} from './label-table.js';
 import {dataLinkForPort, deriveAltMode, deriveHubInfo, deriveLinkInfo,
     deriveTopologyInfo, isBuiltInDevice, maxPdoIndex, resolveHeadline,
     usbIdRowText, verdictStyleClass} from './link-verdict.js';
-import {isTechnicalKey, shouldRenderProperty} from './property-policy.js';
+import {isTechnicalKey, shouldRenderProperty, shouldRenderPropertyValue}
+    from './property-policy.js';
 import {chargingRowText, dataLinkRowText, dataRateCulpritText,
     trustFlagText} from './verdict-text.js';
 import {flattenSections, verdictOf} from './wire-unpack.js';
@@ -1086,7 +1087,9 @@ function buildTopologyCaptions(detailBox, device, ctx) {
  * reaches a label (RESEARCH Pitfall 4).
  *
  * `power.charger_max_mw` is skipped when `power.pdos` is non-empty: the
- * Charger PDOs block already shows that capability.
+ * Charger PDOs block already shows that capability. A TRUE_ONLY_KEYS key
+ * (`link.bos_suppressed`) renders only for `true`: every USB entry carries
+ * it, and a "false" row would read as "no capability".
  *
  * @param {St.BoxLayout} detailBox
  * @param {object} device
@@ -1096,8 +1099,9 @@ function buildPropertyLoop(detailBox, device, ctx) {
     const pdos = device.sections?.power?.pdos;
     const hasPdos = Array.isArray(pdos) && pdos.length > 0;
 
-    const pairs = flattenSections(device.sections).filter(([key]) =>
+    const pairs = flattenSections(device.sections).filter(([key, value]) =>
         !(key === 'power.charger_max_mw' && hasPdos)
+        && shouldRenderPropertyValue(key, value)
         && shouldRenderProperty(key, ctx.showTech));
 
     for (const [key, value] of pairs) {

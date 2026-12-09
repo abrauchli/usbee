@@ -22,8 +22,9 @@ import System from 'system';
 import GLib from 'gi://GLib';
 
 import {
-    DEDICATED_KEYS, GATED_KEYS, HIDDEN_KEYS, KNOWN_KEYS, formatTypedValue,
-    isTechnicalKey, propertyTier, shouldRenderProperty,
+    DEDICATED_KEYS, GATED_KEYS, HIDDEN_KEYS, KNOWN_KEYS, TRUE_ONLY_KEYS,
+    formatTypedValue, isTechnicalKey, propertyTier, shouldRenderProperty,
+    shouldRenderPropertyValue,
 } from '../usbee@bitcreed.us/src/property-policy.js';
 
 let failures = 0;
@@ -235,6 +236,32 @@ print('# property-policy and label-table stay in step');
         && !src.includes("'Unsuccessful'"));
     check('the dropped cable e-marker and data-limit labels are gone',
         !src.includes('cable.no_emarker') && !src.includes('cable.data_speed_limit'));
+}
+
+print('# link.bos_suppressed renders only for true (WR-02)');
+{
+    check('link.bos_suppressed is a TRUE_ONLY_KEYS key',
+        TRUE_ONLY_KEYS.has('link.bos_suppressed'));
+    check('bos_suppressed: false renders no row',
+        shouldRenderPropertyValue('link.bos_suppressed', false) === false);
+    check('bos_suppressed: true renders its row',
+        shouldRenderPropertyValue('link.bos_suppressed', true) === true);
+    check("a non-boolean 'true' renders no row",
+        shouldRenderPropertyValue('link.bos_suppressed', 'true') === false);
+    check('an absent value renders no row',
+        shouldRenderPropertyValue('link.bos_suppressed', undefined) === false);
+    check('every other key is left to the tier decision',
+        shouldRenderPropertyValue('identity.serial', false) === true
+        && shouldRenderPropertyValue('cable.speed', 0) === true);
+    for (const key of TRUE_ONLY_KEYS)
+        check(`TRUE_ONLY_KEYS member ${key} is a known key`, KNOWN_KEYS.has(key));
+
+    // popover.js cannot load under bare gjs; guard its property loop as text.
+    const src = readSource('usbee@bitcreed.us/src/popover.js');
+    const start = src.indexOf('function buildPropertyLoop(');
+    const body = start < 0 ? '' : src.slice(start, src.indexOf('\n}\n', start));
+    check('buildPropertyLoop filters on shouldRenderPropertyValue(key, value)',
+        body.includes('shouldRenderPropertyValue(key, value)'));
 }
 
 // --- Summary ----------------------------------------------------------------

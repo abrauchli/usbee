@@ -227,9 +227,10 @@ function valueTable() {
 }
 
 // Boolean keys whose `true` should read as prose, not a bare boolean. Lazy
-// for the same gettext reason as the label map. A `false` renders through
-// the generic path (every USB entry carries link.bos_suppressed; the row
-// itself renders only for `true`, Plan 05-06).
+// for the same gettext reason as the label map. A `false` never reaches
+// this table from the popover: every USB entry carries link.bos_suppressed,
+// so the property loop skips the row unless it is `true`
+// (property-policy.js TRUE_ONLY_KEYS / shouldRenderPropertyValue).
 let _flagValueTable = null;
 
 function flagValueTable() {

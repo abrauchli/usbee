@@ -195,6 +195,29 @@ export function shouldRenderProperty(key, showTech) {
 }
 
 /**
+ * Boolean keys whose row renders only for `true`. Consumer spec section 8:
+ * every USB entry carries `link.bos_suppressed`, so a `false` row would sit
+ * on every device and read as "this device has no capability" — the exact
+ * misreading BOS spec 5.2 warns about.
+ */
+export const TRUE_ONLY_KEYS = new Set([
+    'link.bos_suppressed',
+]);
+
+/**
+ * Should the generic property loop render a row for this key with this
+ * value? Applied alongside shouldRenderProperty, which decides on the key
+ * alone.
+ *
+ * @param {string} key  A Devices6 `section.key` string.
+ * @param {*} value     The unpacked value.
+ * @returns {boolean}
+ */
+export function shouldRenderPropertyValue(key, value) {
+    return !TRUE_ONLY_KEYS.has(key) || value === true;
+}
+
+/**
  * True when the key only ever appears under "Show technical details" —
  * used to place the one-off "Technical details" separator above the first
  * such row so the panel reads as two tiers rather than one long list.
