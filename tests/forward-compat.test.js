@@ -313,8 +313,12 @@ print('# a settings toggle keeps the popover open and the list expanded (260915-
         src.includes('section._usbeeRows'));
     check('the accordion handler iterates the live inventory',
         src.includes('for (const other of (section._usbeeRows || []))'));
-    check('a newly visible row is inserted at its sorted index',
-        src.includes('addMenuItem(row, index)'));
+    // WR-02: survivors keep their order, so a new row goes where
+    // groupInsertIndex puts it (after its root's group), not blindly at its
+    // index in the sorted list.
+    check('a newly visible row is inserted where groupInsertIndex puts it',
+        src.includes('const at = groupInsertIndex(') && src.includes('addMenuItem(row, at)')
+        && !src.includes('addMenuItem(row, index)'));
 
     // D-7 — the section contents are proved live before any mutation.
     check('the in-place path proves ownership before mutating',
