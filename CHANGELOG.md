@@ -53,7 +53,6 @@ unrelated.
 - **The popover header counts every listed row.** It reads "N devices"
   when monitors or Thunderbolt docks are listed and "N USB devices"
   otherwise.
-
 - **USBee now requires usbeehive 0.13.0 or later.** It talks to the
   daemon's new `org.usbeehive.Devices6` interface and nothing older. With
   an older daemon running, the popover shows the existing **Daemon out of
