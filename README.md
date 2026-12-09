@@ -8,7 +8,7 @@ attached USB device and USB-C port with a plain-English diagnostic per
 port ("Charging at 65 W (PD 3.0)", "Cable limited to USB 2.0", etc.).
 
 USBee is the GNOME-side companion to the
-[`usbeehive`](https://github.com/abrauchli/usbeehive) daemon `usbhived`.
+[`usbeehive`](https://github.com/abrauchli/usbeehive) daemon `usbeehived`.
 The extension itself performs no `/sys`, udev, or subprocess access — all
 USB knowledge flows through `usbeehived` over D-Bus.
 
@@ -18,14 +18,17 @@ USB knowledge flows through `usbeehived` over D-Bus.
 
 ## Status
 
-Current release: v2.0.0. Pre-1.0 in spirit; the D-Bus interface
-with `usbeehived` is considered stable, but UI details may still change.
+Current release: v3.0.0. It reads the daemon's `org.usbeehive.Devices6`
+interface only and needs usbeehive 0.13.0 or later; UI details may still
+change.
 
 ## Requirements
 
 - GNOME Shell **46-50**
 - The [`usbeehive`](https://github.com/abrauchli/usbeehive) daemon
-  `usbeehived` running on the session bus
+  `usbeehived` **0.13.0 or later** running on the session bus. With an
+  older daemon the popover shows a "Daemon out of date" state with the
+  update command.
 
 Without `usbeehived`, the tile renders an empty state explaining that the
 daemon is not running. The extension auto-recovers when the daemon
@@ -39,6 +42,12 @@ appears or disappears on the session bus.
 cargo install usbeehive --features=dbus
 usbeehived --install-service
 systemctl --user enable --now usbeehived
+```
+
+To upgrade an existing daemon:
+
+```
+cargo install usbeehive --features=dbus && systemctl --user restart usbeehived
 ```
 
 USBee is not published on extensions.gnome.org — install it from a
@@ -63,7 +72,7 @@ GitHub Release or from source.
 ```
 git clone https://github.com/abrauchli/usbee.git
 cd usbee
-gnome-extensions pack usbee@bitcreed.us --extra-source=src --extra-source=icons --force
+gnome-extensions pack usbee@bitcreed.us --podir=../po --extra-source=src --extra-source=icons --force
 gnome-extensions install --force usbee@bitcreed.us.shell-extension.zip
 ```
 
@@ -77,8 +86,9 @@ Open via the Extensions app or:
 gnome-extensions prefs usbee@bitcreed.us
 ```
 
-Per-port mute preferences for `CapabilityDegraded` notifications are
-persisted in the GSettings schema `us.bitcreed.usbee`.
+Muted warnings (one entry per device and kind of warning) and the
+popover options are persisted in the GSettings schema
+`org.gnome.shell.extensions.usbee`.
 
 ## Repository layout
 
@@ -86,7 +96,8 @@ persisted in the GSettings schema `us.bitcreed.usbee`.
   - `extension.js`, `prefs.js` — lifecycle entry points
   - `src/` — tile, popover, D-Bus client, store, notifier, icon mapping
   - `schemas/` — GSettings schema
-  - `po/` — translations (English-only for v1)
+- `po/` — translation template (English-only for now)
+- `tests/` — `gjs -m` test suites
 - `.planning/` — internal planning artifacts (ADRs, phase plans,
   research). Not part of the published extension. Useful for
   understanding *why* the code looks the way it does.
