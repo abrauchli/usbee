@@ -2,19 +2,19 @@
 gsd_state_version: "1.0"
 milestone: v3.0
 milestone_name: Devices6 (in progress)
-current_phase: 7
-current_phase_name: New entry kinds
-status: verifying
-stopped_at: Completed 07-04-PLAN.md
-last_updated: "2026-12-09T03:29:12.151Z"
+current_phase: 8
+current_phase_name: Faults and source labels
+status: executing
+stopped_at: Completed 08-01-PLAN.md
+last_updated: "2026-12-09T04:32:29.367Z"
 last_activity: 2026-12-09
-last_activity_desc: Completed 07-04, Phase 7 ready for verification
-state_head: ae8005feb4a10bb547fcafd79724f65225da893c
+last_activity_desc: Phase 8 execution started
+state_head: 8142078f65f37ad6a16a423c99cd8273bb9993bb
 progress:
   total_phases: 4
   completed_phases: 0
-  total_plans: 13
-  completed_plans: 13
+  total_plans: 15
+  completed_plans: 14
   percent: 0
 ---
 
@@ -32,10 +32,10 @@ progress:
 
 ## Current Position
 
-Phase: 7 (New entry kinds) — all plans executed
-Plan: 4 of 4 (07-01, 07-02, 07-03, 07-04 complete)
-Status: Phase complete — ready for verification
-Last activity: 2026-12-09 — Completed 07-04 (grouping under the port, data_link family, cable trust state, phase close-out; DSP-02, TB-02, TB-03)
+Phase: 8 (Faults and source labels) — EXECUTING
+Plan: 2 of 2
+Status: Executing Phase 8
+Last activity: 2026-12-08 — Phase 8 execution started
 
 Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 
@@ -67,6 +67,7 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 | Phase 7 P02 | 6min | 2 tasks | 7 files |
 | Phase 7 P03 | 6min | 3 tasks | 9 files |
 | Phase 07 P04 | 10min | 3 tasks | 10 files |
+| Phase 08 P01 | 5min | 3 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -116,8 +117,8 @@ Progress: [░░░░░░░░░░] 0% (v3.0: 0 of 4 phases)
 
 ## Session Continuity
 
-**Last session:** 2026-12-09T03:29:11.851Z
-**Stopped at:** Completed 07-04-PLAN.md
+**Last session:** 2026-12-09T04:32:29.029Z
+**Stopped at:** Completed 08-01-PLAN.md
 **Resume file:** None
 
 ### Latest Session
@@ -255,6 +256,10 @@ Consumer spec section 10 steps 1-10 give the dependency order for the plans insi
 - [Phase 07]: 07-04: a typec_port's topology.via is downstream: never its anchor, never a 'Through:' caption; dataLinkForPort falls back to the Thunderbolt router it names (orchestrator ruling 6)
 - [Phase 07]: 07-04: surviving rows keep their position on an in-place update; indent and caption repaint through the anchor in the fingerprint (RESEARCH Pitfall 10, inferred)
 - [Phase 07]: 07-04: dataLinkRowText keeps one parameter, so hub_limit names no hub; trust state and flag sentences join with '%s — %s'; epr_contradiction replaces the state and forces amber (inferred)
+- [Phase 8]: 08-01: fault family gated on verdict:fault like the Phase 7 families (RESEARCH A2, inferred)
+- [Phase 8]: 08-01: fault body without a usable over_current_count is a gettext sentence, never daemon prose (RESEARCH A4, inferred)
+- [Phase 8]: 08-01: kernel.over_current_count of 0 is technical tier, non-zero default tier, via propertyTierFor (RESEARCH A1, inferred)
+- [Phase 8]: 08-01: popover header says 'N USB devices' when every row counts as USB, else 'N devices' (D-09, inferred)
 
 ## Deferred Verification
 

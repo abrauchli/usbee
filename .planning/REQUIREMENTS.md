@@ -53,8 +53,8 @@ here; the coordinator cuts it after the phases.
 
 ### Faults and sources (FLT, SRC)
 
-- [ ] **FLT-01**: The `fault` family code `over_current` (severity `warning`) raises a notification through the single verdict path, mutable per (`id`, `family`)
-- [ ] **FLT-02**: `kernel.over_current_count` renders in the device detail when present
+- [x] **FLT-01**: The `fault` family code `over_current` (severity `warning`) raises a notification through the single verdict path, mutable per (`id`, `family`)
+- [x] **FLT-02**: `kernel.over_current_count` renders in the device detail when present
 - [ ] **SRC-01**: Where the daemon lists `sources` in `Features`, values carry a small caption from the `sources` section (`emarker_claim`, `charger_claim`, `negotiated`, `measured`, `descriptor`, `database`, `kernel`) so a claimed rating does not read as a measurement
 - [ ] **SRC-02**: Unknown source tokens and absent `sources` render no caption and never raise
 
@@ -315,8 +315,8 @@ All v1.0, v1.1, v2.0 and v3.0 requirements are mapped to exactly one phase by th
 | TB-01 | Phase 7 | Complete |
 | TB-02 | Phase 7 | Complete |
 | TB-03 | Phase 7 | Complete |
-| FLT-01 | Phase 8 | Pending |
-| FLT-02 | Phase 8 | Pending |
+| FLT-01 | Phase 8 | Complete |
+| FLT-02 | Phase 8 | Complete |
 | SRC-01 | Phase 8 | Pending |
 | SRC-02 | Phase 8 | Pending |
 
