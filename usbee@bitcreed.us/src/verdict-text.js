@@ -269,6 +269,77 @@ export function dataRateCulpritText(verdict, headlineOf) {
 }
 
 /**
+ * The Ethernet row of a USB network adapter with the daemon's `network`
+ * verdict folded in (NET-02, D-05). `base` is the facts text the popover
+ * composed ("1000 Mb/s full duplex"); a known code extends it with a
+ * sentence built from the code and its facts, never from the daemon's
+ * summary. Both known codes are notices, so the caller renders them
+ * neutrally, never amber (design 7.1).
+ *
+ * - `usb_link_limits`: the USB link caps the network rate. With a `hub`
+ *   culprit the detail names the hub when the store holds it.
+ * - `below_adapter_maximum`: the network negotiated below what the adapter
+ *   supports; the detail lists the candidates the design spec names (7.2),
+ *   never an instruction.
+ * - any other code: the base text and the daemon summary verbatim, the
+ *   plain-text fallback this file allows for codes it does not know.
+ *
+ * @param {string} base  The Ethernet facts text.
+ * @param {?object} verdict  The `network` verdict, plain JS.
+ * @param {function(string): ?string} headlineOf  Resolves an entry id to its
+ *   headline, or null.
+ * @returns {{value: string, detail: ?string}}
+ */
+export function networkLinkRowText(base, verdict, headlineOf) {
+    if (verdict === null || typeof verdict !== 'object')
+        return {value: base, detail: null};
+
+    const facts = factsOf(verdict);
+    switch (verdict.code) {
+    case 'usb_link_limits': {
+        const usbMbps = numberFact(facts, 'usb_speed_mbps');
+        const usbRate = usbMbps === null ? '' : formatRate(usbMbps);
+        const value = usbRate !== ''
+            // Translators: an Ethernet link then the USB link that caps it,
+            // e.g. "1000 Mb/s full duplex, limited by the 480 Mb/s USB
+            // link". The first %s is the Ethernet link, the second a rate.
+            ? _('%s, limited by the %s USB link').format(base, usbRate)
+            // Translators: an Ethernet link capped by its USB link, e.g.
+            // "1000 Mb/s full duplex, limited by the USB link".
+            : _('%s, limited by the USB link').format(base);
+        let detail = null;
+        if (verdict.culprit === 'hub') {
+            const hubId = daemonText(facts.limiting_hub_id);
+            const hubName = hubId !== null && typeof headlineOf === 'function'
+                ? daemonText(headlineOf(hubId)) : null;
+            detail = hubName !== null
+                // Translators: %s is the name of a USB hub.
+                ? _('Limited by the hub %s').format(hubName)
+                : _('Limited by a slower hub on the path');
+        }
+        return {value, detail};
+    }
+    case 'below_adapter_maximum': {
+        const advertised = numberFact(facts, 'advertised_max_mbps');
+        const advertisedRate = advertised === null ? '' : formatRate(advertised);
+        const value = advertisedRate !== ''
+            // Translators: an Ethernet link then the adapter's own maximum,
+            // e.g. "100 Mb/s full duplex, below the 1 Gb/s the adapter
+            // supports". The first %s is the link, the second a rate.
+            ? _('%s, below the %s the adapter supports').format(base, advertisedRate)
+            // Translators: an Ethernet link slower than the adapter can go,
+            // e.g. "100 Mb/s full duplex, below the adapter maximum".
+            : _('%s, below the adapter maximum').format(base);
+        // Translators: why an Ethernet link is slower than the adapter can
+        // go. A list of candidates, not an instruction.
+        return {value, detail: _('The cause could be the cable, the switch or the router')};
+    }
+    default:
+        return {value: base, detail: daemonText(verdict.summary)};
+    }
+}
+
+/**
  * The popover's cable data-limit row. Only `cable_limit` is rendered in
  * Phase 5; the rest of the `data_link` family belongs to Phase 7.
  *

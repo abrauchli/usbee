@@ -36,7 +36,7 @@ import {dataLinkForPort, deriveAltMode, deriveHubInfo, deriveLinkInfo,
 import {isTechnicalKey, shouldRenderProperty, shouldRenderPropertyValue}
     from './property-policy.js';
 import {chargingRowText, dataLinkRowText, dataRateCulpritText,
-    trustFlagText} from './verdict-text.js';
+    networkLinkRowText, trustFlagText} from './verdict-text.js';
 import {flattenSections, verdictOf} from './wire-unpack.js';
 
 // The trust flags the trust row names, in the order it names them, so
@@ -1100,7 +1100,9 @@ function populateDeviceRowMenu(row, device, ctx) {
  * the entry carries a `network` section; src/entry-kinds.js networkRowParts
  * makes every presence and validity decision, so a missing or invalid key is
  * omitted here, never shown as 0 (D-06). A down link reads "No link"; an
- * operstate other than `up` or `down` adds its label. Every value reaches St
+ * operstate other than `up` or `down` adds its label. A live link carries
+ * the `network` verdict's sentence (verdict-text.js networkLinkRowText) and
+ * its Detail row. Every value reaches St
  * through buildPropertyRow, as plain `.text`, never markup.
  *
  * @param {St.BoxLayout} detailBox
@@ -1134,10 +1136,23 @@ function buildNetworkBlock(detailBox, device, ctx) {
                     formatValueForKey('network.duplex', parts.duplex));
         }
     }
+    // The daemon's `network` verdict extends a live link's facts (NET-02).
+    // Both known codes are notices: neutral rows, never amber (design 7.1).
+    let detail = null;
+    if (value !== null && !parts.linkDown) {
+        const text = networkLinkRowText(value, verdictOf(device, 'network'),
+            headlineResolver(ctx));
+        value = text.value;
+        detail = text.detail;
+    }
     if (value !== null) {
         detailBox.add_child(buildPropertyRow(
             // Translators: row label for a USB network adapter's own link.
             _('Ethernet'), value, device.category));
+        if (detail !== null) {
+            detailBox.add_child(buildPropertyRow(
+                _('Detail'), detail, device.category));
+        }
     }
 
     const rx = parts.rxErrors;

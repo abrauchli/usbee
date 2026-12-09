@@ -576,21 +576,36 @@ export function maxPdoIndex(pdoList) {
     return bestIndex;
 }
 
+// `network` codes that earn the row treatment (NET-02, orchestrator ruling
+// 1). Both are daemon notices: a USB link capping the network rate, and a
+// network link below the adapter's own maximum.
+function isNetworkLimit(device) {
+    const code = verdictOf(device, 'network')?.code;
+    return code === 'usb_link_limits' || code === 'below_adapter_maximum';
+}
+
 /**
  * True when a device's *data* story (as opposed to its charging story)
  * warrants the row's issue treatment.
  *
- * Only two conditions qualify, both daemon-asserted:
+ * Three conditions qualify, all daemon-asserted:
  *   - a data_rate verdict of severity `warning` (today `degraded`, linked
  *     below the vendor's own floor). `below_capability` is `info` and
  *     deliberately does NOT qualify.
  *   - a `hub_power` verdict with code `over_budget`.
+ *   - a `network` verdict with code `usb_link_limits` or
+ *     `below_adapter_maximum` (NET-02).
+ *
+ * The hub and network codes are notices: they earn the row border, the
+ * issue-first sort and the header count, and never reach the tile's Tier 0
+ * or a notification, which stay warning-only (design spec 7.1).
  *
  * @param {object} device  Unpacked store entry.
  * @returns {boolean}
  */
 export function hasLinkIssue(device) {
-    return deriveLinkInfo(device).isWarning || deriveHubInfo(device).overBudget;
+    return deriveLinkInfo(device).isWarning || deriveHubInfo(device).overBudget
+        || isNetworkLimit(device);
 }
 
 /**

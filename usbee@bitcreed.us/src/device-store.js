@@ -345,8 +345,9 @@ export function deriveSubtitle(devices) {
  *     wire-unpack.js). A healthy sourcing port carries no charging warning
  *     and falls through naturally;
  *   - the cases link-verdict.js owns through hasLinkIssue(): a data_rate
- *     warning, and the hub_power over_budget notice, which flags a row
- *     without ever reaching the tile's Tier 0 or a notification. A
+ *     warning, and the hub_power over_budget and network usb_link_limits /
+ *     below_adapter_maximum notices, which flag a row without ever
+ *     reaching the tile's Tier 0 or a notification. A
  *     below_capability data rate is informational and never qualifies
  *     (BOS spec section 6).
  *
