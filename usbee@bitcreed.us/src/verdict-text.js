@@ -446,33 +446,146 @@ export function displayVerdictText(verdict) {
     return {value, detail};
 }
 
+// A rate fact formatted for prose ("10 Gb/s"), or '' when unknown.
+function rateFact(facts, key) {
+    const mbps = numberFact(facts, key);
+    return mbps === null ? '' : formatRate(mbps);
+}
+
 /**
- * The popover's cable data-limit row. Only `cable_limit` is rendered in
- * Phase 5; the rest of the `data_link` family belongs to Phase 7.
+ * The popover's data-link row, for every code of the `data_link` family
+ * (TB-03, D-13). The sentence is built from the code and its facts, never
+ * from the daemon's summary; a missing or unreadable rate selects the
+ * shorter sentence. No code of the family is a warning (design spec 7.2),
+ * so the caller renders the row neutrally.
+ *
+ * - `cable_limit`: key "Cable data limit", the Phase 5 wording, unchanged.
+ * - every other code: key "Data link".
+ *   - `host_limit`, `device_limit`, `hub_limit`: who caps the rate, with
+ *     `host_max_mbps`, `device_max_mbps` or `hub_max_mbps`. The hub is not
+ *     named: the signature takes no headline resolver.
+ *   - `degraded`: the companion-missing finding when `companion_missing` is
+ *     true, else the active rate below every ceiling.
+ *   - `unknown_cable`: no e-marker read, with the active rate.
+ *   - `cable_contradicts_active`: running faster than the cable claims.
+ *   - `blocked_by_security`: an unauthorized Thunderbolt device.
+ *   - `host_to_host`: a Thunderbolt peer link, with rate and lanes.
+ *   - any other code: the daemon summary verbatim as plain text, or no row
+ *     when it is empty.
  *
  * @param {?object} verdict  The `data_link` verdict, plain JS.
- * @returns {?{key: string, value: string}}
+ * @returns {?{key: string, value: string}}  null when there is no verdict,
+ *   or for an unknown code without a summary.
  */
 export function dataLinkRowText(verdict) {
     if (verdict === null || typeof verdict !== 'object') return null;
-    if (verdict.code !== 'cable_limit') return null;
     const facts = factsOf(verdict);
-    const cable = formatRate(numberFact(facts, 'cable_max_mbps') ?? 0);
-    const active = formatRate(numberFact(facts, 'active_mbps') ?? 0);
+    // Translators: row label for the data link on a USB-C port or a
+    // Thunderbolt device.
+    const key = _('Data link');
     let value;
-    if (cable !== '' && active !== '')
-        // Translators: both %s are link rates, e.g. "Cable limits data to 480 Mb/s (running at 480 Mb/s)".
-        value = _('Cable limits data to %s (running at %s)').format(cable, active);
-    else if (cable !== '')
-        value = _('Cable limits data to %s').format(cable);
-    else
-        value = _('Cable limits data speed');
-    return {key: _('Cable data limit'), value};
+
+    switch (verdict.code) {
+    case 'cable_limit': {
+        const cable = formatRate(numberFact(facts, 'cable_max_mbps') ?? 0);
+        const active = formatRate(numberFact(facts, 'active_mbps') ?? 0);
+        if (cable !== '' && active !== '')
+            // Translators: both %s are link rates, e.g. "Cable limits data to 480 Mb/s (running at 480 Mb/s)".
+            value = _('Cable limits data to %s (running at %s)').format(cable, active);
+        else if (cable !== '')
+            value = _('Cable limits data to %s').format(cable);
+        else
+            value = _('Cable limits data speed');
+        return {key: _('Cable data limit'), value};
+    }
+    case 'host_limit': {
+        const rate = rateFact(facts, 'host_max_mbps');
+        value = rate !== ''
+            // Translators: %s is a link rate, e.g. "10 Gb/s".
+            ? _('The host port limits data to %s').format(rate)
+            : _('The host port limits data speed');
+        break;
+    }
+    case 'device_limit': {
+        const rate = rateFact(facts, 'device_max_mbps');
+        value = rate !== ''
+            // Translators: %s is a link rate, e.g. "5 Gb/s".
+            ? _('The device limits data to %s').format(rate)
+            : _('The device limits data speed');
+        break;
+    }
+    case 'hub_limit': {
+        const rate = rateFact(facts, 'hub_max_mbps');
+        value = rate !== ''
+            // Translators: %s is a link rate, e.g. "480 Mb/s".
+            ? _('A hub on the path limits data to %s').format(rate)
+            : _('A hub on the path limits data speed');
+        break;
+    }
+    case 'degraded': {
+        if (facts.companion_missing === true) {
+            value = _('The SuperSpeed half of the hub above did not connect; only its USB 2 half is linked');
+            break;
+        }
+        const rate = rateFact(facts, 'active_mbps');
+        value = rate !== ''
+            // Translators: %s is the link rate in use, e.g. "480 Mb/s".
+            ? _('Data runs at %s, below what the host, cable and device support').format(rate)
+            : _('Data runs below what the host, cable and device support');
+        break;
+    }
+    case 'unknown_cable': {
+        const rate = rateFact(facts, 'active_mbps');
+        value = rate !== ''
+            // Translators: %s is the link rate in use, e.g. "10 Gb/s". An
+            // e-marker is the chip in a USB-C cable that states its rating.
+            ? _('Cable speed not known (no e-marker read); running at %s').format(rate)
+            : _('Cable speed not known (no e-marker read)');
+        break;
+    }
+    case 'cable_contradicts_active': {
+        const active = rateFact(facts, 'active_mbps');
+        const cable = rateFact(facts, 'cable_max_mbps');
+        value = active !== '' && cable !== ''
+            // Translators: the first %s is the link rate in use, the second
+            // the rate the cable claims, e.g. "Running at 10 Gb/s, faster
+            // than the cable claims (5 Gb/s)".
+            ? _('Running at %s, faster than the cable claims (%s)').format(active, cable)
+            : _('Running faster than the cable claims');
+        break;
+    }
+    case 'blocked_by_security':
+        value = _('Data blocked: the Thunderbolt device is not authorized');
+        break;
+    case 'host_to_host': {
+        const rate = rateFact(facts, 'active_mbps');
+        const lanes = numberFact(facts, 'lanes');
+        if (rate !== '' && Number.isInteger(lanes) && lanes > 0)
+            // Translators: a link between two computers over Thunderbolt;
+            // %s is a link rate, %d a lane count, e.g. "Host-to-host link
+            // at 40 Gb/s over 2 lanes".
+            value = _('Host-to-host link at %s over %d lanes').format(rate, lanes);
+        else if (rate !== '')
+            // Translators: %s is a link rate, e.g. "40 Gb/s".
+            value = _('Host-to-host link at %s').format(rate);
+        else
+            value = _('Host-to-host link');
+        break;
+    }
+    default: {
+        const summary = daemonText(verdict.summary);
+        if (summary === null) return null;
+        value = summary;
+        break;
+    }
+    }
+    return {key, value};
 }
 
 /**
  * One cable trust flag as a reason phrase, or null for a flag this build
- * does not name (it is then omitted).
+ * does not name (it is then omitted). Covers all nine codes of design spec
+ * table 4.30; `unknown` is unmappable and returns null.
  *
  * @param {string} code  Trust flag token.
  * @returns {?string}
@@ -485,9 +598,78 @@ export function trustFlagText(code) {
         return _('vendor ID not in USB-IF list');
     case 'reserved_bits':
         return _('reserved bits set in Cable VDO');
+    case 'invalid_vdo_version':
+        return _('Cable VDO version field invalid');
+    case 'invalid_termination':
+        return _('termination field invalid for this cable type');
+    case 'epr_with_20v_max':
+        // Translators: EPR is USB PD Extended Power Range (above 20 V).
+        return _('claims EPR with a 20 V maximum');
+    case 'reserved_latency':
+        return _('latency field uses a reserved value');
+    case 'reserved_speed':
+        return _('speed field uses a reserved value');
+    case 'reserved_current':
+        return _('current field uses a reserved value');
     default:
         return null;
     }
+}
+
+/**
+ * The cable trust state as a sentence (TB-03, D-13), from `trust.state`.
+ *
+ * `proven` says the rating was confirmed by the negotiated link, never that
+ * power was delivered (CHG-04). `unknown`, an empty or a missing state
+ * gives null (no sentence); a token this build does not know is shown
+ * verbatim (DSP-04).
+ *
+ * `epr_contradiction` is a `cable_trust` verdict code, never a state
+ * (orchestrator ruling 6): cableTrustVerdictText() reads it.
+ *
+ * @param {*} state  `trust.state` token.
+ * @returns {?string}
+ */
+export function trustStateText(state) {
+    switch (state) {
+    case 'proven':
+        // Translators: the cable's rating matches the link it negotiated.
+        return _('Rating confirmed by the negotiated link');
+    case 'clean':
+        return _('Nothing unusual found');
+    case 'noted':
+        return _('Minor notes');
+    case 'warned':
+        return _('Warnings found');
+    case 'not_read':
+        return _('Cable data not read');
+    case 'unknown':
+        return null;
+    default:
+        return typeof state === 'string' && state !== '' ? state : null;
+    }
+}
+
+/**
+ * The sentence for a `cable_trust` verdict that the trust state does not
+ * cover: `epr_contradiction`, a cable claiming Extended Power Range while
+ * reporting a 20 V maximum (TB-03, orchestrator ruling 6). The volts come
+ * from the `cable_max_vbus_mv` fact.
+ *
+ * @param {?object} verdict  The `cable_trust` verdict, plain JS.
+ * @returns {?string}  null for no verdict or any other code (the state row
+ *   covers those).
+ */
+export function cableTrustVerdictText(verdict) {
+    if (verdict === null || typeof verdict !== 'object') return null;
+    if (verdict.code !== 'epr_contradiction') return null;
+    const mv = numberFact(factsOf(verdict), 'cable_max_vbus_mv');
+    return mv !== null
+        // Translators: %d is a voltage in volts, e.g. "Claims Extended Power
+        // Range but reports a 20 V maximum".
+        ? _('Claims Extended Power Range but reports a %d V maximum')
+            .format(Math.round(mv / 1000))
+        : _('Claims Extended Power Range, which its maximum voltage contradicts');
 }
 
 /**
@@ -512,6 +694,15 @@ export function verdictNotificationText(family, verdict, context) {
             // the second the finding.
             : _('%s — %s').format(headline, row.value);
         return {title, body: row.detail ?? ''};
+    }
+
+    if (family === 'cable_trust' && verdict?.code === 'epr_contradiction') {
+        // Translators: the finding in a notification title about a cable.
+        const finding = _('Cable power claim contradicts itself');
+        const title = portNumber !== null
+            ? _('USB-C Port %d — %s').format(portNumber, finding)
+            : _('%s — %s').format(headline, finding);
+        return {title, body: cableTrustVerdictText(verdict) ?? ''};
     }
 
     if (family === 'data_rate' && verdict?.code === 'degraded') {

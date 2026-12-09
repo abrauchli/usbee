@@ -752,8 +752,15 @@ function lookup(byId, id) {
  *   user can neither see nor act on.
  * - `viaId` is the entry's own `topology.via`, else the `topology.via` of
  *   its tree top: follow `topology.parent_id` through the store until an
- *   entry has none (consumer spec section 7). That anchor is the
- *   Thunderbolt router, or the Type-C port, a separate xHCI tree hangs off.
+ *   entry has none (consumer spec section 7). `topology.via` points a
+ *   different way per category (usbeehive 0.13.0, 07-RESEARCH F2): on a
+ *   `display` it names the Type-C port the monitor runs over (upstream); on
+ *   a USB tree top it names the Thunderbolt router, or the Type-C port, a
+ *   separate xHCI tree hangs off (upstream, spec shape); on a `typec_port`
+ *   it names the Thunderbolt router BEHIND the port (downstream). A
+ *   `typec_port` therefore gets `viaId` null without reading its own `via`
+ *   and without the tree walk: a port never reads "Through:" its own dock
+ *   (orchestrator ruling 6, 07-RESEARCH Pitfall 2).
  * - `viaHeadline` is the anchor entry's headline from the store, or null
  *   when the store does not hold it.
  *
@@ -763,11 +770,10 @@ function lookup(byId, id) {
  * chain or a parent the store does not hold all mean "tree top unknown",
  * and the anchor is null.
  *
- * Inferred (05-RESEARCH Open Question 1): only the generic tree-top caption
- * ships in Phase 05. usbeehive 0.13.0 publishes `topology.via` on
- * `typec_port` and `display` entries and on no USB entry, so on USB rows
- * this stays inert until the daemon joins a dock tree to its router;
- * grouping displays and Thunderbolt trees is Phase 07's (DSP-02, TB-02).
+ * usbeehive 0.13.0 publishes `topology.via` on `typec_port` and `display`
+ * entries and on no USB entry, so on USB rows this stays inert until the
+ * daemon joins a dock tree to its router. The list grouping that reads the
+ * same keys lives in src/entry-kinds.js (anchorOf, groupOrder).
  *
  * @param {object} device  Unpacked store entry.
  * @param {?Map<string, object>} byId  The store's entries by id.
@@ -775,9 +781,11 @@ function lookup(byId, id) {
  */
 export function deriveTopologyInfo(device, byId) {
     const topology = sectionOf(device, 'topology') ?? {};
-    let viaId = stringOrNull(topology.via);
+    // A port's via is downstream: never an anchor for the port itself.
+    const isPort = device?.category === 'typec_port';
+    let viaId = isPort ? null : stringOrNull(topology.via);
 
-    if (viaId === null) {
+    if (viaId === null && !isPort) {
         const visited = new Set();
         if (typeof device?.id === 'string')
             visited.add(device.id);
@@ -815,18 +823,30 @@ export function deriveTopologyInfo(device, byId) {
  * `topology.usb_device_id` (design spec 7.2). This reads that id as an
  * opaque key, looks the entry up in the store, and returns its verdict.
  *
- * Inferred (05-RESEARCH Open Question 3): in Phase 05 the popover renders
- * the `cable_limit` code from this as the parity replacement for v2.11.0's
- * "Cable data limit" row, which read a property the daemon no longer
- * publishes. The rest of the family renders in Phase 07 (TB-03).
+ * With a Thunderbolt dock on the port, the dock router carries the verdict
+ * instead (07-RESEARCH F2): when the `usb_device_id` lookup finds no
+ * `data_link` verdict, the port's `topology.via` is read, and when it names
+ * a stored Thunderbolt entry, that entry's verdict is returned. A via naming
+ * any other entry is ignored.
+ *
+ * The popover renders every code of the family from this since Phase 7
+ * (TB-03); Phase 5 rendered only `cable_limit`.
  *
  * @param {object} port  Unpacked `typec_port` store entry.
  * @param {?Map<string, object>} byId  The store's entries by id.
  * @returns {object|undefined}  The verdict, else undefined.
  */
 export function dataLinkForPort(port, byId) {
-    const usbId = stringOrNull(sectionOf(port, 'topology')?.usb_device_id);
-    if (usbId === null)
+    const topology = sectionOf(port, 'topology');
+    const usbId = stringOrNull(topology?.usb_device_id);
+    const attached = usbId === null
+        ? undefined : verdictOf(lookup(byId, usbId), 'data_link');
+    if (attached !== undefined)
+        return attached;
+
+    const viaId = stringOrNull(topology?.via);
+    if (viaId === null)
         return undefined;
-    return verdictOf(lookup(byId, usbId), 'data_link');
+    const router = lookup(byId, viaId);
+    return isThunderbolt(router) ? verdictOf(router, 'data_link') : undefined;
 }

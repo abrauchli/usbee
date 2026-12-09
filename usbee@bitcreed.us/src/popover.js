@@ -36,15 +36,27 @@ import {dataLinkForPort, deriveAltMode, deriveHubInfo, deriveLinkInfo,
     resolveHeadline, usbIdRowText, verdictStyleClass} from './link-verdict.js';
 import {isTechnicalKey, shouldRenderProperty, shouldRenderPropertyValue}
     from './property-policy.js';
-import {chargingRowText, dataLinkRowText, dataRateCulpritText,
-    displayVerdictText, formatMode, networkLinkRowText, trustFlagText}
+import {cableTrustVerdictText, chargingRowText, dataLinkRowText,
+    dataRateCulpritText, displayVerdictText, formatMode, networkLinkRowText,
+    trustFlagText, trustStateText}
     from './verdict-text.js';
 import {flattenSections, verdictOf} from './wire-unpack.js';
 
 // The trust flags the trust row names, in the order it names them, so
-// the row reads the same on every render. trustFlagText() knows exactly
-// these three codes; any other flag code is omitted.
-const TRUST_FLAG_ORDER = ['zero_vid', 'vid_unknown', 'reserved_bits'];
+// the row reads the same on every render: design spec table 4.30, zero VID
+// first, reserved current last. trustFlagText() knows exactly these nine
+// codes; any other flag code is omitted.
+const TRUST_FLAG_ORDER = [
+    'zero_vid',
+    'vid_unknown',
+    'reserved_bits',
+    'invalid_vdo_version',
+    'invalid_termination',
+    'epr_with_20v_max',
+    'reserved_latency',
+    'reserved_speed',
+    'reserved_current',
+];
 
 // PDO kind annotations (design spec table 4.6). A closed map: `fixed`,
 // `unknown` and any kind this build does not know add nothing, so a token is
@@ -1065,20 +1077,24 @@ function populateDeviceRowMenu(row, device, ctx) {
     // The laptop battery on a Type-C port, gated on Features (CHG-01).
     buildBatteryBlock(detailBox, device, ctx);
 
-    // The cable data limit of a Type-C port, from the `data_link` verdict
-    // that lives on the entry attached to it. Neutral, not amber, matching
-    // the row v2.11.0 rendered (Plan 05-06 inferred decision).
-    if (device.category === 'typec_port') {
-        const dataLink = dataLinkRowText(dataLinkForPort(device, ctx.byId));
-        if (dataLink !== null) {
-            detailBox.add_child(buildPropertyRow(
-                dataLink.key, dataLink.value, device.category));
-        }
+    // The data-link row (TB-03, D-13). A Type-C port reads the `data_link`
+    // verdict of the entry attached to it, or of the Thunderbolt router its
+    // `via` names (dataLinkForPort); every other entry reads its own (the
+    // attached USB entry, a Thunderbolt router, a peer's host_to_host).
+    // Neutral, never amber: no code of the family is a warning (design spec
+    // 7.2; Plan 05-06 inferred decision).
+    const dataLink = device.category === 'typec_port'
+        ? dataLinkRowText(dataLinkForPort(device, ctx.byId))
+        : dataLinkRowText(verdictOf(device, 'data_link'));
+    if (dataLink !== null) {
+        detailBox.add_child(buildPropertyRow(
+            dataLink.key, dataLink.value, device.category));
     }
 
-    // Cable trust row (CONTEXT 260526-dmj §B), from `trust.flags`. Always
-    // visible when a flag this build can name is present — independent of
-    // show-technical-details because cable safety is glance priority.
+    // Cable trust row (CONTEXT 260526-dmj §B; TB-03), from `trust.state`,
+    // `trust.flags` and the `cable_trust` verdict. Always visible when there
+    // is something to say, independent of show-technical-details because
+    // cable safety is glance priority.
     buildTrustRow(detailBox, device);
 
     if (nonPdMode !== null) {
@@ -1548,15 +1564,22 @@ function buildPropertyLoop(detailBox, device, ctx) {
 }
 
 /**
- * The trust row for a cable, from `trust.flags` and `trust.state` (design spec
- * tables 4.29-4.31).
+ * The trust row for a cable, from `trust.state`, `trust.flags` and the
+ * `cable_trust` verdict (design spec tables 4.29-4.31; TB-03, D-13).
  *
- * Reasons are joined in a fixed order (zero VID → unknown VID → reserved
- * bits) so the row is deterministic across renders; a flag code this build
- * cannot name is omitted, and no row renders when none is left. The key is
- * amber only for a warning: `trust.state` `warned`, or an included flag of
- * severity `warning`. A `note` flag (a zero VID on a clean VDO, say) is
- * shown, but never as a fault.
+ * - The state sentence comes from trustStateText(trust.state). An
+ *   `epr_contradiction` `cable_trust` verdict replaces it with
+ *   cableTrustVerdictText() and forces amber; it is read from the verdict,
+ *   never from `trust.state` (orchestrator ruling 6).
+ * - The flag sentence names every flag this build knows (all nine codes of
+ *   table 4.30) in the fixed TRUST_FLAG_ORDER, so the row is deterministic
+ *   across renders; a flag code this build cannot name is omitted.
+ * - Both sentences join with "%s — %s" when both exist, else whichever
+ *   exists; no row renders when neither does.
+ *
+ * The key is amber only for a warning: `epr_contradiction`, `trust.state`
+ * `warned`, or an included flag of severity `warning`. A `note` flag (a zero
+ * VID on a clean VDO, say) is shown, but never as a fault.
  *
  * @param {St.BoxLayout} detailBox
  * @param {object} device
@@ -1573,13 +1596,24 @@ function buildTrustRow(detailBox, device) {
         if (text !== null)
             included.push({flag, text});
     }
-    if (included.length === 0) return;
 
-    const trustValue = _('This cable looks unusual: %s')
-        .format(included.map(i => i.text).join(_(', ')));
+    const eprText = cableTrustVerdictText(verdictOf(device, 'cable_trust'));
+    const epr = eprText !== null;
+    const stateText = epr ? eprText : trustStateText(trust?.state);
+    const flagText = included.length === 0 ? null
+        : _('This cable looks unusual: %s')
+            .format(included.map(i => i.text).join(_(', ')));
+
+    let trustValue;
+    if (stateText !== null && flagText !== null)
+        trustValue = _('%s — %s').format(stateText, flagText);
+    else
+        trustValue = stateText ?? flagText;
+    if (trustValue === null) return;
+
     const trustRow = buildPropertyRow(
         _('Cable trust'), trustValue, device.category);
-    const isWarning = trust?.state === 'warned'
+    const isWarning = epr || trust?.state === 'warned'
         || included.some(i => i.flag.severity === 'warning');
     if (isWarning)
         trustRow.get_children()[0].add_style_class_name('usbee-detail-warning');
