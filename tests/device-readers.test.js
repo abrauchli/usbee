@@ -321,6 +321,19 @@ print('# on_battery_with_charger (CHG-03, CHG-04)');
     check('tier is on_battery', t?.tier === 'on_battery');
     check('on_battery carries the port', t?.device === p);
     check('on_battery carries no watts', t !== null && !('watts' in t));
+
+    // WR-01: an earlier charging warning must not hide the on-battery one.
+    const cable = port(1, 'charging', {role: 'sink', requested_mw: 27000},
+        {verdicts: [verdict('charging', 'cable_limit', 'warning')]});
+    const device = dev('usb:1-1', 'usb_device', 'connected',
+        {verdicts: [verdict('charging', 'device_limit', 'warning')]});
+    const later = deriveChargingTier([cable, p]);
+    check('[cable_limit, on_battery] gives on_battery', later?.tier === 'on_battery');
+    check('[cable_limit, on_battery] carries the on-battery port', later?.device === p);
+    check('[device_limit, cable_limit, on_battery] gives on_battery',
+        deriveChargingTier([device, cable, p])?.tier === 'on_battery');
+    check('[cable_limit] alone still gives charging_issue',
+        deriveChargingTier([cable])?.tier === 'charging_issue');
 }
 
 print('# contract trust (CHG-04)');

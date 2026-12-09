@@ -86,12 +86,12 @@ function rankPowerPort(device) {
 /**
  * The tile's Tier 0 / battery / Tier 1 decision, first match wins.
  *
- *   - `{tier: 'on_battery', device}`: the first device (list order) with a
- *     charging warning carries code `on_battery_with_charger`. No wattage:
- *     the laptop is discharging, and a requested figure is never presented
- *     as charging power (CHG-04).
- *   - `{tier: 'charging_issue', code, watts}`: that first charging warning
- *     carries any other code. `code` is the verdict's code string or null;
+ *   - `{tier: 'on_battery', device}`: some device carries a charging warning
+ *     with code `on_battery_with_charger`, wherever it sits in the list (the
+ *     first such device wins). No wattage: the laptop is discharging, and a
+ *     requested figure is never presented as charging power (CHG-04).
+ *   - `{tier: 'charging_issue', code, watts}`: otherwise, the first device
+ *     (list order) with a charging warning. `code` is the verdict's code string or null;
  *     `watts` is the larger present value of power.requested_mw and
  *     power.sourcing_mw in W, read through trustedPower, else null.
  *   - `{tier: 'slow_link', device}`: no charging warning, and some device
@@ -109,7 +109,8 @@ function rankPowerPort(device) {
  *     non-PD typec.power_op_mode token (nonPdPowerMode) or null.
  *   - null: none of the above.
  *
- * Tier 0 uses list order (`find`), as the tile always has.
+ * Tier 0 uses list order (`find`), as the tile always has, except that the
+ * on-battery warning outranks every other charging warning.
  *
  * @param {object[]} devices  Unpacked store entries.
  * @returns {?object}
@@ -117,11 +118,17 @@ function rankPowerPort(device) {
 export function deriveChargingTier(devices) {
     const list = Array.isArray(devices) ? devices : [];
 
+    // The on-battery warning is searched across the whole list first: an
+    // earlier port's cable_limit must not turn a discharging laptop into
+    // "Charging / 27 W — limited" (RESEARCH Pitfall 2).
+    const onBattery = list.find(d => hasWarning(d, 'charging')
+        && chargingCode(d) === 'on_battery_with_charger');
+    if (onBattery)
+        return {tier: 'on_battery', device: onBattery};
+
     const chargingIssue = list.find(d => hasWarning(d, 'charging'));
     if (chargingIssue) {
         const code = chargingCode(chargingIssue);
-        if (code === 'on_battery_with_charger')
-            return {tier: 'on_battery', device: chargingIssue};
         const power = trustedPower(chargingIssue.sections?.power ?? null);
         const mw = maxPresent(num(power.requested_mw), num(power.sourcing_mw));
         return {tier: 'charging_issue', code, watts: mw === null ? null : mw / 1000};
