@@ -20,7 +20,8 @@
 import System from 'system';
 import GLib from 'gi://GLib';
 
-import {displayRowParts, formatRefresh, gateEntries, kindFlags, networkRowParts}
+import {displayRowParts, formatRefresh, gateEntries, kindFlags, networkRowParts,
+    thunderboltRowParts}
     from '../usbee@bitcreed.us/src/entry-kinds.js';
 
 let failures = 0;
@@ -491,7 +492,111 @@ print('# entry-kinds — displayRowParts');
         b?.connector === null && b?.pnpId === null);
 }
 
+// --- thunderboltRowParts -----------------------------------------------------
+
+// Daemon-real fixtures (RESEARCH "Pattern 2" example).
+function tbDock() {
+    return {id: 'tb:0-1', category: 'thunderbolt_device', status: 'connected',
+        headline: 'TB3 Dock',
+        sections: {
+            identity: {vendor_id: 0x8086, product_id: 0x1234},
+            topology: {tb_route: '0-1', tb_depth: 1, via: 'typec:port0'},
+            link: {speed_mbps: 40000, rx_lanes: 2, tx_lanes: 2, tb_generation: 3,
+                tb_class: 'gen3_class', host_max_mbps: 40000, xdomain: false,
+                authorized: true},
+        }};
+}
+
+function tbSsd() {
+    return {id: 'tb:0-301', category: 'thunderbolt_device', status: 'connected',
+        headline: 'TB SSD',
+        sections: {
+            topology: {tb_route: '0-301', tb_depth: 2, parent_id: 'tb:0-1'},
+            link: {speed_mbps: 40000, tb_generation: 3},
+        }};
+}
+
+print('# entry-kinds — thunderboltRowParts');
+{
+    const on = flagsFrom(ALL_FEATURES);
+    const p = thunderboltRowParts(tbDock(), on);
+    check('the dock gives generation 3', p?.generation === 3);
+    check("the dock gives tbClass 'gen3_class'", p?.tbClass === 'gen3_class');
+    check('the dock gives hostMaxMbps 40000', p?.hostMaxMbps === 40000);
+    check('the dock gives xdomain false', p?.xdomain === false);
+    check('exactly the four fields', p !== null && Object.keys(p).length === 4);
+
+    check('null without the thunderbolt flag',
+        thunderboltRowParts(tbDock(), flagsWithout('thunderbolt')) === null);
+    check('null for no flags at all', thunderboltRowParts(tbDock(), undefined) === null);
+    const usb = plainUsb();
+    usb.sections.link.tb_generation = 3;
+    check('null for a usb_device, even with a tb_generation key',
+        thunderboltRowParts(usb, on) === null);
+    check('null for a display entry', thunderboltRowParts(ultrawide(), on) === null);
+    const noLink = tbDock();
+    delete noLink.sections.link;
+    check('null for a Thunderbolt entry with no link section',
+        thunderboltRowParts(noLink, on) === null);
+    const badLink = tbDock();
+    badLink.sections.link = 'gen3';
+    check('null for a non-object link section', thunderboltRowParts(badLink, on) === null);
+    check('null for a null device', thunderboltRowParts(null, on) === null);
+
+    for (const bad of [0, -1, 2.5, NaN, '3']) {
+        const d = tbDock();
+        d.sections.link.tb_generation = bad;
+        check(`tb_generation ${String(bad)} gives generation null`,
+            thunderboltRowParts(d, on)?.generation === null);
+    }
+    const unk = tbDock();
+    unk.sections.link.tb_class = 'unknown';
+    check("tb_class 'unknown' gives tbClass null", thunderboltRowParts(unk, on)?.tbClass === null);
+    const gen5 = tbDock();
+    gen5.sections.link.tb_class = 'gen5_class';
+    check("an unrecognized class token 'gen5_class' is kept verbatim",
+        thunderboltRowParts(gen5, on)?.tbClass === 'gen5_class');
+    const noHost = tbDock();
+    noHost.sections.link.host_max_mbps = 0;
+    check('host_max_mbps 0 gives null', thunderboltRowParts(noHost, on)?.hostMaxMbps === null);
+
+    const s = thunderboltRowParts(tbSsd(), on);
+    check('the tb:0-301 SSD gives generation 3 and tbClass null',
+        s?.generation === 3 && s?.tbClass === null);
+    check('the tb:0-301 SSD gives hostMaxMbps null and xdomain null',
+        s?.hostMaxMbps === null && s?.xdomain === null);
+
+    const peer = thunderboltRowParts(tbPeer(), on);
+    check('a peer with xdomain true and no generation gives generation null',
+        peer?.generation === null);
+    check('the peer gives xdomain true', peer?.xdomain === true);
+}
+
 // --- Structural guards on the gettext consumers ------------------------------
+
+print('# structure: the Thunderbolt row (TB-01)');
+{
+    const popover = readSource('usbee@bitcreed.us/src/popover.js');
+    check('popover.js defines buildThunderboltBlock',
+        popover.includes('function buildThunderboltBlock'));
+    const menu = between(popover, 'function populateDeviceRowMenu(');
+    check('populateDeviceRowMenu calls buildThunderboltBlock(detailBox, device, ctx)',
+        menu.includes('buildThunderboltBlock(detailBox, device, ctx)'));
+    check('buildThunderboltBlock comes after buildDisplayBlock',
+        menu.indexOf('buildDisplayBlock(') >= 0
+        && menu.indexOf('buildThunderboltBlock(') > menu.indexOf('buildDisplayBlock('));
+    const block = between(popover, 'function buildThunderboltBlock(');
+    check('buildThunderboltBlock reads thunderboltRowParts(device, ctx.kinds)',
+        block.includes('thunderboltRowParts(device, ctx.kinds)'));
+    check("buildThunderboltBlock uses _('Generation %d, %s')",
+        block.includes("_('Generation %d, %s')"));
+    check("buildThunderboltBlock maps the class through formatValueForKey('link.tb_class'",
+        block.includes("formatValueForKey('link.tb_class'"));
+    check('no template literal inside _( in buildThunderboltBlock',
+        block.length > 0 && !/_\(\s*`/.test(block));
+    check('popover.js names no Thunderbolt marketing generation',
+        !/Thunderbolt [45]/.test(popover));
+}
 
 print('# structure: the display text (DSP-01, DSP-03, DSP-04)');
 {
