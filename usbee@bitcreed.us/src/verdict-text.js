@@ -158,8 +158,9 @@ export function dataRateCulpritText(verdict, headlineOf) {
                 ? _('Limited by the hub %s').format(hubName)
                 : _('Limited by a slower hub on the path');
         }
+        // A finding, not a remedy: USBee states facts, never instructions.
         if (facts.companion_missing === true)
-            return _('Only the USB 2 half of the hub above connected; check its cable or host port');
+            return _('The SuperSpeed half of the hub above did not connect; only its USB 2 half is linked');
         // USBee can see THAT the link fell short, not WHERE — so this stays a
         // list of candidates and never tells the user to change ports.
         return _('The cause could be the cable, the port, or a hub in between');
