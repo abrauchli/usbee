@@ -13,15 +13,15 @@ unrelated.
 - **The tile says when a device runs slower than it can, for a reason you
   can act on.** When a USB 2 hub on the path holds a device back, or only
   the USB 2 half of its connection came up (often the cable or the port),
-  the Quick Settings tile reads "USB" over "1 device slower than it can go"
-  (or "2 devices slower than they can go"). The note has no color and no
+  the Quick Settings tile reads "USB" over "1 slow device" (or "2 slow
+  devices"); the popover row says why. The note has no color and no
   warning icon, and any charging, battery or warning state takes the tile
   first. A device that is only below its own top speed, with no named
   cause, is still mentioned only in the popover.
 - **An "Ignore speed mismatch on this device" switch.** It appears at the
   bottom of the details of a device whose link is below its capability or
   degraded. An ignored device no longer turns the tile into "Slow USB link"
-  or counts toward "slower than it can go", gets no issue border, shows its
+  or counts toward "slow device", gets no issue border, shows its
   speed without color and raises no data-rate notification. The setting
   follows the device by vendor, product and serial number; a device without
   a serial number is ignored together with every identical device, and its
@@ -30,7 +30,7 @@ unrelated.
 - **Devices that do not need a faster link stay quiet about it.** When
   usbeehive reports that a device has no use for its higher rate (an audio
   or input device, for example), that device no longer counts toward the
-  tile's "slower than it can go" note, and its speed is shown without color.
+  tile's "slow device" note, and its speed is shown without color.
   A degraded link still warns. usbeehive releases that do not report this
   change nothing.
 

@@ -232,7 +232,7 @@ print('# DeviceStore.tileText — below-capability hint end to end');
     const txt = store.tileText;
     check('hub-limited device: title is USB', txt.title === 'USB');
     check('hub-limited device: subtitle counts it',
-        txt.subtitle === '1 device slower than it can go');
+        txt.subtitle === '1 slow device');
     check('hub-limited device: no color class, no icon',
         Object.keys(txt).sort().join() === 'subtitle,title');
 }
@@ -259,16 +259,16 @@ print('# deriveTileText — below-capability hint precedence and plural');
             ...(verdicts ? {verdicts} : {})},
     });
     const keysOf = txt => Object.keys(txt).sort().join(',');
-    const HINT1 = '1 device slower than it can go';
+    const HINT1 = '1 slow device';
 
     // Plural through ngettext.
     const two = [hubLimited(), companion()];
     const twoTxt = deriveTileText(two);
     check('two qualifying devices: title USB', twoTxt.title === 'USB');
     check('two qualifying devices: plural subtitle',
-        twoTxt.subtitle === '2 devices slower than they can go');
+        twoTxt.subtitle === '2 slow devices');
     check('deriveSubtitle returns the same plural string',
-        deriveSubtitle(two) === '2 devices slower than they can go');
+        deriveSubtitle(two) === '2 slow devices');
     check('two qualifying devices: only title and subtitle',
         keysOf(twoTxt) === 'subtitle,title');
 
@@ -323,7 +323,7 @@ print('# deriveTileText — below-capability hint precedence and plural');
     // Source guard: the plural goes through gettext, not a ternary.
     const store = readSource('usbee@bitcreed.us/src/device-store.js');
     check('the plural is an ngettext call',
-        /ngettext\('%d device slower than it can go',\s*'%d devices slower than they can go'/
+        /ngettext\('%d slow device',\s*'%d slow devices'/
             .test(store));
 }
 
@@ -343,8 +343,8 @@ print('# the tile hint skips a device that does not need its top speed');
         'hub', {...base, limiting_hub_id: 'usb:5-2.1', ...extra})]);
     const companion = (id, extra = {}) => usbDev(id, [rate('below_capability', 'info',
         'unknown', {...base, companion_missing: true, ...extra})]);
-    const HINT1 = '1 device slower than it can go';
-    const HINT2 = '2 devices slower than they can go';
+    const HINT1 = '1 slow device';
+    const HINT2 = '2 slow devices';
     const OFF = {bandwidth_sensitive: false};
 
     const hubOff = deriveTileText([hubLimited('usb:5-2.1.1', OFF)]);
@@ -417,9 +417,9 @@ print('# DeviceStore.tileText — a wire bandwidth_sensitive false drops the hin
     check('wire fact false: the tile falls to Tier 2',
         tile(false).title === 'USB 5Gbps' && tile(false).subtitle === 'linked at 480 Mb/s');
     check('wire fact true: the hint',
-        tile(true).subtitle === '1 device slower than it can go');
+        tile(true).subtitle === '1 slow device');
     check('wire fact absent: the hint',
-        tile(undefined).subtitle === '1 device slower than it can go');
+        tile(undefined).subtitle === '1 slow device');
 }
 
 // --- The ignore list reaches the tile (261209-l9k) -------------------------
@@ -438,7 +438,7 @@ print("# the tile treats an ignored device's data rate as nominal");
         [rate('degraded', 'warning', 'unknown')], extra);
     const hubLimited = (id, extra) => usbDev(id,
         [rate('below_capability', 'info', 'hub', {limiting_hub_id: 'usb:5-2.1'})], extra);
-    const HINT1 = '1 device slower than it can go';
+    const HINT1 = '1 slow device';
 
     const marked = deriveTileText([degradedDev({dataRateIgnored: true})]);
     check('an ignored degraded device is not "Slow USB link"',

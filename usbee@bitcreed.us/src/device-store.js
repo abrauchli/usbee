@@ -283,9 +283,11 @@ export function deriveTileText(devices) {
             title: _('USB'),
             // Translators: Tile subtitle under "USB": how many devices run
             // below their own capability because of a hub on the path or a
-            // missing SuperSpeed link. %d is the count.
-            subtitle: ngettext('%d device slower than it can go',
-                '%d devices slower than they can go', slower).format(slower),
+            // missing SuperSpeed link. %d is the count. Keep it short: the
+            // tile ellipsizes anything wider than about 110 px at Sans 11,
+            // and the longer "%d device slower than it can go" was cut off.
+            subtitle: ngettext('%d slow device',
+                '%d slow devices', slower).format(slower),
         };
     }
 

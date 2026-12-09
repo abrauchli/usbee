@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: USBee\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-09 16:03-0600\n"
+"POT-Creation-Date: 2026-12-09 17:30-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -279,12 +279,12 @@ msgstr ""
 
 #: usbee@bitcreed.us/src/device-store.js:227
 #: usbee@bitcreed.us/src/device-store.js:283
-#: usbee@bitcreed.us/src/device-store.js:346
-#: usbee@bitcreed.us/src/device-store.js:354
-#: usbee@bitcreed.us/src/device-store.js:593
-#: usbee@bitcreed.us/src/device-store.js:602
-#: usbee@bitcreed.us/src/device-store.js:607
-#: usbee@bitcreed.us/src/device-store.js:611
+#: usbee@bitcreed.us/src/device-store.js:348
+#: usbee@bitcreed.us/src/device-store.js:356
+#: usbee@bitcreed.us/src/device-store.js:595
+#: usbee@bitcreed.us/src/device-store.js:604
+#: usbee@bitcreed.us/src/device-store.js:609
+#: usbee@bitcreed.us/src/device-store.js:613
 #: usbee@bitcreed.us/src/label-table.js:397
 msgid "USB"
 msgstr ""
@@ -322,85 +322,85 @@ msgstr ""
 msgid "USB-C"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:287
+#: usbee@bitcreed.us/src/device-store.js:289
 #, javascript-format
-msgid "%d device slower than it can go"
-msgid_plural "%d devices slower than they can go"
+msgid "%d slow device"
+msgid_plural "%d slow devices"
 msgstr[0] ""
 msgstr[1] ""
 
-#: usbee@bitcreed.us/src/device-store.js:311
+#: usbee@bitcreed.us/src/device-store.js:313
 msgid "full capability"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:315
+#: usbee@bitcreed.us/src/device-store.js:317
 msgid "not linked"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:325
+#: usbee@bitcreed.us/src/device-store.js:327
 #, javascript-format
 msgid "linked at %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:331
+#: usbee@bitcreed.us/src/device-store.js:333
 #, javascript-format
 msgid "USB %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:348
+#: usbee@bitcreed.us/src/device-store.js:350
 msgid "1 device"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:349
+#: usbee@bitcreed.us/src/device-store.js:351
 #, javascript-format
 msgid "%d devices"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:354
+#: usbee@bitcreed.us/src/device-store.js:356
 msgid "Nothing connected"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:386 usbee@bitcreed.us/src/tile.js:53
+#: usbee@bitcreed.us/src/device-store.js:388 usbee@bitcreed.us/src/tile.js:53
 msgid "USB devices"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:390
+#: usbee@bitcreed.us/src/device-store.js:392
 #, javascript-format
 msgid "%d USB device"
 msgid_plural "%d USB devices"
 msgstr[0] ""
 msgstr[1] ""
 
-#: usbee@bitcreed.us/src/device-store.js:394
+#: usbee@bitcreed.us/src/device-store.js:396
 #, javascript-format
 msgid "%d device"
 msgid_plural "%d devices"
 msgstr[0] ""
 msgstr[1] ""
 
-#: usbee@bitcreed.us/src/device-store.js:400
+#: usbee@bitcreed.us/src/device-store.js:402
 msgid "1 issue"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:400
+#: usbee@bitcreed.us/src/device-store.js:402
 #, javascript-format
 msgid "%d issues"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:593
+#: usbee@bitcreed.us/src/device-store.js:595
 #: usbee@bitcreed.us/src/popover.js:760
 msgid "Loading…"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:602
+#: usbee@bitcreed.us/src/device-store.js:604
 msgid "Daemon out of date"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:607
+#: usbee@bitcreed.us/src/device-store.js:609
 msgid "Extension out of date"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:611
+#: usbee@bitcreed.us/src/device-store.js:613
 msgid "Daemon not running"
 msgstr ""
 
