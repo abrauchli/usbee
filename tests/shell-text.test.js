@@ -9,7 +9,9 @@
 //     singular/plural choice and the fallback sentence;
 //   - the dedicated over-current row of the expanded panel (WR-01);
 //   - the popover header's plural choice for USB-only and mixed lists;
-//   - a caption for every token in SOURCE_TOKENS, and none for others.
+//   - a caption for every token in SOURCE_TOKENS, and none for others;
+//   - DeviceStore.tileText end to end for a device a hub keeps below its
+//     capability (quick task 261209-l9j).
 //
 // tests/shell-stub.js loads the modules with extension.js replaced by a
 // stub whose gettext returns the English msgid, so every assertion below
@@ -44,7 +46,7 @@ function readSource(relPath) {
 const {
     'verdict-text.js': {faultRowText, verdictNotificationText},
     'label-table.js': {formatValueForKey, labelForKey, sourceCaption},
-    'device-store.js': {deriveTileText, popoverHeaderText},
+    'device-store.js': {DeviceStore, deriveTileText, popoverHeaderText},
 } = await importWithShellStub(['verdict-text.js', 'label-table.js', 'device-store.js']);
 
 // --- The over-current notification (FLT-01, D-02) ---------------------------
@@ -203,6 +205,30 @@ print('# deriveTileText: the tile subtitle carries no verdict color (261209-l9i)
         {speed_mbps: 480, capable_speed_mbps: 10000, functional_floor_mbps: 5000}, 'X')]);
     check('degraded: Tier 0 names the slow link', degraded.title === 'Slow USB link');
     check('degraded: only title and subtitle', keysOf(degraded) === 'subtitle,title');
+}
+
+// --- DeviceStore.tileText: the below-capability hint (261209-l9j) ---------
+
+// A raw snapshot tuple through the real store: unpack, Features gate,
+// deriveTileText. A hub on the path keeps the device at 480 Mb/s.
+print('# DeviceStore.tileText — below-capability hint end to end');
+{
+    const store = new DeviceStore();
+    store.setDaemonRunning(true);
+    store.setDevices([[
+        'usb:5-2.1.1', 'usb_device', 'connected', 'USB 10/100/1000 LAN', '', '',
+        {
+            link: {speed_mbps: 480, capable_speed_mbps: 5000},
+            verdicts: [{family: 'data_rate', code: 'below_capability', severity: 'info',
+                culprit: 'hub', facts: {limiting_hub_id: 'usb:5-2.1'}}],
+        },
+    ]]);
+    const txt = store.tileText;
+    check('hub-limited device: title is USB', txt.title === 'USB');
+    check('hub-limited device: subtitle counts it',
+        txt.subtitle === '1 device slower than it can go');
+    check('hub-limited device: no color class, no icon',
+        Object.keys(txt).sort().join() === 'subtitle,title');
 }
 
 // --- Summary ----------------------------------------------------------------

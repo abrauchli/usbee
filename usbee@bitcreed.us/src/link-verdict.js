@@ -587,6 +587,57 @@ export function hasLinkIssue(device) {
 }
 
 /**
+ * True when a device runs below its own capability for a reason the user
+ * can act on, which earns the tile's "slower than it can go" hint (quick
+ * task 261209-l9j).
+ *
+ * Only the daemon's finding is read: the data_rate code must be
+ * `below_capability` and its culprit must be `hub` (a hub on the path runs
+ * at 480 Mb/s or less, design spec 7.2). The link rates are never compared
+ * (BOS spec section 6). The finding is informational, so the hint carries
+ * no warning, no color and no icon (decision 260910-n10), and
+ * `hasLinkIssue()` above still ignores it.
+ *
+ * Only `usb_device` entries count. Hub rows are hidden by default, and a
+ * limit on a hub shows on the devices behind it anyway.
+ *
+ * `options.isIgnored`, when it is a function, is called with the entry
+ * itself, and only for an entry that otherwise qualifies; a return of
+ * exactly `true` excludes the entry. Anything else excludes nothing.
+ *
+ * @param {object} device  Unpacked store entry.
+ * @param {{isIgnored?: function(object): boolean}} [options]
+ * @returns {boolean}
+ */
+export function isActionableBelowCapability(device, options = {}) {
+    if (device?.category !== 'usb_device')
+        return false;
+    const info = deriveLinkInfo(device);
+    if (info.verdict !== 'below_capability')
+        return false;
+    if (info.culprit !== 'hub')
+        return false;
+    const isIgnored = options?.isIgnored;
+    if (typeof isIgnored === 'function' && isIgnored(device) === true)
+        return false;
+    return true;
+}
+
+/**
+ * How many entries isActionableBelowCapability() accepts. Returns a count,
+ * never a string: src/device-store.js owns the tile's wording.
+ *
+ * @param {object[]} devices  Unpacked store entries.
+ * @param {{isIgnored?: function(object): boolean}} [options]
+ * @returns {number}  0 for a non-array `devices`.
+ */
+export function countActionableBelowCapability(devices, options = {}) {
+    if (!Array.isArray(devices))
+        return 0;
+    return devices.filter(d => isActionableBelowCapability(d, options)).length;
+}
+
+/**
  * Rank the device list for the Quick Settings tile and return the winner's
  * capability tokens, or null when no device has a renderable ceiling.
  *

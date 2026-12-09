@@ -13,7 +13,10 @@
 //
 // Tiers 0 and 1 of deriveTileText read typed power.* and typec.* keys and the
 // charging / data_rate verdicts through tile-policy.js; Tier 2 delegates to
-// link-verdict.js; Tier 3 reads the status token. `formatWatts`,
+// link-verdict.js; the below-capability hint between Tier 1 and Tier 2 reads
+// the daemon's data_rate code, culprit and companion_missing fact through
+// link-verdict.js (countActionableBelowCapability); Tier 3 reads the status
+// token. `formatWatts`,
 // `formatVolts` and `formatAmps` are pure UI formatting (mW / mV / mA to
 // human display) the daemon does not perform on its side.
 
@@ -23,7 +26,8 @@ import {gettext as _, ngettext} from 'resource:///org/gnome/shell/extensions/ext
 import {DaemonState, isAwaitingFirstSnapshot} from './daemon-status.js';
 import {countsAsUsbDevice, entryAllowed, gateEntries, kindFlags, verdictAllowed}
     from './entry-kinds.js';
-import {deriveCapabilityTile, formatRate, hasLinkIssue} from './link-verdict.js';
+import {countActionableBelowCapability, deriveCapabilityTile, formatRate, hasLinkIssue}
+    from './link-verdict.js';
 import {applyVerdictTo, moveIdsIn, replaceDeviceIn} from './store-mutations.js';
 import {deriveChargingTier} from './tile-policy.js';
 import {hasWarningVerdict, unpackDeviceEntry} from './wire-unpack.js';
@@ -150,15 +154,20 @@ function nonPdModeLabel(token) {
  *
  *   Tier 0 — Something is wrong (quick task 260905-b0s §D-5)
  *   Tier 1 — Active USB-C charging/sourcing port → direction word + wattage
+ *   Hint   — Devices slower than they can go for a reason the user can act
+ *            on: a hub on the path, or a missing SuperSpeed link (quick task
+ *            261209-l9j). Uncolored, no icon.
  *   Tier 2 — Best attached link CAPABILITY brand, qualified by whether it is
  *            actually being reached (quick task 260917-hkf)
  *   Tier 3 — Anything attached (count)
  *   Tier 4 — Nothing connected
  *
  * @param {object[]} devices  Unpacked DeviceEntry objects from the store.
+ * @param {{isIgnored?: function(object): boolean}} [options]  `isIgnored`
+ *   drops an entry from the hint when it returns exactly `true`.
  * @returns {{title: string, subtitle: string}}
  */
-export function deriveTileText(devices) {
+export function deriveTileText(devices, options = {}) {
     // --- Tier 0: an issue outranks every healthy fact ---
     // Before this tier existed, a port charging at 30 W through a limiting
     // cable rendered exactly like a healthy 30 W charge: the warning lived
@@ -252,6 +261,28 @@ export function deriveTileText(devices) {
         else
             subtitle = tier.watts > 0 ? formatWatts(tier.watts) : _('charging');
         return {title: _('USB-C'), subtitle};
+    }
+
+    // --- Hint: devices slower than they can go (quick task 261209-l9j) ---
+    // A device the daemon finds below its own capability because of a hub
+    // on the path, or because only the USB 2 half of a SuperSpeed path
+    // enumerated, used to show up in the popover only. This is information,
+    // never a warning: no color class and no icon (decision 260910-n10), and
+    // a degraded link never gets here because Tier 0 caught it. It sits below
+    // the power tiers and above Tier 2 (inferred, ID-01). The title reuses
+    // "USB" because the Tier 2 brand names the best-ranked device, which
+    // need not be the slow one. Which devices count is link-verdict.js's
+    // decision; this block only maps the count to a string.
+    const slower = countActionableBelowCapability(devices, {isIgnored: options?.isIgnored});
+    if (slower > 0) {
+        return {
+            title: _('USB'),
+            // Translators: Tile subtitle under "USB": how many devices run
+            // below their own capability because of a hub on the path or a
+            // missing SuperSpeed link. %d is the count.
+            subtitle: ngettext('%d device slower than it can go',
+                '%d devices slower than they can go', slower).format(slower),
+        };
     }
 
     // --- Tier 2: Maximum link capability, qualified by what it is reaching ---
