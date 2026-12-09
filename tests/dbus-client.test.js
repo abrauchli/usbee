@@ -935,7 +935,7 @@ print('# a Thunderbolt dock renumbering pairs on vendor and product (KIND-02)');
     const fake = makeScheduler();
     client._schedule = fake.schedule;
     const tb = (id, route) => [id, 'thunderbolt_device', 'connected', 'TB3 Dock', '', '',
-        {identity: v('a{sv}', {vendor_id: v('s', '0x8086'), product: v('s', 'Dock Pro')}),
+        {identity: v('a{sv}', {vendor_id: v('u', 0x8086), product: v('s', 'Dock Pro')}),
             topology: v('a{sv}', {tb_route: v('s', route)})}];
     proxy.pendingLists.shift()([[tb('tb:0-301', '301')]], null);
     await flush();

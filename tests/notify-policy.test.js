@@ -338,17 +338,31 @@ print('# notify-policy — renumber identity key (KIND-02, D-16)');
         identityKey(display) !== identityKey({...display, headline: 'DELL P2419H'}));
 
     const tb = {id: 'tb:0-301', category: 'thunderbolt_device', headline: 'TB3 Dock',
-        sections: {identity: {vendor_id: '0x8086', product: 'Dock Pro'},
+        sections: {identity: {vendor_id: 0x8086, product: 'Dock Pro'},
             topology: {tb_route: '301'}}};
     check('a full Thunderbolt entry has a key', typeof identityKey(tb) === 'string');
     check('Thunderbolt without vendor_id gives null',
         identityKey({...tb, sections: {identity: {product: 'Dock Pro'}}}) === null);
     check('Thunderbolt without product falls back to the headline',
-        identityKey({...tb, sections: {identity: {vendor_id: '0x8086'}}})
+        identityKey({...tb, sections: {identity: {vendor_id: 0x8086}}})
             === identityKey({...tb, headline: 'Other',
-                sections: {identity: {vendor_id: '0x8086', product: 'TB3 Dock'}}}));
+                sections: {identity: {vendor_id: 0x8086, product: 'TB3 Dock'}}}));
+    check('Thunderbolt without product still has a key from the headline',
+        typeof identityKey({...tb, sections: {identity: {vendor_id: 0x8086}}}) === 'string');
+    // The wire carries identity.vendor_id as `u`, which unpacks to a number.
+    check('a numeric vendor_id (the wire type) gives a key',
+        typeof identityKey(tb) === 'string');
+    check('a string vendor_id is still accepted and matches the numeric form',
+        identityKey({...tb, sections: {identity: {vendor_id: '0x8086', product: 'Dock Pro'}}})
+            === identityKey(tb));
+    for (const [name, vendor] of [['zero', 0], ['negative', -1], ['fractional', 1.5],
+        ['NaN', NaN], ['above u32', 0x1_0000_0000], ['boolean', true]]) {
+        check(`a ${name} vendor_id gives null`,
+            identityKey({...tb, sections: {identity: {vendor_id: vendor, product: 'Dock Pro'}}})
+                === null);
+    }
     check('Thunderbolt without product and without headline gives null',
-        identityKey({...tb, headline: '', sections: {identity: {vendor_id: '0x8086'}}})
+        identityKey({...tb, headline: '', sections: {identity: {vendor_id: 0x8086}}})
             === null);
     check('Thunderbolt with product ignores the headline',
         identityKey(tb) === identityKey({...tb, headline: 'Something else'}));

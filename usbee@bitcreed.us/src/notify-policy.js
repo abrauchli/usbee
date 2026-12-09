@@ -353,11 +353,23 @@ export const RENUMBER_CATEGORIES = Object.freeze(new Set([
     'display', 'thunderbolt_device', 'thunderbolt_peer',
 ]));
 
-// A part counts only as a string that is not empty after trimming.
+// A text part counts only as a string that is not empty after trimming.
 function identityPart(value) {
     if (typeof value !== 'string') return null;
     const trimmed = value.trim();
     return trimmed === '' ? null : trimmed;
+}
+
+// A vendor id part. The wire carries `identity.vendor_id` as `u`, which
+// unpacks to a number; a positive u32 is rendered as `0x` plus at least four
+// lowercase hex digits. A string id is still accepted for leniency, and the
+// same `0x` form of a string matches its numeric twin.
+function vendorIdPart(value) {
+    if (Number.isInteger(value))
+        return value > 0 && value <= 0xffffffff
+            ? `0x${value.toString(16).padStart(4, '0')}` : null;
+    const text = identityPart(value);
+    return text === null ? null : text.toLowerCase();
 }
 
 /**
@@ -369,7 +381,8 @@ function identityPart(value) {
  *    monitor serials are never published, so two identical monitors share
  *    a key, which D-16 accepts).
  *  - `thunderbolt_device` / `thunderbolt_peer`: `sections.identity.vendor_id`
- *    and `sections.identity.product`, else the headline.
+ *    (a `u` on the wire, so a number here) and `sections.identity.product`,
+ *    else the headline.
  *
  * Both parts must be present, else null and the toast is shown at once
  * (fail toward showing a toast). The id is never parsed and
@@ -389,7 +402,7 @@ export function identityKey(entry) {
     if (category === 'display') {
         parts = [identityPart(sections.display?.pnp_id), identityPart(entry.headline)];
     } else {
-        parts = [identityPart(sections.identity?.vendor_id),
+        parts = [vendorIdPart(sections.identity?.vendor_id),
             identityPart(sections.identity?.product) ?? identityPart(entry.headline)];
     }
     if (parts.some(p => p === null)) return null;
