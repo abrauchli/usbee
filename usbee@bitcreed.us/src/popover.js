@@ -16,6 +16,7 @@
 //   - section.removeAll() is the FIRST call (Pitfall C: never mutate while iterating).
 
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
@@ -33,9 +34,12 @@ import {countsAsUsbDevice, displayRowParts, gateEntries, groupInsertIndex, group
 import {formatValueForKey, labelForKey, sourceCaption} from './label-table.js';
 import {dataLinkForPort, deriveAltMode, deriveHubInfo, deriveLinkInfo,
     deriveTopologyInfo, formatRate, isBuiltInDevice, maxPdoIndex,
-    resolveHeadline, usbIdRowText, verdictStyleClass} from './link-verdict.js';
+    rateCaptionStyleClass, resolveHeadline, showsRateIgnoreSwitch,
+    usbIdRowText} from './link-verdict.js';
 import {propertyTierFor, shouldRenderProperty, shouldRenderPropertyValue,
     sourceTokenOf} from './property-policy.js';
+import {isDataRateIgnored, markDataRateIgnored, rateIgnoreEntries,
+    rateIgnoreIdentity, withRateIgnore, withoutRateIgnore} from './rate-ignores.js';
 import {cableTrustVerdictText, chargingRowText, dataLinkRowText,
     dataRateCulpritText, displayVerdictText, faultRowText, formatMode,
     networkLinkRowText, trustFlagText, trustStateText}
@@ -231,11 +235,14 @@ function visibleDevices(gated, flags, byId) {
  * @param {{kinds: object, devices: object[], byId: Map<string, object>}}
  *   snapshot  gatedSnapshot() result for the same pass.
  * @param {Map<string, string>} anchors  visibleDevices().anchors.
+ * @param {?Gio.Settings} settings  The extension's GSettings, which the
+ *   per-row "Ignore speed mismatch" switch writes (quick task 261209-l9k).
+ *   It is never part of the row fingerprint.
  * @returns {{showTech: boolean, showHubs: boolean, battery: boolean,
  *   sources: boolean, kinds: object, byId: Map<string, object>,
- *   anchors: Map<string, string>}}
+ *   anchors: Map<string, string>, settings: ?Gio.Settings}}
  */
-function buildRenderContext(store, flags, snapshot, anchors) {
+function buildRenderContext(store, flags, snapshot, anchors, settings) {
     return {
         showTech: flags.showTech,
         showHubs: flags.showHubs,
@@ -245,6 +252,7 @@ function buildRenderContext(store, flags, snapshot, anchors) {
         kinds: snapshot.kinds,
         byId: snapshot.byId,
         anchors: anchors instanceof Map ? anchors : new Map(),
+        settings: settings ?? null,
     };
 }
 
@@ -261,7 +269,10 @@ function buildRenderContext(store, flags, snapshot, anchors) {
  */
 function gatedSnapshot(store) {
     const kinds = kindFlags(name => store.hasFeature(name));
-    const devices = gateEntries(store.devices, kinds);
+    // The ignored devices are marked on this per-pass view, so the filters,
+    // byId, the rows, the header count and the fingerprint all see the same
+    // marker (quick task 261209-l9k D-03). store.devices stays wire data.
+    const devices = markDataRateIgnored(gateEntries(store.devices, kinds), store.rateIgnoreKeys);
     const byId = new Map();
     for (const device of devices) {
         if (typeof device?.id === 'string')
@@ -352,7 +363,8 @@ export function populateDeviceRows(section, store, extension) {
     // submenu (260915-unh D-9) before the teardown.
     clearSection(section);
 
-    const flags = readFilterFlags(extension.getSettings());
+    const settings = extension.getSettings();
+    const flags = readFilterFlags(settings);
     const snapshot = gatedSnapshot(store);
     const {devices, anchors} = visibleDevices(snapshot.devices, flags, snapshot.byId);
 
@@ -384,7 +396,7 @@ export function populateDeviceRows(section, store, extension) {
     }
 
     // Build one accordion row per device and wire the single-open constraint.
-    const ctx = buildRenderContext(store, flags, snapshot, anchors);
+    const ctx = buildRenderContext(store, flags, snapshot, anchors, settings);
     const rows = [];
     for (const device of devices) {
         const row = buildDeviceRow(device, ctx);
@@ -439,7 +451,8 @@ export function populateDeviceRows(section, store, extension) {
  *   header describes is not on screen.
  */
 export function updateDeviceRowsInPlace(section, store, extension) {
-    const flags = readFilterFlags(extension.getSettings());
+    const settings = extension.getSettings();
+    const flags = readFilterFlags(settings);
 
     // Ownership gate (D-7) — before anything else, and before any read of
     // _usbeeRows. The section's live items must be identity-equal, IN ORDER,
@@ -482,7 +495,7 @@ export function updateDeviceRowsInPlace(section, store, extension) {
         return populateDeviceRows(section, store, extension);
     }
 
-    const ctx = buildRenderContext(store, flags, snapshot, anchors);
+    const ctx = buildRenderContext(store, flags, snapshot, anchors, settings);
     const wanted = new Map(devices.map(d => [d.id, d]));
 
     // Remove rows whose device is no longer visible. The order is the
@@ -954,11 +967,17 @@ function applyRowHeader(row, device) {
     // `warning` severity on a data_rate code this build does not know: the
     // severity is the daemon's judgment, so it still warns
     // (src/link-verdict.js, deriveLinkInfo).
-    const verdictClass = verdictStyleClass(link.verdict);
-    if (verdictClass !== '')
-        rateLabel.add_style_class_name(verdictClass);
-    else if (link.isWarning)
-        rateLabel.add_style_class_name('usbee-detail-warning');
+    //
+    // A rate the user ignores is uncolored, amber fallback included
+    // (quick task 261209-l9k D-02); the rate text itself is unchanged.
+    const ignored = isDataRateIgnored(device);
+    const verdictClass = rateCaptionStyleClass(link, ignored);
+    if (!ignored) {
+        if (verdictClass !== '')
+            rateLabel.add_style_class_name(verdictClass);
+        else if (link.isWarning)
+            rateLabel.add_style_class_name('usbee-detail-warning');
+    }
     const idx = bin ? row.get_children().indexOf(bin) : -1;
     if (idx >= 0) {
         row.label.x_expand = true;
@@ -1207,6 +1226,78 @@ function populateDeviceRowMenu(row, device, ctx) {
     buildPropertyLoop(detailBox, device, ctx);
 
     row.menu.addMenuItem(detailItem);
+
+    // Last item of the expanded panel (quick task 261209-l9k D-05).
+    buildRateIgnoreSwitch(row, device, ctx);
+}
+
+/**
+ * Add the "Ignore speed mismatch on this device" switch to the expanded
+ * panel of a device whose rate is below its capability or degraded, or which
+ * is already ignored (link-verdict.js showsRateIgnoreSwitch). Turning it on
+ * writes the device's (identity key, headline) pair to `data-rate-ignores`;
+ * turning it off removes it (quick task 261209-l9k).
+ *
+ * The switch is a USBeeSwitchMenuItem, so a click toggles it without closing
+ * Quick Settings, and it writes from both entry points idempotently, like
+ * buildOptionsSection (D-8). It attaches no settings listener: that would
+ * outlive the row. extension.js applies the key to the store in an idle, and
+ * the store's 'changed' repaints this row in place (D-04).
+ *
+ * A device without a serial number gets a caption under the switch: its key
+ * covers every identical device.
+ *
+ * @param {PopupMenu.PopupSubMenuMenuItem} row
+ * @param {object} device  Per-pass entry, possibly marked.
+ * @param {object} ctx  buildRenderContext() result; `ctx.settings` is
+ *   written.
+ */
+function buildRateIgnoreSwitch(row, device, ctx) {
+    const identity = rateIgnoreIdentity(device);
+    if (identity === null || !showsRateIgnoreSwitch(device) || !ctx?.settings)
+        return;
+    const settings = ctx.settings;
+    const key = identity.key;
+
+    const item = new USBeeSwitchMenuItem(
+        // Translators: switch at the bottom of a device's details. When on,
+        // a device running below its capability is no longer flagged.
+        _('Ignore speed mismatch on this device'),
+        isDataRateIgnored(device));
+
+    const writeIgnore = state => {
+        const entries = rateIgnoreEntries(
+            settings.get_value('data-rate-ignores').deepUnpack());
+        const listed = entries.some(([listedKey]) => listedKey === key);
+        if (state === listed)
+            return;
+        const next = state
+            ? withRateIgnore(entries, key, resolveHeadline(device))
+            : withoutRateIgnore(entries, key);
+        settings.set_value('data-rate-ignores', new GLib.Variant('a(ss)', next));
+    };
+    item.connect('toggled', (_item, state) => writeIgnore(state));
+    // Second entry point, invoked by the USBeeSwitchMenuItem override.
+    item._usbeeOnActivate = writeIgnore;
+    row.menu.addMenuItem(item);
+
+    if (identity.hasSerial)
+        return;
+    const subtitleItem = new PopupMenu.PopupBaseMenuItem({
+        reactive: false,
+        can_focus: false,
+        style_class: 'usbee-switch-subtitle',
+    });
+    const subtitle = new St.Label({
+        // Translators: caption under the "Ignore speed mismatch on this
+        // device" switch, for a device that publishes no serial number.
+        text: _('No serial number, so this applies to every identical device'),
+        x_expand: true,
+    });
+    subtitle.clutter_text.line_wrap = true;
+    subtitle.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+    subtitleItem.add_child(subtitle);
+    row.menu.addMenuItem(subtitleItem);
 }
 
 /**
@@ -1765,6 +1856,10 @@ function buildTrustRow(detailBox, device) {
  *                      stylesheet.css — a test asserts none appears here.
  *   absent/unknown   — say nothing beyond the rate itself, and carry NO
  *                      colour class: the common case.
+ *   ignored          — the user turned on "Ignore speed mismatch on this
+ *                      device" (quick task 261209-l9k): the text is unchanged
+ *                      (Link prose, Capability row, culprit Detail), but no
+ *                      value color and no amber key labels.
  *
  * @param {St.BoxLayout} detailBox
  * @param {object} device
@@ -1773,6 +1868,9 @@ function buildTrustRow(detailBox, device) {
  */
 function buildLinkBlock(detailBox, device, link, ctx) {
     if (link.rateText === '') return;
+
+    // The user ignores this device's speed mismatch (quick task 261209-l9k).
+    const ignored = isDataRateIgnored(device);
 
     // The MEASURED fact, alone. `link.usb_version` is deliberately NOT
     // appended: it is the daemon's canonicalised `bcdUSB`, and its commonest
@@ -1803,7 +1901,7 @@ function buildLinkBlock(detailBox, device, link, ctx) {
 
     const linkRow = buildPropertyRow(_('Link'), valueText, device.category,
         linkCaptioned ? sourceCaptionFor(device, ctx, ['link.speed_mbps']) : null);
-    if (link.isWarning)
+    if (link.isWarning && !ignored)
         linkRow.get_children()[0].add_style_class_name('usbee-detail-warning');
     // The verdict colour takes the VALUE column, leaving the key label's
     // amber above exactly as it was (quick task 260917-i43). The key is the
@@ -1816,7 +1914,7 @@ function buildLinkBlock(detailBox, device, link, ctx) {
     // Pitfall 3). The index is guarded the way the collapsed caption guards
     // _triangleBin: on an unexpected child list the styling is skipped
     // silently rather than throwing inside the compositor.
-    const linkVerdictClass = verdictStyleClass(link.verdict);
+    const linkVerdictClass = rateCaptionStyleClass(link, ignored);
     const linkCells = linkRow.get_children();
     if (linkVerdictClass !== '' && linkCells.length >= 2)
         linkCells[1].add_style_class_name(linkVerdictClass);
@@ -1848,7 +1946,7 @@ function buildLinkBlock(detailBox, device, link, ctx) {
         if (culprit) {
             const culpritRow = buildPropertyRow(
                 _('Detail'), culprit, device.category);
-            if (link.isWarning)
+            if (link.isWarning && !ignored)
                 culpritRow.get_children()[0].add_style_class_name('usbee-detail-warning');
             detailBox.add_child(culpritRow);
         }

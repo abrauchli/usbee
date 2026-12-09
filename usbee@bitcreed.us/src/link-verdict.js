@@ -35,7 +35,7 @@
 // (`topology.peer_port_id`), which firmware gets wrong in the field and
 // which is not a fact about any receptacle.
 
-import {isDataRateIgnored} from './rate-ignores.js';
+import {isDataRateIgnored, rateIgnoreKey} from './rate-ignores.js';
 import {verdictOf} from './wire-unpack.js';
 
 // data_rate codes this build understands (design spec table 4.7). Design
@@ -231,6 +231,28 @@ export function verdictStyleClass(code) {
     if (!KNOWN_VERDICTS.has(code)) return '';
     const suffix = VERDICT_STYLE_SUFFIXES.get(code);
     return suffix ? `usbee-link-${suffix}` : '';
+}
+
+/**
+ * The single answer to "what color is this rate caption", used by both
+ * popover caption sites: the collapsed row's trailing rate and the Link
+ * row's value (quick task 261209-l9k).
+ *
+ * A device the user ignores renders its rate uncolored ('') whatever the
+ * verdict says; otherwise this is verdictStyleClass(link.verdict). It is a
+ * straight selection among verdictStyleClass's literal class names or '',
+ * so no wire value ever reaches a class name (threat T-l9k-06). Quick task
+ * 261209-l9l extends it.
+ *
+ * @param {?object} link  deriveLinkInfo() result; null or undefined gives ''.
+ * @param {boolean} ignored  isDataRateIgnored(device); only a literal true
+ *   counts.
+ * @returns {string}  '' when the caption takes no color.
+ */
+export function rateCaptionStyleClass(link, ignored) {
+    if (ignored === true)
+        return '';
+    return verdictStyleClass(link?.verdict);
 }
 
 /**
@@ -579,12 +601,39 @@ function isNetworkLimit(device) {
  * issue-first sort and the header count, and never reach the tile's Tier 0
  * or a notification, which stay warning-only (design spec 7.1).
  *
- * @param {object} device  Unpacked store entry.
+ *   - A device the user ignores (the per-pass `dataRateIgnored` marker,
+ *     quick task 261209-l9k) has its data_rate warning count as nominal.
+ *     Its hub_power and network notices still qualify.
+ *
+ * @param {object} device  Unpacked store entry, possibly marked.
  * @returns {boolean}
  */
 export function hasLinkIssue(device) {
-    return deriveLinkInfo(device).isWarning || deriveHubInfo(device).overBudget
+    return (deriveLinkInfo(device).isWarning && !isDataRateIgnored(device))
+        || deriveHubInfo(device).overBudget
         || isNetworkLimit(device);
+}
+
+/**
+ * Whether a device's expanded panel carries the "Ignore speed mismatch on
+ * this device" switch (quick task 261209-l9k).
+ *
+ * The device needs an identity key (src/rate-ignores.js: a `usb_device` or
+ * `hub` with integer vendor and product ids), and either a data_rate verdict
+ * of `below_capability` or `degraded`, or the ignore marker. The marker
+ * keeps the switch visible while the ignore is on, even after the verdict
+ * changes or goes away, so the user can always undo it where they set it.
+ *
+ * @param {object} device  Unpacked store entry, possibly marked.
+ * @returns {boolean}
+ */
+export function showsRateIgnoreSwitch(device) {
+    if (rateIgnoreKey(device) === null)
+        return false;
+    if (isDataRateIgnored(device))
+        return true;
+    const code = deriveLinkInfo(device).verdict;
+    return code === 'below_capability' || code === 'degraded';
 }
 
 /**

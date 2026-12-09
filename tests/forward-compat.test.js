@@ -638,11 +638,12 @@ print('# popover.js contains the property dump');
 
     // Quick task 260917-i43 — popover.js RENDERS the verdict colour and
     // DERIVES none of it. The decision stays in the zero-import module that
-    // CI can actually unit-test.
+    // CI can actually unit-test. Since quick task 261209-l9k the shared
+    // helper is rateCaptionStyleClass, which folds in the per-device ignore.
     check('popover.js gets its verdict colour from the shared helper',
-        src.includes('verdictStyleClass('));
-    check('popover.js imports verdictStyleClass from link-verdict.js',
-        /import\s*\{[^}]*verdictStyleClass[^}]*\}\s*from\s*'\.\/link-verdict\.js'/s
+        src.includes('rateCaptionStyleClass('));
+    check('popover.js imports the shared helper rateCaptionStyleClass from link-verdict.js',
+        /import\s*\{[^}]*rateCaptionStyleClass[^}]*\}\s*from\s*'\.\/link-verdict\.js'/s
             .test(src));
     // The palette lives in ONE file. A hex here would be a second source of
     // truth that the cross-file stylesheet guard could not see.
@@ -746,8 +747,10 @@ print('# device-store.js has a Tier-0 issue tier');
     check("device-store.js imports deriveChargingTier from './tile-policy.js'",
         /import\s*\{[^}]*\bderiveChargingTier\b[^}]*\}\s*from\s*'\.\/tile-policy\.js'/
             .test(src));
+    // Quick task 261209-l9k — an ignored device's data_rate warning is
+    // skipped, every other family still counts.
     check('hasIssue is the row-attention predicate over verdicts',
-        /export function hasIssue\(device\)\s*\{\s*return hasWarningVerdict\(device\) \|\| hasLinkIssue\(device\);\s*\}/
+        /export function hasIssue\(device\)\s*\{\s*return hasWarningVerdict\(device, isDataRateIgnored\(device\) \? 'data_rate' : null\) \|\| hasLinkIssue\(device\);\s*\}/
             .test(src));
     // The previous interface generation's charging-diagnostic struct. The
     // name is built from two pieces so this file holds no literal of it.
@@ -928,6 +931,36 @@ print('# the ignore list reaches the tile (261209-l9k)');
     const hint = between(verdict, 'export function isActionableBelowCapability(', '\n}\n');
     check('the l9j hint predicate reads the ignore marker',
         hint.includes('isDataRateIgnored(device)'));
+}
+
+print('# the per-device ignore switch (261209-l9k)');
+{
+    const src = readSource('usbee@bitcreed.us/src/popover.js');
+    check('the switch label goes through gettext',
+        src.includes("_('Ignore speed mismatch on this device')"));
+    check('the serial-less subtitle goes through gettext',
+        src.includes("_('No serial number, so this applies to every identical device')"));
+    check('the switch reuses USBeeSwitchMenuItem',
+        (src.match(/new USBeeSwitchMenuItem\(/g) || []).length >= 2);
+    const menu = between(src, 'function populateDeviceRowMenu(', '\n}\n');
+    check('populateDeviceRowMenu builds the switch',
+        menu.includes('buildRateIgnoreSwitch(row, device, ctx)'));
+    check('popover.js writes data-rate-ignores', src.includes("'data-rate-ignores'"));
+    check('popover.js writes an a(ss) Variant', src.includes("new GLib.Variant('a(ss)'"));
+    check('gatedSnapshot marks the per-pass view',
+        src.includes('markDataRateIgnored(gateEntries(store.devices'));
+    check('both rate captions ask rateCaptionStyleClass(link, ignored)',
+        (src.match(/rateCaptionStyleClass\(link, ignored\)/g) || []).length >= 2);
+    const switchFn = between(src, 'function buildRateIgnoreSwitch(', '\n}\n');
+    check('buildRateIgnoreSwitch is found', switchFn !== '');
+    check('the switch wires both write entry points',
+        switchFn.includes("connect('toggled'") && switchFn.includes('_usbeeOnActivate'));
+
+    const css = readSource('usbee@bitcreed.us/stylesheet.css');
+    const sub = css.indexOf('.usbee-switch-subtitle');
+    check('the stylesheet has .usbee-switch-subtitle', sub >= 0);
+    check('.usbee-switch-subtitle comes before the link-verdict block',
+        sub >= 0 && sub < css.indexOf('.usbee-link-below-capability'));
 }
 
 // --- Summary ----------------------------------------------------------------

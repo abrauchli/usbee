@@ -215,6 +215,24 @@ print('# hasWarningVerdict');
     check('false without sections', hasWarningVerdict({}) === false);
     check('false with a null element',
         hasWarningVerdict({sections: {verdicts: [null]}}) === false);
+
+    // The skip family (quick task 261209-l9k): an ignored device's data_rate
+    // warning is not an issue, but its other warnings still are.
+    const rate = {sections: {verdicts: [{family: 'data_rate', severity: 'warning'}]}};
+    const both = {sections: {verdicts: [{family: 'data_rate', severity: 'warning'},
+        {family: 'charging', severity: 'warning'}]}};
+    const fault = {sections: {verdicts: [{family: 'data_rate', severity: 'warning'},
+        {family: 'fault', severity: 'warning'}]}};
+    check("skipping 'data_rate' ignores a data_rate warning",
+        hasWarningVerdict(rate, 'data_rate') === false);
+    check("skipping 'data_rate' still sees a charging warning",
+        hasWarningVerdict(both, 'data_rate') === true);
+    check("skipping 'data_rate' still sees a fault warning",
+        hasWarningVerdict(fault, 'data_rate') === true);
+    check('no skip family keeps the old behavior', hasWarningVerdict(rate) === true);
+    check('a null skip family skips nothing', hasWarningVerdict(rate, null) === true);
+    check("an empty skip family skips nothing", hasWarningVerdict(rate, '') === true);
+    check('a non-string skip family skips nothing', hasWarningVerdict(rate, 5) === true);
 }
 
 print('# flattenSections');

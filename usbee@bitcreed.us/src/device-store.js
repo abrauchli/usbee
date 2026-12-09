@@ -28,7 +28,7 @@ import {countsAsUsbDevice, entryAllowed, gateEntries, kindFlags, verdictAllowed}
     from './entry-kinds.js';
 import {countActionableBelowCapability, deriveCapabilityTile, formatRate, hasLinkIssue}
     from './link-verdict.js';
-import {markDataRateIgnored} from './rate-ignores.js';
+import {isDataRateIgnored, markDataRateIgnored} from './rate-ignores.js';
 import {applyVerdictTo, moveIdsIn, replaceDeviceIn} from './store-mutations.js';
 import {deriveChargingTier} from './tile-policy.js';
 import {hasWarningVerdict, unpackDeviceEntry} from './wire-unpack.js';
@@ -417,11 +417,16 @@ export function popoverHeaderText(n, issues, usbOnly = true) {
  *     below_capability data rate is informational and never qualifies
  *     (BOS spec section 6).
  *
- * @param {object} device  Unpacked store entry.
+ * For a device the user ignores (the per-pass `dataRateIgnored` marker,
+ * quick task 261209-l9k D-02) the data_rate warning counts as nominal on
+ * both sides, so it gives no border, no issue-first sort and no header
+ * count; a warning of any other family still does.
+ *
+ * @param {object} device  Unpacked store entry, possibly marked.
  * @returns {boolean}
  */
 export function hasIssue(device) {
-    return hasWarningVerdict(device) || hasLinkIssue(device);
+    return hasWarningVerdict(device, isDataRateIgnored(device) ? 'data_rate' : null) || hasLinkIssue(device);
 }
 
 export const DeviceStore = GObject.registerClass({

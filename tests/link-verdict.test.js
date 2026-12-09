@@ -27,8 +27,8 @@ import {
     countActionableBelowCapability, dataLinkForPort, deriveAltMode,
     deriveCapabilityTile, deriveHubInfo, deriveLinkInfo, deriveTopologyInfo,
     formatCapabilityBrand, formatRate, formatUsbId, hasLinkIssue,
-    isActionableBelowCapability, isBuiltInDevice, maxPdoIndex, resolveHeadline,
-    usbIdRowText, verdictStyleClass,
+    isActionableBelowCapability, isBuiltInDevice, maxPdoIndex, rateCaptionStyleClass,
+    resolveHeadline, showsRateIgnoreSwitch, usbIdRowText, verdictStyleClass,
 } from '../usbee@bitcreed.us/src/link-verdict.js';
 import * as linkVerdict from '../usbee@bitcreed.us/src/link-verdict.js';
 
@@ -424,6 +424,87 @@ print('# hasLinkIssue — a data_rate warning, hub_power over_budget or a networ
     check('the network codes in another family are not an issue',
         hasLinkIssue(device({sections: {verdicts: [
             verdict('display', 'usb_link_limits', 'notice', 'unknown')]}})) === false);
+}
+
+// --- The per-device ignore (quick task 261209-l9k) -------------------------
+
+// popover.js gatedSnapshot marks an ignored entry with `dataRateIgnored:
+// true` (src/rate-ignores.js); these spread that marker onto the builders.
+const ignoredCopy = d => ({...d, dataRateIgnored: true});
+// The builders lack a usable identity on some shapes; the switch needs one.
+const withIdentity = (d, identity = {vendor_id: 0x0bda, product_id: 0x8153,
+    serial: 'ABC123'}) => ({...d, sections: {...d.sections,
+    identity: {...d.sections?.identity, ...identity}}});
+
+print('# an ignored data rate is not a link issue');
+{
+    check('a marked degraded device is not a link issue',
+        hasLinkIssue(ignoredCopy(degraded())) === false);
+    check('an unmarked degraded device is still a link issue',
+        hasLinkIssue(degraded()) === true);
+    check('a marked over_budget hub is still a link issue',
+        hasLinkIssue(ignoredCopy(device({
+            category: 'hub',
+            sections: {verdicts: [verdict('hub_power', 'over_budget', 'notice',
+                'device', {budget_ma: 500, committed_ma: 620})]},
+        }))) === true);
+    check('a marked usb_link_limits network adapter is still a link issue',
+        hasLinkIssue(ignoredCopy(device({
+            sections: {link: {speed_mbps: 480},
+                verdicts: [verdict('network', 'usb_link_limits', 'notice', 'hub', {})]},
+        }))) === true);
+    check("a marker of 'true' (string) changes nothing",
+        hasLinkIssue({...degraded(), dataRateIgnored: 'true'}) === true);
+}
+
+print('# rateCaptionStyleClass — one helper for both rate captions');
+{
+    const codes = ['at_capability', 'below_capability', 'degraded', 'future_code', null,
+        undefined, 5];
+    for (const code of codes) {
+        const link = {verdict: code};
+        check(`ignored: '' for ${String(code)}`, rateCaptionStyleClass(link, true) === '');
+        check(`not ignored: verdictStyleClass for ${String(code)}`,
+            rateCaptionStyleClass(link, false) === verdictStyleClass(code));
+    }
+    check('below_capability not ignored is orange',
+        rateCaptionStyleClass(deriveLinkInfo(belowCapability()), false)
+            === 'usbee-link-below-capability');
+    check('degraded not ignored is red',
+        rateCaptionStyleClass(deriveLinkInfo(degraded()), false) === 'usbee-link-degraded');
+    check('only a literal true ignores',
+        rateCaptionStyleClass({verdict: 'degraded'}, 'true') === 'usbee-link-degraded');
+    check('a null link gives \'\' without throwing',
+        !throws(() => rateCaptionStyleClass(null, false))
+        && rateCaptionStyleClass(null, false) === '');
+    check('an undefined link gives \'\' without throwing',
+        !throws(() => rateCaptionStyleClass(undefined, true))
+        && rateCaptionStyleClass(undefined, true) === '');
+}
+
+print('# showsRateIgnoreSwitch');
+{
+    check('below_capability with an identity shows the switch',
+        showsRateIgnoreSwitch(belowCapability()) === true);
+    check('degraded with an identity shows the switch',
+        showsRateIgnoreSwitch(withIdentity(degraded())) === true);
+    check('a marked device now at_capability keeps the switch',
+        showsRateIgnoreSwitch(ignoredCopy(withIdentity(atCapability()))) === true);
+    check('a marked device with no verdict keeps the switch',
+        showsRateIgnoreSwitch(ignoredCopy(noBos())) === true);
+    check('at_capability unmarked shows no switch',
+        showsRateIgnoreSwitch(withIdentity(atCapability())) === false);
+    check('no verdict unmarked shows no switch', showsRateIgnoreSwitch(noBos()) === false);
+    check('degraded without a vendor or product id shows no switch',
+        showsRateIgnoreSwitch(degraded()) === false);
+    check('degraded with only a vendor id shows no switch',
+        showsRateIgnoreSwitch(withIdentity(degraded(), {vendor_id: 1})) === false);
+    check('a typec_port shows no switch',
+        showsRateIgnoreSwitch(withIdentity({...degraded(), category: 'typec_port'}))
+            === false);
+    check('a hub below capability shows the switch',
+        showsRateIgnoreSwitch(hubWithDeadCompanion()) === true);
+    check('null shows no switch', showsRateIgnoreSwitch(null) === false);
 }
 
 // --- isActionableBelowCapability (quick task 261209-l9j) -------------------

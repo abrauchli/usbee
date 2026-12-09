@@ -104,14 +104,19 @@ export function featureSet(raw) {
  * 'notice', 'info', an unknown token and a missing severity all read false.
  *
  * @param {?object} device  An unpacked store entry.
+ * @param {?string} [skipFamily]  When a non-empty string, verdicts of this
+ *   family are not considered. device-store.js hasIssue passes 'data_rate'
+ *   for a device the user ignores (quick task 261209-l9k); anything else
+ *   skips nothing.
  * @returns {boolean}
  */
-export function hasWarningVerdict(device) {
+export function hasWarningVerdict(device, skipFamily = null) {
     const verdicts = device?.sections?.verdicts;
     if (!Array.isArray(verdicts))
         return false;
+    const skip = typeof skipFamily === 'string' && skipFamily !== '' ? skipFamily : null;
     return verdicts.some(v => v !== null && typeof v === 'object'
-        && v.severity === 'warning');
+        && v.severity === 'warning' && (skip === null || v.family !== skip));
 }
 
 /**

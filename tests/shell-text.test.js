@@ -51,7 +51,8 @@ function readSource(relPath) {
 const {
     'verdict-text.js': {faultRowText, verdictNotificationText},
     'label-table.js': {formatValueForKey, labelForKey, sourceCaption},
-    'device-store.js': {DeviceStore, deriveSubtitle, deriveTileText, popoverHeaderText},
+    'device-store.js': {DeviceStore, deriveSubtitle, deriveTileText, hasIssue,
+        popoverHeaderText},
 } = await importWithShellStub(['verdict-text.js', 'label-table.js', 'device-store.js']);
 
 // --- The over-current notification (FLT-01, D-02) ---------------------------
@@ -424,6 +425,23 @@ print('# DeviceStore.setRateIgnores — the ignore set reaches tileText');
     store.setRateIgnores(input);
     input.add('3333:4444');
     check('setRateIgnores copies its input', !store.rateIgnoreKeys.has('3333:4444'));
+}
+
+print('# hasIssue honors the ignore marker');
+{
+    const rateWarn = {family: 'data_rate', code: 'degraded', severity: 'warning',
+        culprit: 'unknown', facts: {}};
+    const chargeWarn = {family: 'charging', code: 'cable_limit', severity: 'warning',
+        facts: {}};
+    const entry = (verdicts, extra = {}) => ({
+        id: 'usb:2-1', category: 'usb_device', status: 'connected', headline: 'Disk',
+        subtitle: '', icon: '', sections: {link: {speed_mbps: 480}, verdicts}, ...extra,
+    });
+    check('a marked degraded device is no issue',
+        hasIssue(entry([rateWarn], {dataRateIgnored: true})) === false);
+    check('a marked degraded device with a charging warning is an issue',
+        hasIssue(entry([rateWarn, chargeWarn], {dataRateIgnored: true})) === true);
+    check('an unmarked degraded device is an issue', hasIssue(entry([rateWarn])) === true);
 }
 
 // --- Summary ----------------------------------------------------------------
