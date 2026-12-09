@@ -550,6 +550,8 @@ print('# VerdictChanged applies in place and reaches the notifier once');
     check('headlineOf resolves through the store',
         ctx?.headlineOf?.('typec:port1') === 'Left port');
     check('headlineOf an unknown id is null', ctx?.headlineOf?.('usb:nope') === null);
+    // Quick task 261209-l9k: a typec_port has no identity key.
+    check('a typec_port context has rateIgnoreKey null', ctx?.rateIgnoreKey === null);
 
     // Not stored, but named by a recent DevicesChanged.
     proxy._emit('DevicesChanged', devicesChanged(7, 'added', 'usb:4',
@@ -566,6 +568,34 @@ print('# VerdictChanged applies in place and reaches the notifier once');
     proxy._emit('VerdictChanged', ['usb:zz', 'data_rate', 'cleared', {}]);
     await flush();
     check('headline falls back to the id', notifier.verdictCalls[2]?.[4]?.headline === 'usb:zz');
+    check('an id the store does not hold has rateIgnoreKey null',
+        notifier.verdictCalls[2]?.[4]?.rateIgnoreKey === null
+        && ctx2?.rateIgnoreKey === null);
+}
+
+print('# VerdictChanged hands the notifier the identity key (261209-l9k)');
+{
+    const store = makeStore();
+    const proxy = makeProxy(':1.3', '0.13.0');
+    const {notifier} = await appeared(proxy, {store});
+    store.devices = [{id: 'usb:5-2', category: 'usb_device', status: 'connected',
+        headline: 'USB LAN', subtitle: '', icon: '',
+        sections: {identity: {vendor_id: 0x0bda, product_id: 0x8153, serial: 'ABC123'},
+            link: {speed_mbps: 480, capable_speed_mbps: 5000}}}];
+
+    proxy._emit('VerdictChanged', ['usb:5-2', 'data_rate', 'raised', {
+        family:   v('s', 'data_rate'),
+        code:     v('s', 'degraded'),
+        severity: v('s', 'warning'),
+        facts:    v('a{sv}', {}),
+    }]);
+    await flush();
+    const ctx = notifier.verdictCalls.at(-1)?.[4];
+    check('the context carries rateIgnoreKey vvvv:pppp:serial',
+        ctx?.rateIgnoreKey === '0bda:8153:ABC123');
+    check('the other context fields are unchanged',
+        ctx?.headline === 'USB LAN' && ctx?.portNumber === null
+        && ctx?.headlineOf?.('usb:5-2') === 'USB LAN');
 }
 
 print('# recent headlines are capped');

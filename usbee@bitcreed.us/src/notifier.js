@@ -22,6 +22,10 @@
 //                           — dismiss notifications the fresh snapshot no
 //                             longer backs with a warning verdict
 //   onDaemonVanished()      — destroy every live notification + clear map
+//   dismissIgnoredRateNotifications()
+//                           — dismiss the data_rate notifications of devices
+//                             data-rate-ignores now lists (quick task
+//                             261209-l9k; extension.js calls it)
 //   dispose()               — destroy source + all notifications
 //
 // Invariants:
@@ -35,8 +39,8 @@
 //     legacy replace-id constructor parameter AND Notification.update();
 //     setting the GObject properties triggers notify::*, which the tray
 //     re-renders. Actions are added once at construction and persist.
-//   - verdict-mutes and device-change-notify-scope are read LIVE on every
-//     event — never cached (RESEARCH §Pitfall G).
+//   - verdict-mutes, data-rate-ignores and device-change-notify-scope are
+//     read LIVE on every event — never cached (RESEARCH §Pitfall G).
 //   - Text comes from src/verdict-text.js (verdicts) or the member headlines
 //     (toasts), and flows ONLY into plain-text title/body properties with
 //     body markup left off. Never Pango markup, never template interpolation
@@ -58,6 +62,9 @@ import {deviceChangeSubject, isNotifiableVerdict, isVerdictMuted,
     runVerdictMuteMigration, shouldToastDeviceChange,
     snapshotKeepsVerdictNotification, verdictMuteEntries,
     withMovedVerdictMuteIds, withVerdictMute} from './notify-policy.js';
+// The per-device speed-mismatch ignore list (quick task 261209-l9k), also
+// zero-import.
+import {isRateIgnoredVerdict, rateIgnoreEntries} from './rate-ignores.js';
 // Every verdict title and body is composed there, under gettext, from the
 // verdict's code and facts. This file never reads the verdict's summary or
 // detail prose itself.
@@ -145,7 +152,9 @@ export class Notifier {
      * @param {object} verdict  Plain JS {family, code, severity, culprit,
      *   summary, detail?, facts, since_generation}.
      * @param {{headline: string, portNumber: ?number,
-     *   headlineOf: function(string): ?string}} context
+     *   headlineOf: function(string): ?string, rateIgnoreKey: ?string}} context
+     *   `rateIgnoreKey` is the device's identity key (src/rate-ignores.js),
+     *   checked against data-rate-ignores.
      */
     onVerdictChanged(id, family, change, verdict, context) {
         if (typeof id !== 'string' || typeof family !== 'string') return;
@@ -162,6 +171,19 @@ export class Notifier {
         const entries = verdictMuteEntries(
             this._settings.get_value('verdict-mutes').deepUnpack());
         if (isVerdictMuted(entries, id, family)) {
+            this._notifications.get(key)?.destroy(
+                MessageTray.NotificationDestroyedReason.SOURCE_CLOSED);
+            return;
+        }
+
+        // A device whose speed mismatch the user ignores raises no data_rate
+        // notification (quick task 261209-l9k D-07). LIVE read, like the
+        // mute list above.
+        const rateKey = typeof context?.rateIgnoreKey === 'string'
+            ? context.rateIgnoreKey : null;
+        const ignores = rateIgnoreEntries(
+            this._settings.get_value('data-rate-ignores').deepUnpack());
+        if (isRateIgnoredVerdict(ignores, family, rateKey)) {
             this._notifications.get(key)?.destroy(
                 MessageTray.NotificationDestroyedReason.SOURCE_CLOSED);
             return;
@@ -198,6 +220,8 @@ export class Notifier {
             family,
             headline: typeof context?.headline === 'string' && context.headline !== ''
                 ? context.headline : id,
+            // For dismissIgnoredRateNotifications().
+            rateIgnoreKey: rateKey,
         };
         this._subjects.set(notification, subject);
 
@@ -367,6 +391,26 @@ export class Notifier {
             n.destroy(MessageTray.NotificationDestroyedReason.SOURCE_CLOSED);
 
         this._notifications.clear();
+    }
+
+    /**
+     * data-rate-ignores changed (extension.js calls this after applying it
+     * to the store): dismiss every live data_rate notification whose device
+     * the list now names, mirroring the mute action's "make it go away now"
+     * (quick task 261209-l9k D-07). Un-ignoring re-raises nothing, mirroring
+     * unmute: the next warning event raises it again.
+     */
+    dismissIgnoredRateNotifications() {
+        // LIVE read — never cache (RESEARCH §Pitfall G).
+        const ignores = rateIgnoreEntries(
+            this._settings.get_value('data-rate-ignores').deepUnpack());
+        // Snapshot first: each destroy handler mutates the map.
+        for (const n of Array.from(this._notifications.values())) {
+            const subject = this._subjects.get(n);
+            if (subject?.family === 'data_rate'
+                && isRateIgnoredVerdict(ignores, subject.family, subject.rateIgnoreKey))
+                n.destroy(MessageTray.NotificationDestroyedReason.SOURCE_CLOSED);
+        }
     }
 
     /**

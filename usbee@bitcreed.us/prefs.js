@@ -13,12 +13,13 @@ import Adw from 'gi://Adw?version=1';
 import {ExtensionPreferences, gettext as _}
     from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-// src/daemon-status.js, src/service-probe.js and src/notify-policy.js are
-// the ONLY src/ modules this file may import, and only because none pulls
-// in a gnome-shell resource URI: daemon-status.js and notify-policy.js
-// import nothing at all (notify-policy.js takes the gettext port label and
-// the GLib.Variant factory from its caller for exactly this reason),
-// service-probe.js imports gi://Gio and gi://GLib and nothing else. This
+// src/daemon-status.js, src/service-probe.js, src/notify-policy.js and
+// src/rate-ignores.js are the ONLY src/ modules this file may import, and
+// only because none pulls in a gnome-shell resource URI: daemon-status.js,
+// notify-policy.js and rate-ignores.js import nothing at all
+// (notify-policy.js takes the gettext port label and the GLib.Variant
+// factory from its caller for exactly this reason), service-probe.js
+// imports gi://Gio and gi://GLib and nothing else. This
 // process cannot resolve resource:///org/gnome/shell/extensions/extension.js,
 // so importing dbus-client.js or empty-state.js (which pull it in for
 // gettext) would fail at load time and leave the preferences window blank.
@@ -28,6 +29,8 @@ import {InstallState, invalidateInstallCache, probeInstallState,
     refreshInstallStateAsync, startDaemonUnit} from './src/service-probe.js';
 import {runVerdictMuteMigration, verdictMuteEntries, withoutVerdictMute}
     from './src/notify-policy.js';
+import {rateIgnoreEntries, rateIgnoreKeyHasSerial, withoutRateIgnore}
+    from './src/rate-ignores.js';
 
 // Daemon bus coordinates — must match src/dbus-client.js. The generation
 // digit lives only on the interface name, not on bus name or object path.
@@ -86,6 +89,11 @@ export default class USBeePreferences extends ExtensionPreferences {
 
         const readMutes = () =>
             verdictMuteEntries(settings.get_value('verdict-mutes').deepUnpack());
+        // The devices whose speed mismatch is ignored (quick task
+        // 261209-l9k), listed after the mutes. rateIgnoreEntries drops any
+        // row that is not two strings with a non-empty key (T-l9k-01).
+        const readIgnores = () =>
+            rateIgnoreEntries(settings.get_value('data-rate-ignores').deepUnpack());
 
         const subtitleFor = family => {
             switch (family) {
@@ -113,11 +121,14 @@ export default class USBeePreferences extends ExtensionPreferences {
             // headline) triple, so a list poisoned out-of-band with
             // `gsettings` cannot blank the preferences window.
             const mutes = readMutes();
+            const ignores = readIgnores();
 
-            if (mutes.length === 0) {
+            if (mutes.length === 0 && ignores.length === 0) {
                 const empty = new Adw.ActionRow({
                     title: _('Nothing muted'),
-                    subtitle: _('Mute a port or device from a notification to see it here'),
+                    // Translators: hint under "Nothing muted" in the
+                    // preferences. It names both ways a row gets here.
+                    subtitle: _("Mute a warning from its notification, or ignore a speed mismatch in a device's details, to see it here"),
                     sensitive: false,  // disabled — UI-SPEC §Component-Inventory pin
                 });
                 notifGroup.add(empty);
@@ -151,16 +162,54 @@ export default class USBeePreferences extends ExtensionPreferences {
                 notifGroup.add(row);
                 mutedRows.push(row);
             }
+
+            for (const [key, name] of ignores) {
+                const row = new Adw.ActionRow({
+                    // The stored name is bus data (the device headline when
+                    // it was ignored): clamp and escape, as for the mutes
+                    // (threat T-l9k-02). The key itself is never rendered.
+                    title: GLib.markup_escape_text(String(name || key).slice(0, 64), -1),
+                    subtitle: rateIgnoreKeyHasSerial(key)
+                        // Translators: subtitle of an ignored device in the
+                        // preferences; its slower-than-capable link is no
+                        // longer flagged.
+                        ? _('Speed mismatch ignored')
+                        // Translators: as above, for a device without a
+                        // serial number, so the ignore covers every device
+                        // of the same model.
+                        : _('Speed mismatch ignored on every identical device'),
+                });
+                const button = new Gtk.Button({
+                    icon_name: 'user-trash-symbolic',
+                    // Translators: tooltip of the remove button on an
+                    // ignored device's row in the preferences.
+                    tooltip_text: _('Stop ignoring this device'),
+                    valign: Gtk.Align.CENTER,
+                    css_classes: ['flat', 'destructive-action'],
+                });
+                button.connect('clicked', () => {
+                    settings.set_value('data-rate-ignores', new GLib.Variant('a(ss)',
+                        withoutRateIgnore(readIgnores(), key)));
+                    // 'changed::data-rate-ignores' fires and rebuildMutedRows re-runs
+                });
+                row.add_suffix(button);
+                row.set_activatable_widget(button);
+                notifGroup.add(row);
+                mutedRows.push(row);
+            }
         };
 
         rebuildMutedRows();
         const mutesChangedId = settings.connect('changed::verdict-mutes', rebuildMutedRows);
+        const ignoresChangedId = settings.connect('changed::data-rate-ignores',
+            rebuildMutedRows);
 
         // Disconnect when the window closes (prefs-process lifecycle).
         // The prefs process owns its own teardown via 'close-request' —
         // it does NOT use the Shell-process signal-registry pattern.
         window.connect('close-request', () => {
             settings.disconnect(mutesChangedId);
+            settings.disconnect(ignoresChangedId);
             return false; // don't prevent close
         });
     }

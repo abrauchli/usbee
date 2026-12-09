@@ -24,8 +24,8 @@ import GLib from 'gi://GLib';
 
 // The version gate lives in src/daemon-status.js — a module with zero
 // imports, so this file keeps importing ONLY gi:// modules plus zero-import
-// modules (that one, src/wire-unpack.js, src/notify-policy.js and
-// src/renumber-coalescer.js).
+// modules (that one, src/wire-unpack.js, src/notify-policy.js,
+// src/rate-ignores.js and src/renumber-coalescer.js).
 // Pulling in device-store.js (which imports the gnome-shell extension
 // resource URI for gettext) would make tests/dbus-client.test.js
 // unloadable under bare-gjs CI.
@@ -36,6 +36,9 @@ import {featureSet, unpackDict} from './wire-unpack.js';
 // KIND-02: the hold window, the coalescible categories, the identity key and
 // the hold-and-pair state machine. Both zero-import.
 import {RENUMBER_CATEGORIES, RENUMBER_HOLD_MS, identityKey} from './notify-policy.js';
+// Quick task 261209-l9k: the identity key the notifier checks against
+// data-rate-ignores. Zero-import.
+import {rateIgnoreKey} from './rate-ignores.js';
 import {RenumberCoalescer} from './renumber-coalescer.js';
 
 // Devices6, the interface usbeehive serves from 0.13.0 on (consumer spec
@@ -633,6 +636,8 @@ export const DBusClient = GObject.registerClass({
             headline: this._headlineOf(id) ?? id,
             portNumber: typeof port === 'number' ? port : null,
             headlineOf: other => this._headlineOf(other),
+            // The identity the notifier checks against data-rate-ignores.
+            rateIgnoreKey: dev ? rateIgnoreKey(dev) : null,
         };
         // The Features gate covers the notifier too (D-02, WR-03): a family
         // or code the running daemon does not list, or a verdict on an

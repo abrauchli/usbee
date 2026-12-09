@@ -963,6 +963,40 @@ print('# the per-device ignore switch (261209-l9k)');
         sub >= 0 && sub < css.indexOf('.usbee-link-below-capability'));
 }
 
+print('# ignored devices stay quiet and are listed in Preferences (261209-l9k)');
+{
+    const notifier = readSource('usbee@bitcreed.us/src/notifier.js');
+    check("notifier.js imports isRateIgnoredVerdict from './rate-ignores.js'",
+        /import\s*\{[^}]*\bisRateIgnoredVerdict\b[^}]*\}\s*from\s*'\.\/rate-ignores\.js'/
+            .test(notifier));
+    const onVerdict = between(notifier, '    onVerdictChanged(', '\n    }\n');
+    check('onVerdictChanged reads data-rate-ignores live',
+        onVerdict.includes("get_value('data-rate-ignores')"));
+    check('onVerdictChanged gates on isRateIgnoredVerdict',
+        onVerdict.includes('isRateIgnoredVerdict('));
+    check('notifier.js defines dismissIgnoredRateNotifications()',
+        notifier.includes('dismissIgnoredRateNotifications() {'));
+
+    const ext = readSource('usbee@bitcreed.us/extension.js');
+    check('extension.js dismisses ignored data-rate notifications after applying',
+        ext.includes('this._notifier?.dismissIgnoredRateNotifications()'));
+
+    const client = readSource('usbee@bitcreed.us/src/dbus-client.js');
+    check('dbus-client.js hands the notifier rateIgnoreKey',
+        client.includes('rateIgnoreKey:'));
+
+    const prefs = readSource('usbee@bitcreed.us/prefs.js');
+    check("prefs.js imports from './src/rate-ignores.js'",
+        prefs.includes("from './src/rate-ignores.js'"));
+    check('prefs.js rebuilds on changed::data-rate-ignores',
+        prefs.includes("'changed::data-rate-ignores'"));
+    check('prefs.js writes an a(ss) Variant', prefs.includes("new GLib.Variant('a(ss)'"));
+    check('prefs.js has the remove tooltip', prefs.includes("_('Stop ignoring this device')"));
+    const close = between(prefs, "'close-request'", '});');
+    check('the close-request handler disconnects at least two ids',
+        (close.match(/\.disconnect\(/g) || []).length >= 2);
+}
+
 // --- Summary ----------------------------------------------------------------
 print('');
 if (failures === 0)

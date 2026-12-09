@@ -78,6 +78,9 @@ export default class USBeeExtension extends Extension {
             if (this._settings) {
                 this._store?.setRateIgnores(rateIgnoreKeySet(
                     this._settings.get_value('data-rate-ignores').deepUnpack()));
+                // A live data_rate notification for a newly ignored device
+                // goes away now, as a mute's does (D-07).
+                this._notifier?.dismissIgnoredRateNotifications();
             }
             return GLib.SOURCE_REMOVE;
         });
