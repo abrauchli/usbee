@@ -16,7 +16,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import * as QuickSettings from 'resource:///org/gnome/shell/ui/quickSettings.js';
-import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
+import {gettext as _, ngettext} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {buildOptionsSection, populateDeviceRows, populateEmptyState,
     populateLoadingState, populateNotInstalledState, populateOutOfDateState,
@@ -149,7 +149,7 @@ class USBeeToggle extends QuickSettings.QuickMenuToggle {
                     this._rowsSection, this._store, this._extension);
                 // null: nothing was repainted, so the header stays as it is.
                 if (result)
-                    this._setHeader(result.count, result.issues);
+                    this._setHeader(result.count, result.issues, result.usbOnly);
             }
         });
         registry.addSignal(store, changedId);
@@ -271,7 +271,7 @@ class USBeeToggle extends QuickSettings.QuickMenuToggle {
                 // showing the device-row branch — so the header describes a
                 // surface that is not on screen and must be left alone.
                 if (result)
-                    this._setHeader(result.count, result.issues);
+                    this._setHeader(result.count, result.issues, result.usbOnly);
             });
             registry.addSignal(this._settings, filterId);
         }
@@ -399,6 +399,7 @@ class USBeeToggle extends QuickSettings.QuickMenuToggle {
         //                   c. INSTALLED       → a Start button
         let n = -1;
         let issues = 0;
+        let usbOnly = true;
         // What this pass actually rendered, for the repaint latch in the store
         // 'changed' handler. Assigned from the same condition the routing
         // switch uses, so the two cannot drift apart.
@@ -429,6 +430,7 @@ class USBeeToggle extends QuickSettings.QuickMenuToggle {
                 this._rowsSection, this._store, this._extension);
             n = result.count;
             issues = result.issues;
+            usbOnly = result.usbOnly;
             break;
         }
         default:
@@ -458,7 +460,7 @@ class USBeeToggle extends QuickSettings.QuickMenuToggle {
         // the loading one leaves it false, so a loaded popover never rebuilds
         // itself on a routine re-snapshot.
         this._renderedLoading = renderedLoading;
-        this._setHeader(n, issues);
+        this._setHeader(n, issues, usbOnly);
     }
 
     /**
@@ -473,10 +475,23 @@ class USBeeToggle extends QuickSettings.QuickMenuToggle {
      *   loading row and every daemon-missing state), which renders the
      *   count-free title rather than claiming a measured zero.
      * @param {number} issues  How many of them carry an issue.
+     * @param {boolean} usbOnly  Whether every rendered row counts as a USB
+     *   device (D-09): "N USB devices" when true, "N devices" when a monitor
+     *   or Thunderbolt entry is listed too.
      */
-    _setHeader(n, issues) {
-        const hdrTitle = n === 1 ? _('1 USB device')
-            : n >= 0 ? _('%d USB devices').format(n) : _('USB devices');
+    _setHeader(n, issues, usbOnly = true) {
+        let hdrTitle;
+        if (n < 0) {
+            hdrTitle = _('USB devices');
+        } else if (usbOnly) {
+            // Translators: popover header; %d is how many USB devices the
+            // list shows.
+            hdrTitle = ngettext('%d USB device', '%d USB devices', n).format(n);
+        } else {
+            // Translators: popover header; %d is how many rows the list
+            // shows, which also include monitors or Thunderbolt docks.
+            hdrTitle = ngettext('%d device', '%d devices', n).format(n);
+        }
         // The header's subtitle slot was always set to ''. It is the free
         // place to say how much is wrong without competing with the device
         // count (quick task 260905-b0s).

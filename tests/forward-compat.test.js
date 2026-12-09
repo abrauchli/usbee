@@ -365,7 +365,10 @@ print('# store changes repaint the open popover in place');
         changed.includes('awaitingFirstSnapshot !== true')
         && changed.includes('!this._renderedLoading'));
     check('the changed handler keeps the header in step',
-        changed.includes('this._setHeader(result.count, result.issues)'));
+        changed.includes('this._setHeader(result.count, result.issues, result.usbOnly)'));
+    check('both in-place header calls pass usbOnly (D-09)',
+        tile.split('this._setHeader(result.count, result.issues, result.usbOnly)').length - 1
+            === 2);
     check('the loading-to-loaded rebuild is kept',
         changed.includes('this._rebuildPopover()'));
     check('tile.js calls the in-place update from two places',

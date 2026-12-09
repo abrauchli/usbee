@@ -246,8 +246,9 @@ export function gateEntries(devices, flags) {
 const NON_USB_CATEGORIES = new Set(['display', 'thunderbolt_device', 'thunderbolt_peer']);
 
 /**
- * Whether an entry counts toward a "USB devices" number: the popover header
- * and the tile's "N devices" under the USB title (WR-05). Monitors and
+ * Whether an entry counts toward a "USB devices" number: the tile's "N
+ * devices" under the USB title (WR-05), and whether the popover header may
+ * say "USB devices" rather than "devices" (D-09). Monitors and
  * Thunderbolt routers are listed but are not USB devices. Every other
  * category counts, as before Phase 7, including one this build does not
  * know; a non-object never counts.

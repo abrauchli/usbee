@@ -1074,21 +1074,49 @@ print('# entry-kinds — countsAsUsbDevice');
     check('a non-object never counts', !countsAsUsbDevice(null) && !countsAsUsbDevice('x'));
 }
 
-print('# structure: "USB devices" counts only USB devices (WR-05)');
+print('# structure: the header counts every listed row (WR-05, D-09)');
 {
     const popover = readSource('usbee@bitcreed.us/src/popover.js');
     const populate = between(popover, 'export function populateDeviceRows(');
     const inPlace = between(popover, 'export function updateDeviceRowsInPlace(');
-    check('populateDeviceRows counts with countsAsUsbDevice',
-        populate.includes('count:  devices.filter(countsAsUsbDevice).length'));
-    check('updateDeviceRowsInPlace counts with countsAsUsbDevice',
-        inPlace.includes('count:  devices.filter(countsAsUsbDevice).length'));
-    check('neither returns the bare list length as the count',
-        !populate.includes('count:  devices.length')
-        && !inPlace.includes('count:  devices.length'));
+    for (const [name, body] of [['populateDeviceRows', populate],
+        ['updateDeviceRowsInPlace', inPlace]]) {
+        check(`${name} counts every listed row: count: devices.length,`,
+            body.includes('count: devices.length,'));
+        check(`${name} returns usbOnly: devices.every(countsAsUsbDevice)`,
+            body.includes('usbOnly: devices.every(countsAsUsbDevice),'));
+        check(`${name} keeps issues: devices.filter(hasIssue).length`,
+            body.includes('issues: devices.filter(hasIssue).length'));
+    }
+    check('the empty path returns {count: 0, usbOnly: true, issues: 0}',
+        populate.includes('{count: 0, usbOnly: true, issues: 0}'));
+    check('popover.js no longer filters the count down to USB devices',
+        !popover.includes('devices.filter(countsAsUsbDevice)'));
+
+    const tileSrc = readSource('usbee@bitcreed.us/src/tile.js');
+    const header = between(tileSrc, '    _setHeader(', '\n    }\n');
+    check('tile.js imports ngettext from the extension resource',
+        tileSrc.includes("import {gettext as _, ngettext} from 'resource:///org/gnome/shell/extensions/extension.js';"));
+    check('_setHeader takes usbOnly', header.includes('_setHeader(n, issues, usbOnly = true)'));
+    check("an all-USB list reads ngettext('%d USB device', '%d USB devices', n)",
+        /usbOnly\)[\s\S]{0,200}ngettext\('%d USB device', '%d USB devices', n\)\.format\(n\)/
+            .test(header));
+    check("a mixed list reads ngettext('%d device', '%d devices', n)",
+        header.includes("ngettext('%d device', '%d devices', n).format(n)"));
+    check("an uncounted list keeps _('USB devices')",
+        /n < 0\)[\s\S]{0,80}_\('USB devices'\)/.test(header));
+    check('no hard-coded singular msgid for one USB device',
+        !tileSrc.includes("_('1 USB device')"));
+    check('the rebuild path passes usbOnly from populateDeviceRows',
+        tileSrc.includes('usbOnly = result.usbOnly;')
+        && tileSrc.includes('this._setHeader(n, issues, usbOnly)'));
+    check('both in-place callers pass result.usbOnly',
+        tileSrc.split('this._setHeader(result.count, result.issues, result.usbOnly)').length - 1
+            === 2);
+
     const store = readSource('usbee@bitcreed.us/src/device-store.js');
     const tile = between(store, 'export function deriveTileText(');
-    check('deriveTileText Tier 3 counts only USB devices',
+    check('deriveTileText Tier 3 still counts only USB devices',
         /const attached = devices\.filter\(d => d\.status !== 'empty'\s*&& countsAsUsbDevice\(d\)\)/
             .test(tile));
 }

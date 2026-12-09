@@ -338,9 +338,10 @@ function detachAccordionHandler(row) {
  * @param {PopupMenuSection} section  The section to populate.
  * @param {DeviceStore} store         Current device snapshot.
  * @param {Extension} extension       USBee extension instance (for GSettings).
- * @returns {{count: number, issues: number}}  Rendered rows that are USB
- *   devices (countsAsUsbDevice), and how many rows carry an issue — the
- *   header subtitle reports the latter.
+ * @returns {{count: number, usbOnly: boolean, issues: number}}  Every
+ *   rendered row, whether all of them count as USB devices
+ *   (countsAsUsbDevice), and how many rows carry an issue — the header
+ *   subtitle reports the latter.
  */
 export function populateDeviceRows(section, store, extension) {
     // Must be first — never mutate while iterating (Pitfall C). clearSection()
@@ -376,7 +377,7 @@ export function populateDeviceRows(section, store, extension) {
         // state.
         section._usbeeRows = [];
         section._usbeeOwnedItems = [placeholder];
-        return {count: 0, issues: 0};
+        return {count: 0, usbOnly: true, issues: 0};
     }
 
     // Build one accordion row per device and wire the single-open constraint.
@@ -400,9 +401,12 @@ export function populateDeviceRows(section, store, extension) {
     section._usbeeRows = rows;
     section._usbeeOwnedItems = rows;
     return {
-        // "USB devices" in the header: monitors and Thunderbolt routers are
-        // listed but are not USB devices (WR-05). Issues count every row.
-        count:  devices.filter(countsAsUsbDevice).length,
+        // D-09: the header counts every listed row; usbOnly says whether all
+        // of them are USB devices, so the header can say "USB devices"
+        // (monitors and Thunderbolt routers are listed but are not USB
+        // devices, WR-05). Issues count every row.
+        count: devices.length,
+        usbOnly: devices.every(countsAsUsbDevice),
         issues: devices.filter(hasIssue).length,
     };
 }
@@ -423,8 +427,9 @@ export function populateDeviceRows(section, store, extension) {
  * @param {PopupMenuSection} section
  * @param {DeviceStore} store
  * @param {Extension} extension
- * @returns {?{count: number, issues: number}}  Visible rows that are USB
- *   devices (countsAsUsbDevice) and how many rows carry an issue — or
+ * @returns {?{count: number, usbOnly: boolean, issues: number}}  Every
+ *   visible row, whether all of them count as USB devices
+ *   (countsAsUsbDevice), and how many rows carry an issue — or
  *   **null**, meaning "the section is not showing the
  *   device-row branch: nothing was read and nothing was changed". A null
  *   tells the caller to leave the header alone, because the surface the
@@ -550,9 +555,12 @@ export function updateDeviceRowsInPlace(section, store, extension) {
     }
 
     return {
-        // "USB devices" in the header: monitors and Thunderbolt routers are
-        // listed but are not USB devices (WR-05). Issues count every row.
-        count:  devices.filter(countsAsUsbDevice).length,
+        // D-09: the header counts every listed row; usbOnly says whether all
+        // of them are USB devices, so the header can say "USB devices"
+        // (monitors and Thunderbolt routers are listed but are not USB
+        // devices, WR-05). Issues count every row.
+        count: devices.length,
+        usbOnly: devices.every(countsAsUsbDevice),
         issues: devices.filter(hasIssue).length,
     };
 }
