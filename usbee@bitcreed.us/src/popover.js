@@ -28,8 +28,8 @@ import {buildEmptyStateItem, buildEmptyStateDetailsItem,
 import {hasIssue, formatVolts, formatAmps, formatWatts} from './device-store.js';
 import {batteryRowParts, nonPdPowerMode, trustedPower} from './charging-policy.js';
 import {iconForDevice} from './device-icon.js';
-import {displayRowParts, gateEntries, kindFlags, networkRowParts}
-    from './entry-kinds.js';
+import {displayRowParts, gateEntries, kindFlags, networkRowParts,
+    thunderboltRowParts} from './entry-kinds.js';
 import {formatValueForKey, labelForKey} from './label-table.js';
 import {dataLinkForPort, deriveAltMode, deriveHubInfo, deriveLinkInfo,
     deriveTopologyInfo, formatRate, isBuiltInDevice, maxPdoIndex,
@@ -997,6 +997,10 @@ function populateDeviceRowMenu(row, device, ctx) {
     // (DSP-01, DSP-03).
     buildDisplayBlock(detailBox, device, ctx);
 
+    // A Thunderbolt router's generation and class, gated on Features
+    // (TB-01). Host maximum, route and depth come from the property loop.
+    buildThunderboltBlock(detailBox, device, ctx);
+
     // Charging rows from the daemon's `charging` verdict — rendered before
     // the property loop so the most actionable info sits at the top. The
     // verdict's severity alone decides the amber (design spec 7.1).
@@ -1244,6 +1248,51 @@ function buildDisplayBlock(detailBox, device, ctx) {
         addRow(_('Display'), verdict.value);
         if (verdict.detail !== null)
             addRow(_('Detail'), verdict.detail);
+    }
+}
+
+/**
+ * The Thunderbolt block of a router or peer (Phase 7, TB-01): one
+ * "Thunderbolt" row with the generation the kernel reports and the speed
+ * class, e.g. "Generation 3, Gen 3 class, 20 Gb/s per lane", each part only
+ * when present and no row with neither.
+ *
+ * Shows only when the daemon lists `thunderbolt` in Features (`ctx.kinds`);
+ * src/entry-kinds.js thunderboltRowParts makes every presence and validity
+ * decision, so a generation of 0 never renders (D-06) and a peer, which
+ * carries no generation, shows the class alone. The wording is the kernel's
+ * generation number and a speed class, never a Thunderbolt marketing name
+ * (D-11). Host maximum, route and depth render through the property loop
+ * with their own labels. Every value reaches St through buildPropertyRow,
+ * as plain `.text`, never markup.
+ *
+ * @param {St.BoxLayout} detailBox
+ * @param {object} device  Gated store entry.
+ * @param {object} ctx  buildRenderContext() result.
+ */
+function buildThunderboltBlock(detailBox, device, ctx) {
+    const parts = thunderboltRowParts(device, ctx.kinds);
+    if (parts === null) return;
+
+    const generation = parts.generation;
+    const classLabel = parts.tbClass === null ? null
+        : formatValueForKey('link.tb_class', parts.tbClass);
+    let value = null;
+    if (generation !== null && classLabel !== null) {
+        // Translators: %d is the Thunderbolt generation number the kernel
+        // reports, %s a speed class, e.g. "Generation 3, Gen 3 class, 20 Gb/s
+        // per lane". Never a product name.
+        value = _('Generation %d, %s').format(generation, classLabel);
+    } else if (generation !== null) {
+        // Translators: %d is the Thunderbolt generation number the kernel
+        // reports, e.g. "Generation 3". Never a product name.
+        value = _('Generation %d').format(generation);
+    } else {
+        value = classLabel;
+    }
+    if (value !== null) {
+        detailBox.add_child(buildPropertyRow(
+            _('Thunderbolt'), value, device.category));
     }
 }
 

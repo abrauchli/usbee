@@ -5,8 +5,9 @@
 // Features name each new kind, section, key and verdict family needs, the
 // one gate that drops whatever the running daemon does not list, and the
 // parts of the rows each new kind renders: a USB network adapter's link
-// (NET-01) and a monitor's connector and modes (DSP-01), over Devices6
-// entries as src/wire-unpack.js leaves them.
+// (NET-01), a monitor's connector and modes (DSP-01) and a Thunderbolt
+// router's generation and class (TB-01), over Devices6 entries as
+// src/wire-unpack.js leaves them.
 //
 // Why a separate module: popover.js, label-table.js and device-store.js
 // import gnome-shell's extension resource for gettext, so they cannot load
@@ -337,5 +338,44 @@ export function displayRowParts(device, flags) {
         liveWidth:      live ? positiveInt(display.live_width_px) : null,
         liveHeight:     live ? positiveInt(display.live_height_px) : null,
         liveRefreshHz:  live ? positive(display.live_refresh_hz) : null,
+    };
+}
+
+// The categories a Thunderbolt row belongs to.
+const THUNDERBOLT_CATEGORIES = ['thunderbolt_device', 'thunderbolt_peer'];
+
+/**
+ * The parts of a Thunderbolt router's or peer's row (TB-01, D-11).
+ *
+ * Every field is null when its key is absent or invalid:
+ * - `generation`: a positive integer (`link.tb_generation`). The daemon
+ *   omits the kernel's 0 and never sends one for a peer (RESEARCH Pitfall
+ *   6), so "Generation 0" can never render.
+ * - `tbClass`: a token (`link.tb_class`), not `unknown`; an unrecognized
+ *   class is kept verbatim
+ * - `hostMaxMbps`: a finite number above 0 (`link.host_max_mbps`, only on
+ *   the router attached to a Type-C port)
+ * - `xdomain`: a boolean (`link.xdomain`, true for a host-to-host peer)
+ *
+ * Never throws.
+ *
+ * @param {*} device  A gated store entry.
+ * @param {*} flags  kindFlags() result.
+ * @returns {?{generation: ?number, tbClass: ?string, hostMaxMbps: ?number,
+ *   xdomain: ?boolean}}  null without the `thunderbolt` flag, for any other
+ *   category, or without a `link` section.
+ */
+export function thunderboltRowParts(device, flags) {
+    if (!isDict(flags) || flags.thunderbolt !== true) return null;
+    if (!isDict(device) || !THUNDERBOLT_CATEGORIES.includes(device.category))
+        return null;
+    const link = device.sections?.link;
+    if (!isDict(link)) return null;
+
+    return {
+        generation:  positiveInt(link.tb_generation),
+        tbClass:     token(link.tb_class),
+        hostMaxMbps: positive(link.host_max_mbps),
+        xdomain:     typeof link.xdomain === 'boolean' ? link.xdomain : null,
     };
 }
