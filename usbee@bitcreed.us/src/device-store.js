@@ -271,11 +271,41 @@ export const DeviceStore = GObject.registerClass({
         // "the daemon answered, and the answer was nothing" — see
         // isAwaitingFirstSnapshot (quick task 260915-ung).
         this._snapshotReceived = false;
+        // The running daemon's Features list (src/wire-unpack.js
+        // featureSet), empty while no daemon is consumed (CHG-01).
+        this._features = new Set();
     }
 
     get devices()        { return this._devices; }
     get daemonState()    { return this._daemonState; }
     get daemonVersion()  { return this._daemonVersion; }
+    get features()       { return this._features; }
+
+    /**
+     * Store the running daemon's feature set. Emits nothing: both callers
+     * follow it with a lifecycle write that emits (setDaemonRunning(true)
+     * from STOPPED when a daemon is consumed, setDaemonRunning(false) on
+     * vanish), so the repaint sees the new set.
+     *
+     * @param {Set<string>} features  Any non-Set value stores an empty set.
+     */
+    setFeatures(features) {
+        this._features = features instanceof Set ? features : new Set();
+    }
+
+    /**
+     * Whether the running daemon lists `name` in its Features property.
+     * Optional UI (the battery block first, then Phases 7-8's network,
+     * display, Thunderbolt and source surfaces) is gated on this, never on
+     * `Version`. An absent or unreadable Features answers false for every
+     * name.
+     *
+     * @param {string} name  A feature token, like 'battery'.
+     * @returns {boolean}
+     */
+    hasFeature(name) {
+        return this._features.has(name);
+    }
 
     /**
      * Derived boolean kept for the many call sites that only care whether

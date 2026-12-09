@@ -31,7 +31,7 @@ import GLib from 'gi://GLib';
 import {DaemonState, IFACE_GENERATION, MIN_USBEEHIVE_VERSION, isVersionAtLeast}
     from './daemon-status.js';
 // The single unpack boundary; zero imports, so bare-gjs loading still holds.
-import {unpackDict} from './wire-unpack.js';
+import {featureSet, unpackDict} from './wire-unpack.js';
 
 // Devices6, the interface usbeehive serves from 0.13.0 on (consumer spec
 // section 9.4; the daemon declares it in ../usbeehive/src/dbus.rs). The
@@ -49,8 +49,10 @@ const INTERFACE_NAME = 'org.usbeehive.Devices6';
 // between this literal and dbus-iface.xml on disk (less the doctype).
 //
 // The Devices6 subset USBee calls (consumer spec section 9.4): ListDevices,
-// GetDevice, Refresh, the Version property the gate reads, and the
-// VerdictChanged / DevicesChanged signals. Refresh stays declared against
+// GetDevice, Refresh, the Version property the gate reads, the Features
+// property (read once per daemon instance for the optional-surface gate,
+// store.hasFeature), and the VerdictChanged / DevicesChanged signals.
+// Refresh stays declared against
 // the planned manual re-snapshot call site — do not strip it as dead code.
 // Diagnose went with the previous interface generation (consumer spec
 // section 2 item 1).
@@ -60,8 +62,8 @@ const INTERFACE_NAME = 'org.usbeehive.Devices6';
 // this dropped only USBee's client-side declaration, so `busctl` and the
 // usbeehive CLI reach it exactly as before. That is what the tier comments
 // in src/property-policy.js still mean by "reachable through the daemon's
-// SnapshotJson". DeviceCount, SchemaVersion, Generation and Features are
-// left out for the same reason: USBee does not read them.
+// SnapshotJson". DeviceCount, SchemaVersion and Generation are left out for
+// the same reason: USBee does not read them.
 const IFACE_XML = `<node>
   <interface name="org.usbeehive.Devices6">
     <method name="ListDevices">
@@ -75,6 +77,9 @@ const IFACE_XML = `<node>
       <arg type="u" direction="out" name="generation"/>
     </method>
     <property name="Version" type="s" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="Features" type="as" access="read">
       <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
     </property>
     <signal name="VerdictChanged">
@@ -135,8 +140,10 @@ export const DBusClient = GObject.registerClass({
         // Bumped on every vanish, so async work begun for one daemon
         // instance cannot act after it left.
         this._lifecycle = 0;
-        // The unique bus name whose Version read is in flight, so a
-        // coincident watch-appeared + owner-notify pair reads it once.
+        // The unique bus name whose owner reads (Version, then Features) are
+        // in flight, so a coincident watch-appeared + owner-notify pair reads
+        // each once. Held until the Features read returns, or until the
+        // Version gate rejects the owner.
         this._versionReadOwner = null;
     }
 
@@ -217,7 +224,10 @@ export const DBusClient = GObject.registerClass({
                 // here. Later owners are gated in _onProxyOwnerAcquired.
                 if (!this._applyVersionGate()) return;
 
-                this._markRunning();
+                // Features is const for the daemon's lifetime and the cache
+                // was loaded by the same constructor, for the same reason as
+                // the cached Version above.
+                this._markRunning(this._proxy.Features);
             });
     }
 
@@ -225,8 +235,15 @@ export const DBusClient = GObject.registerClass({
      * Mark the daemon running and take the first snapshot of this instance.
      * A new daemon instance restarts its Generation at 1, so the held one is
      * forgotten and the fetch is unconditional (D-11).
+     *
+     * The Features gate is stored first, so the first snapshot already
+     * renders with the optional surfaces decided (CHG-01).
+     *
+     * @param {*} features  This instance's `Features` value as read; any
+     *   unreadable or absent value means "no optional surface".
      */
-    _markRunning() {
+    _markRunning(features) {
+        this._store.setFeatures(featureSet(features));
         this._store.setDaemonRunning(true);
         this._heldGeneration = 0;
         this._snapshotImmediate();
@@ -385,64 +402,81 @@ export const DBusClient = GObject.registerClass({
      * Idempotent: reached from both the bus_watch_name "appeared" callback
      * and the proxy's notify::g-name-owner handler, which can fire in either
      * order on a restart. It acts only from STOPPED (every owner change
-     * passes through _onVanished first), and at most one version read runs
-     * per owner, so a coincident pair yields one gate decision, one snapshot
-     * and one 'ready'. (First-ever construction takes the inline path in
-     * _onAppeared's proxy callback, not this method.)
+     * passes through _onVanished first), and the owner reads (Version, then,
+     * once the gate passes, Features) run at most once per owner, so a
+     * coincident pair yields one gate decision, one Features read, one
+     * snapshot and one 'ready'. (First-ever construction takes the inline
+     * path in _onAppeared's proxy callback, not this method.)
      */
     _onProxyOwnerAcquired() {
         if (this._store.daemonState !== DaemonState.STOPPED) return;
         const owner = this._proxy?.gNameOwner ?? null;
         if (owner === null || this._versionReadOwner === owner) return;
         this._versionReadOwner = owner;
-        this._readDaemonVersion(owner, version => {
+        const release = () => {
             if (this._versionReadOwner === owner) this._versionReadOwner = null;
-            // The owner left (or was replaced) while the read was in flight:
-            // the answer is about an instance that is gone. Its successor
-            // runs its own read from its own owner notify.
-            if (this._proxy?.gNameOwner !== owner) return;
-            if (this._store.daemonState !== DaemonState.STOPPED) return;
-            if (!this._applyVersionGate(version)) return;
-            this._markRunning();
+        };
+        // The owner left (or was replaced) while a read was in flight: the
+        // answer is about an instance that is gone. Its successor runs its
+        // own reads from its own owner notify.
+        const stale = () => this._proxy?.gNameOwner !== owner
+            || this._store.daemonState !== DaemonState.STOPPED;
+        this._readDaemonProperty(owner, 'Version', version => {
+            if (stale() || !this._applyVersionGate(version)) {
+                release();
+                return;
+            }
+            // The Features gate is read from the same owner that passed the
+            // Version gate, never from a cache that may predate the owner
+            // change (the CR-01 precedent). The in-flight marker stays set
+            // until this read returns, so a coincident pair still reads once.
+            this._readDaemonProperty(owner, 'Features', features => {
+                release();
+                if (stale()) return;
+                this._markRunning(features);
+            });
         });
     }
 
     /**
-     * Read the `Version` property straight from one daemon instance with an
+     * Read one property straight from one daemon instance with an
      * asynchronous org.freedesktop.DBus.Properties.Get (D-15: never a sync
-     * call on the Shell's main loop), so the decision never rests on a
-     * cached value that may predate the owner change. A failed read passes
-     * undefined, which the gate treats as fail-closed — the same answer a
-     * daemon that does not serve this interface generation gets.
+     * call on the Shell's main loop), so a decision never rests on a cached
+     * value that may predate the owner change. A failed read passes
+     * undefined: the Version gate treats that as fail-closed (the same
+     * answer a daemon that does not serve this interface generation gets),
+     * and featureSet treats it as "no optional surface".
      *
      * The unit-test doubles have no connection; for them the cached property
      * is passed synchronously, which also keeps this path off the bus in
      * bare-gjs CI.
      *
      * @param {string} owner  The unique bus name of the instance to ask.
-     * @param {function(*)} callback  Receives the version, or undefined.
+     * @param {string} name  The Devices6 property, 'Version' or 'Features'.
+     * @param {function(*)} callback  Receives the value, or undefined.
      */
-    _readDaemonVersion(owner, callback) {
+    _readDaemonProperty(owner, name, callback) {
         const conn = this._proxy?.get_connection?.();
         if (!conn) {
-            callback(this._proxy?.Version);
+            callback(this._proxy?.[name]);
             return;
         }
         conn.call(
             owner, OBJECT_PATH,
             'org.freedesktop.DBus.Properties', 'Get',
-            new GLib.Variant('(ss)', [INTERFACE_NAME, 'Version']),
+            new GLib.Variant('(ss)', [INTERFACE_NAME, name]),
             new GLib.VariantType('(v)'),
             Gio.DBusCallFlags.NONE, 2000, null,
             (source, res) => {
-                let version;
+                let value;
                 try {
-                    [version] = source.call_finish(res).recursiveUnpack();
+                    [value] = source.call_finish(res).recursiveUnpack();
                 } catch (_e) {
-                    // Recovery strategy: fail closed through the gate.
-                    version = undefined;
+                    // Recovery strategy: undefined, which every caller
+                    // treats as the safe answer (gate closed, no surface).
+                    value = undefined;
                 }
-                callback(version);
+                callback(value);
             });
     }
 
@@ -457,6 +491,9 @@ export const DBusClient = GObject.registerClass({
         // OUT_OF_DATE forever after that daemon exited — the pill kept
         // reading "Daemon out of date" with nothing on the bus.
         if (this._store.daemonState === DaemonState.STOPPED) return;
+        // The Features list belongs to the instance that left; the next one
+        // publishes its own.
+        this._store.setFeatures(new Set());
         this._store.setDaemonRunning(false);
         this._store.setDevices([]);
         // Forget everything tied to the daemon instance that left: an

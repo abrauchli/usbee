@@ -31,7 +31,7 @@ import GLib from 'gi://GLib';
 import {DBusClient} from '../usbee@bitcreed.us/src/dbus-client.js';
 import {DaemonState, IFACE_GENERATION, isAwaitingFirstSnapshot}
     from '../usbee@bitcreed.us/src/daemon-status.js';
-import {unpackDeviceEntry} from '../usbee@bitcreed.us/src/wire-unpack.js';
+import {featureSet, unpackDeviceEntry} from '../usbee@bitcreed.us/src/wire-unpack.js';
 
 let failures = 0;
 function check(name, cond) {
@@ -134,6 +134,14 @@ function makeStore() {
         replaceDevice(raw) {
             this.calls.push(['replaceDevice', raw]);
         },
+        // Plan 06-01 — the Features gate (RESEARCH Pitfall 5: without these
+        // every real-client test throws).
+        features: new Set(),
+        setFeatures(set) {
+            this.features = set;
+            this.calls.push(['setFeatures', [...set]]);
+        },
+        hasFeature(name) { return this.features.has(name); },
         callsOf(name) { return this.calls.filter(c => c[0] === name); },
     };
 }
@@ -182,13 +190,15 @@ const registry = makeRegistry();
 // never read it (design 8.2 publishes it without PropertiesChanged).
 // connectSignal records handlers by name; _emit(name, args) invokes one as
 // (proxy, sender, args), the shape makeProxyWrapper uses.
-function makeProxy(owner, version, {entries = [], deferred = false} = {}) {
+function makeProxy(owner, version, {entries = [], deferred = false, features} = {}) {
     let nextSignalId = 1;
     const signalHandlers = {};
     const subscribed = [];
     return {
         gNameOwner: owner,
         Version: version,
+        // The cached Features property (Plan 06-01); undefined when absent.
+        Features: features,
         listCalls: 0,
         pendingLists: [],
         getDeviceCalls: [],
@@ -1033,6 +1043,15 @@ print('# a restart into a too-old daemon is gated again (CR-01)');
     check('the downgraded daemon is never snapshotted', proxy.listCalls === 1);
 }
 
+// Index of the Properties.Get call sent to `owner` for property `name`, or -1.
+function readIndex(conn, owner, name) {
+    return conn.calls.findIndex(c => c.name === owner
+        && c.params?.deepUnpack()?.[1] === name);
+}
+
+const asReply = list => new GLib.Variant('(v)', [new GLib.Variant('as', list)]);
+const sReply = s => new GLib.Variant('(v)', [new GLib.Variant('s', s)]);
+
 print('# the owner-acquired gate reads Version from the new owner (CR-01)');
 {
     const store = makeStore();
@@ -1055,7 +1074,12 @@ print('# the owner-acquired gate reads Version from the new owner (CR-01)');
         && JSON.stringify(c?.params?.deepUnpack()) === JSON.stringify(
             [`org.usbeehive.Devices${IFACE_GENERATION}`, 'Version']));
     check('not RUNNING before the reply', store.daemonState === DaemonState.STOPPED);
-    conn.reply(0, new GLib.Variant('(v)', [new GLib.Variant('s', '0.13.2')]));
+    conn.reply(readIndex(conn, ':1.5', 'Version'), sReply('0.13.2'));
+    await flush();
+    // The passing Version read is followed by the Features read (Plan 06-01).
+    const f15 = readIndex(conn, ':1.5', 'Features');
+    check('a passing Version read is followed by a Features read', f15 >= 0);
+    conn.reply(f15, asReply([]));
     await flush();
     check('the read version decides, not the cached one',
         store.daemonState === DaemonState.RUNNING);
@@ -1071,13 +1095,16 @@ print('# the owner-acquired gate reads Version from the new owner (CR-01)');
     proxy.gNameOwner = ':1.7';
     client._onProxyOwnerChanged();
     check('a new owner gets its own read',
-        conn.calls.length === 3 && conn.calls[2].name === ':1.7');
+        readIndex(conn, ':1.6', 'Version') >= 0 && readIndex(conn, ':1.7', 'Version') >= 0);
     store.calls.length = 0;
-    conn.reply(1, new Error('GDBus.Error:org.freedesktop.DBus.Error.NameHasNoOwner'));
+    conn.reply(readIndex(conn, ':1.6', 'Version'),
+        new Error('GDBus.Error:org.freedesktop.DBus.Error.NameHasNoOwner'));
     await flush();
     check('the failed read of a departed owner changes nothing',
         store.daemonState === DaemonState.STOPPED && store.calls.length === 0);
-    conn.reply(2, new GLib.Variant('(v)', [new GLib.Variant('s', '0.13.0')]));
+    conn.reply(readIndex(conn, ':1.7', 'Version'), sReply('0.13.0'));
+    await flush();
+    conn.reply(readIndex(conn, ':1.7', 'Features'), asReply(['battery']));
     await flush();
     check('the live owner is gated on its own read',
         store.daemonState === DaemonState.RUNNING);
@@ -1170,6 +1197,135 @@ print('# a failed refetch gives its generation back (WR-01)');
         client._heldGeneration === 5);
     proxy.pendingLists.shift()([[]], null);
     await flush();
+}
+
+print('# Features gate (CHG-01)');
+{
+    // a. First construction reads the cached Features, before anything renders.
+    const port = ['typec:port0', 'typec_port', 'empty', 'Left port', '', '', {}];
+    const proxy = makeProxy(':1.3', '0.13.0',
+        {entries: [port], features: ['battery', 'typec', 42, '']});
+    const {client, store} = await appeared(proxy);
+    check('a listed battery feature answers hasFeature', store.hasFeature('battery'));
+    check('non-strings and empty names are dropped', store.features.size === 2);
+    const names = store.calls.map(c => c[0]);
+    const featIdx = names.indexOf('setFeatures');
+    check('setFeatures lands before setDaemonRunning(true)',
+        featIdx >= 0 && featIdx < names.indexOf('setDaemonRunning'));
+    check('setFeatures lands before the first setDevices',
+        featIdx < names.indexOf('setDevices'));
+
+    // c. A vanish clears it, before the lifecycle write that repaints.
+    store.calls.length = 0;
+    proxy.gNameOwner = null;
+    client._onProxyOwnerChanged();
+    check('a vanish empties the feature set', store.features.size === 0
+        && !store.hasFeature('battery'));
+    const after = store.calls.map(c => c[0]);
+    check('setFeatures precedes setDaemonRunning(false)',
+        after.indexOf('setFeatures') >= 0
+        && after.indexOf('setFeatures') < after.indexOf('setDaemonRunning'));
+}
+{
+    // b. Absent or wrongly typed Features: RUNNING, empty, nothing thrown.
+    for (const [label, features] of [['absent', undefined], ['a string', 'battery'],
+        ['an object', {}], ['null', null]]) {
+        let threw = false;
+        let store;
+        try {
+            ({store} = await appeared(makeProxy(':1.3', '0.13.0', {features})));
+        } catch (_e) {
+            threw = true;
+        }
+        check(`Features ${label}: RUNNING with an empty set, nothing thrown`,
+            !threw && store?.daemonState === DaemonState.RUNNING
+            && store?.features.size === 0);
+    }
+}
+{
+    // d. The owner path reads Features from the owner that passed the gate.
+    const store = makeStore();
+    const proxy = makeProxy(':1.3', '0.13.0', {features: ['stale-cache']});
+    const {client} = await appeared(proxy, {store});
+    const conn = makeConnection();
+    proxy.get_connection = () => conn;
+    const restartTo = owner => {
+        proxy.gNameOwner = null;
+        client._onProxyOwnerChanged();
+        proxy.gNameOwner = owner;
+        client._onAppeared();
+        client._onProxyOwnerChanged();
+    };
+
+    restartTo(':1.20');
+    conn.reply(readIndex(conn, ':1.20', 'Version'), sReply('0.13.0'));
+    await flush();
+    check('exactly one further Get goes to the same owner naming Features',
+        conn.calls.length === 2 && readIndex(conn, ':1.20', 'Features') === 1);
+    check('still STOPPED before the Features reply',
+        store.daemonState === DaemonState.STOPPED);
+    conn.reply(1, asReply(['battery']));
+    await flush();
+    check('the Features reply gives RUNNING with battery',
+        store.daemonState === DaemonState.RUNNING && store.hasFeature('battery')
+        && !store.hasFeature('stale-cache'));
+    check('one snapshot for the owner', proxy.listCalls === 2);
+
+    restartTo(':1.21');
+    conn.reply(readIndex(conn, ':1.21', 'Version'), sReply('0.13.0'));
+    await flush();
+    conn.reply(readIndex(conn, ':1.21', 'Features'),
+        new Error('GDBus.Error:org.freedesktop.DBus.Error.UnknownProperty'));
+    await flush();
+    check('a failed Features read gives RUNNING with an empty set',
+        store.daemonState === DaemonState.RUNNING && store.features.size === 0);
+
+    restartTo(':1.22');
+    conn.reply(readIndex(conn, ':1.22', 'Version'), sReply('0.13.0'));
+    await flush();
+    proxy.gNameOwner = null;
+    client._onProxyOwnerChanged();
+    store.calls.length = 0;
+    conn.reply(readIndex(conn, ':1.22', 'Features'), asReply(['battery']));
+    await flush();
+    check("a departed owner's Features reply is dropped",
+        store.daemonState === DaemonState.STOPPED && store.calls.length === 0
+        && store.features.size === 0);
+
+    // e. A Version below the floor issues no Features read.
+    const before = conn.calls.length;
+    proxy.gNameOwner = ':1.23';
+    client._onProxyOwnerChanged();
+    conn.reply(readIndex(conn, ':1.23', 'Version'), sReply('0.12.1'));
+    await flush();
+    check('a rejected Version issues no Features read',
+        conn.calls.length === before + 1 && readIndex(conn, ':1.23', 'Features') === -1
+        && store.daemonState === DaemonState.OUT_OF_DATE);
+}
+
+print('# featureSet normalizes the Features list');
+{
+    for (const [label, raw] of [['null', null], ['undefined', undefined],
+        ['a string', 'battery'], ['an object', {battery: true}]]) {
+        const set = featureSet(raw);
+        check(`${label} gives an empty Set`, set instanceof Set && set.size === 0);
+    }
+    const mixed = featureSet(['battery', 7, '', null, 'drm', {}]);
+    check('non-strings and empty strings are dropped',
+        mixed.size === 2 && mixed.has('battery') && mixed.has('drm'));
+    const wire = featureSet(new GLib.Variant('as', ['battery', 'drm']).recursiveUnpack());
+    check('an unpacked as gives exactly its members',
+        wire.size === 2 && wire.has('battery') && wire.has('drm'));
+}
+
+print('# both XML copies declare the Features property');
+{
+    const element = '<property name="Features" type="as" access="read">';
+    const src = readSource('usbee@bitcreed.us/src/dbus-client.js');
+    const literal = src.split('const IFACE_XML = `')[1]?.split('`;')[0] ?? '';
+    check('IFACE_XML declares Features', literal.includes(element));
+    check('dbus-iface.xml declares Features',
+        readSource('usbee@bitcreed.us/dbus-iface.xml').includes(element));
 }
 
 // --- Summary ----------------------------------------------------------------

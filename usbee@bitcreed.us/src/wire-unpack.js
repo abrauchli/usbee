@@ -79,6 +79,27 @@ export function verdictOf(device, family) {
 }
 
 /**
+ * Normalize the daemon's `Features` property (`as`, const per daemon
+ * lifetime) into the set of feature names optional surfaces are gated on.
+ * Absent or unreadable Features means "no optional surface": any non-array
+ * value gives an empty set, never an error.
+ *
+ * @param {*} raw  The property value as read: an array of strings when the
+ *   daemon published it, else anything (null, undefined, a wrong type).
+ * @returns {Set<string>}  A new Set of every non-empty string element.
+ */
+export function featureSet(raw) {
+    const out = new Set();
+    if (!Array.isArray(raw))
+        return out;
+    for (const name of raw) {
+        if (typeof name === 'string' && name !== '')
+            out.add(name);
+    }
+    return out;
+}
+
+/**
  * Whether any verdict on the device carries the severity token 'warning'.
  * 'notice', 'info', an unknown token and a missing severity all read false.
  *
