@@ -50,5 +50,13 @@
     "enabled": false
   },
   "mode": "yolo",
-  "granularity": "coarse"
+  "granularity": "coarse",
+  "models": {
+    "planning": "opus",
+    "discuss": "opus",
+    "research": "opus",
+    "execution": "opus",
+    "verification": "opus",
+    "completion": "opus"
+  }
 }
