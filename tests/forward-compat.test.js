@@ -837,7 +837,7 @@ print('# popover.js captions the dedicated rows (SRC-01, D-07)');
     check('populateDeviceRowMenu passes ctx to buildPdoListBlock',
         menu.includes('buildPdoListBlock(detailBox, device, ctx)'));
     check('the non-PD Power mode row stays uncaptioned (typec.*)',
-        /formatValueForKey\('typec\.power_op_mode', nonPdMode\),\s*device\.category\)\);/
+        /formatValueForKey\('typec\.power_op_mode', nonPdMode\)\)\);/
             .test(menu));
     check('buildPdoListBlock takes ctx',
         src.includes('function buildPdoListBlock(detailBox, device, ctx)'));

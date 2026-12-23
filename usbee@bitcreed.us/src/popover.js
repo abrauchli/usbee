@@ -1070,7 +1070,7 @@ function populateDeviceRowMenu(row, device, ctx) {
     // Subtitle row (when non-empty) — key: 'Summary'.
     if (device.subtitle) {
         detailBox.add_child(buildPropertyRow(
-            _('Summary'), device.subtitle, device.category));
+            _('Summary'), device.subtitle));
     }
 
     // Where the entry sits in the tree (consumer spec sections 6 and 7).
@@ -1092,7 +1092,7 @@ function populateDeviceRowMenu(row, device, ctx) {
         // e.g. "1d6b:0003". Matches the wording `lsusb` prints ("ID
         // 1d6b:0003"), which is where a user meets the term elsewhere.
         detailBox.add_child(buildPropertyRow(
-            _('USB ID'), usbIdText, device.category));
+            _('USB ID'), usbIdText));
     }
 
     // Link speed + data_rate verdict (quick task 260905-b0s §D-1/D-3/D-4).
@@ -1115,13 +1115,13 @@ function populateDeviceRowMenu(row, device, ctx) {
     const charging = chargingRowText(verdictOf(device, 'charging'));
     if (charging !== null) {
         const chargingRow = buildPropertyRow(
-            charging.key, charging.value, device.category);
+            charging.key, charging.value);
         if (charging.isWarning)
             chargingRow.get_children()[0].add_style_class_name('usbee-detail-warning');
         detailBox.add_child(chargingRow);
         if (charging.detail) {
             const detailRow = buildPropertyRow(
-                _('Detail'), charging.detail, device.category);
+                _('Detail'), charging.detail);
             if (charging.isWarning)
                 detailRow.get_children()[0].add_style_class_name('usbee-detail-warning');
             detailBox.add_child(detailRow);
@@ -1135,7 +1135,7 @@ function populateDeviceRowMenu(row, device, ctx) {
     const fault = faultRowText(verdictOf(device, 'fault'),
         sections.kernel?.over_current_count);
     if (fault !== null) {
-        const faultRow = buildPropertyRow(fault.key, fault.value, device.category,
+        const faultRow = buildPropertyRow(fault.key, fault.value,
             fault.captionKeys === null ? null
                 : sourceCaptionFor(device, ctx, fault.captionKeys));
         faultRow.get_children()[0].add_style_class_name('usbee-detail-warning');
@@ -1156,7 +1156,7 @@ function populateDeviceRowMenu(row, device, ctx) {
         : dataLinkRowText(verdictOf(device, 'data_link'));
     if (dataLink !== null) {
         detailBox.add_child(buildPropertyRow(
-            dataLink.key, dataLink.value, device.category));
+            dataLink.key, dataLink.value));
     }
 
     // Cable trust row (CONTEXT 260526-dmj §B; TB-03), from `trust.state`,
@@ -1172,8 +1172,7 @@ function populateDeviceRowMenu(row, device, ctx) {
         // typec.pd_revision on such a port.
         detailBox.add_child(buildPropertyRow(
             labelForKey('typec.power_op_mode'),
-            formatValueForKey('typec.power_op_mode', nonPdMode),
-            device.category));
+            formatValueForKey('typec.power_op_mode', nonPdMode)));
     } else if (typeof power.contract_mv === 'number'
         && typeof power.requested_ma === 'number') {
         // The negotiated PD contract, composed from two keys into one row,
@@ -1184,7 +1183,6 @@ function populateDeviceRowMenu(row, device, ctx) {
             // "20 V @ 3 A".
             _('%s @ %s').format(formatVolts(power.contract_mv),
                 formatAmps(power.requested_ma)),
-            device.category,
             // "negotiated" against the charger's and the cable's claims is
             // the point of the caption (SRC-01).
             sourceCaptionFor(device, ctx, ['power.contract_mv', 'power.requested_ma'])));
@@ -1211,7 +1209,7 @@ function populateDeviceRowMenu(row, device, ctx) {
         && device.status !== 'empty'
         && identity.driver === undefined) {
         const driverRow = buildPropertyRow(
-            _('Driver'), _('not bound'), device.category);
+            _('Driver'), _('not bound'));
         driverRow.add_style_class_name('usbee-detail-driver-missing');
         detailBox.add_child(driverRow);
     }
@@ -1222,7 +1220,7 @@ function populateDeviceRowMenu(row, device, ctx) {
     if (typeof identity.device_subclass === 'string'
         && identity.device_subclass !== '') {
         detailBox.add_child(buildPropertyRow(
-            _('Subclass'), identity.device_subclass, device.category));
+            _('Subclass'), identity.device_subclass));
     }
 
     buildPropertyLoop(detailBox, device, ctx);
@@ -1368,10 +1366,10 @@ function buildNetworkBlock(detailBox, device, ctx) {
     if (value !== null) {
         detailBox.add_child(buildPropertyRow(
             // Translators: row label for a USB network adapter's own link.
-            _('Ethernet'), value, device.category, caption));
+            _('Ethernet'), value, caption));
         if (detail !== null) {
             detailBox.add_child(buildPropertyRow(
-                _('Detail'), detail, device.category));
+                _('Detail'), detail));
         }
     }
 
@@ -1398,7 +1396,7 @@ function buildNetworkBlock(detailBox, device, ctx) {
             errorKeys.push('network.tx_errors_count');
         detailBox.add_child(buildPropertyRow(
             // Translators: row label for a network adapter's error counters.
-            _('Errors'), errors, device.category,
+            _('Errors'), errors,
             sourceCaptionFor(device, ctx, errorKeys)));
     }
 }
@@ -1429,7 +1427,7 @@ function buildDisplayBlock(detailBox, device, ctx) {
     // (SRC-01); rows built from no labeled key pass none.
     const addRow = (key, value, keys = null) => {
         if (typeof value === 'string' && value !== '') {
-            detailBox.add_child(buildPropertyRow(key, value, device.category,
+            detailBox.add_child(buildPropertyRow(key, value,
                 keys === null ? null : sourceCaptionFor(device, ctx, keys)));
         }
     };
@@ -1515,7 +1513,7 @@ function buildThunderboltBlock(detailBox, device, ctx) {
     }
     if (value !== null) {
         detailBox.add_child(buildPropertyRow(
-            _('Thunderbolt'), value, device.category));
+            _('Thunderbolt'), value));
     }
 }
 
@@ -1562,7 +1560,7 @@ function buildBatteryBlock(detailBox, device, ctx) {
         // Captioned from the capacity alone: a status-only summary renders
         // no capacity, so it gets no caption (RESEARCH Pitfall 7).
         detailBox.add_child(buildPropertyRow(
-            labelForKey('battery.capacity_pct'), summary, device.category,
+            labelForKey('battery.capacity_pct'), summary,
             parts.capacityPct === null
                 ? null : sourceCaptionFor(device, ctx, ['battery.capacity_pct'])));
     }
@@ -1590,20 +1588,18 @@ function buildBatteryBlock(detailBox, device, ctx) {
             thresholdKeys.push('battery.charge_start_threshold_pct');
         detailBox.add_child(buildPropertyRow(
             labelForKey('battery.charge_end_threshold_pct'), thresholds,
-            device.category, sourceCaptionFor(device, ctx, thresholdKeys)));
+            sourceCaptionFor(device, ctx, thresholdKeys)));
     }
 
     if (parts.behaviour !== null) {
         detailBox.add_child(buildPropertyRow(
             labelForKey('battery.charge_behaviour'),
-            formatValueForKey('battery.charge_behaviour', parts.behaviour),
-            device.category));
+            formatValueForKey('battery.charge_behaviour', parts.behaviour)));
     }
     if (parts.chargeType !== null) {
         detailBox.add_child(buildPropertyRow(
             labelForKey('battery.charge_type'),
-            formatValueForKey('battery.charge_type', parts.chargeType),
-            device.category));
+            formatValueForKey('battery.charge_type', parts.chargeType)));
     }
     if (parts.acOnline !== null) {
         detailBox.add_child(buildPropertyRow(
@@ -1611,8 +1607,7 @@ function buildBatteryBlock(detailBox, device, ctx) {
             // Translators: AC power row value, the mains adapter is plugged in.
             parts.acOnline ? _('connected')
                 // Translators: AC power row value, no mains adapter.
-                : _('not connected'),
-            device.category));
+                : _('not connected')));
     }
 }
 
@@ -1651,7 +1646,7 @@ function buildTopologyCaptions(detailBox, device, ctx) {
             : _('Connected through %d hubs').format(topo.hubDepthExternal);
         detailBox.add_child(buildPropertyRow(
             // Translators: row label for where a device sits in the USB tree.
-            _('Path'), depthText, device.category));
+            _('Path'), depthText));
     }
 
     // A Thunderbolt entry carries no `via`: it is captioned with the row it
@@ -1670,8 +1665,7 @@ function buildTopologyCaptions(detailBox, device, ctx) {
             _('Path'),
             // Translators: %s is the name of the dock, Thunderbolt router or
             // USB-C port this device's USB tree is connected through.
-            _('Through: %s').format(throughHeadline),
-            device.category));
+            _('Through: %s').format(throughHeadline)));
     }
 }
 
@@ -1754,7 +1748,7 @@ function buildPropertyLoop(detailBox, device, ctx) {
     for (const [key, value] of pairs) {
         if (propertyTierFor(key, value) === 'tech') continue;
         detailBox.add_child(buildPropertyRow(
-            labelForKey(key), formatValueForKey(key, value), device.category,
+            labelForKey(key), formatValueForKey(key, value),
             sourceCaptionFor(device, ctx, key)));
     }
 
@@ -1763,12 +1757,12 @@ function buildPropertyLoop(detailBox, device, ctx) {
     if (technical.length === 0) return;
 
     // A thin separator above the first technical row.
-    const sep = buildPropertyRow(_('Technical details'), '', device.category);
+    const sep = buildPropertyRow(_('Technical details'), '');
     sep.add_style_class_name('usbee-detail-separator');
     detailBox.add_child(sep);
     for (const [key, value] of technical) {
         detailBox.add_child(buildPropertyRow(
-            labelForKey(key), formatValueForKey(key, value), device.category,
+            labelForKey(key), formatValueForKey(key, value),
             sourceCaptionFor(device, ctx, key)));
     }
 }
@@ -1822,7 +1816,7 @@ function buildTrustRow(detailBox, device) {
     if (trustValue === null) return;
 
     const trustRow = buildPropertyRow(
-        _('Cable trust'), trustValue, device.category);
+        _('Cable trust'), trustValue);
     const isWarning = epr || trust?.state === 'warned'
         || included.some(i => i.flag.severity === 'warning');
     if (isWarning)
@@ -1901,7 +1895,7 @@ function buildLinkBlock(detailBox, device, link, ctx) {
             linkCaptioned = false;
     }
 
-    const linkRow = buildPropertyRow(_('Link'), valueText, device.category,
+    const linkRow = buildPropertyRow(_('Link'), valueText,
         linkCaptioned ? sourceCaptionFor(device, ctx, ['link.speed_mbps']) : null);
     if (link.isWarning && !ignored)
         linkRow.get_children()[0].add_style_class_name('usbee-detail-warning');
@@ -1931,7 +1925,7 @@ function buildLinkBlock(detailBox, device, link, ctx) {
             // Translators: row label for the speed the device's own
             // descriptor says it supports, as opposed to the speed it
             // actually negotiated on the "Link" row above.
-            _('Capability'), link.capableText, device.category,
+            _('Capability'), link.capableText,
             sourceCaptionFor(device, ctx, ['link.capable_speed_mbps'])));
     }
 
@@ -1947,7 +1941,7 @@ function buildLinkBlock(detailBox, device, link, ctx) {
         const culprit = dataRateCulpritText(link.dataRate, headlineResolver(ctx));
         if (culprit) {
             const culpritRow = buildPropertyRow(
-                _('Detail'), culprit, device.category);
+                _('Detail'), culprit);
             if (link.isWarning && !ignored)
                 culpritRow.get_children()[0].add_style_class_name('usbee-detail-warning');
             detailBox.add_child(culpritRow);
@@ -1977,8 +1971,7 @@ function buildHubBlock(detailBox, device) {
         detailBox.add_child(buildPropertyRow(
             _('Ports'),
             // Translators: %1$d hub ports occupied, %2$d ports in total.
-            _('%d of %d in use').format(hub.portsUsed, hub.portsTotal),
-            device.category));
+            _('%d of %d in use').format(hub.portsUsed, hub.portsTotal)));
     }
 
     if (hub.committedMa !== null) {
@@ -1989,7 +1982,7 @@ function buildHubBlock(detailBox, device) {
             ? _('%d of %d mA committed').format(hub.committedMa, hub.budgetMa)
             : _('%d mA committed').format(hub.committedMa);
         const powerRow = buildPropertyRow(
-            _('Bus power'), valueText, device.category);
+            _('Bus power'), valueText);
         // The daemon's `hub_power` verdict is `over_budget` (a notice).
         if (hub.overBudget)
             powerRow.get_children()[0].add_style_class_name('usbee-detail-warning');
@@ -2040,8 +2033,7 @@ function buildAltModeBlock(detailBox, device) {
         // condition only — PD needs a capable port AND a capable cable, and
         // on a machine with no PD controller there is nothing the reader can
         // swap. Must not become "use a USB-C port and cable that support…".
-        _('Alt mode did not start — this connection does not provide USB Power Delivery, which needs both a port and a cable that support it'),
-        device.category);
+        _('Alt mode did not start — this connection does not provide USB Power Delivery, which needs both a port and a cable that support it'));
     altRow.get_children()[0].add_style_class_name('usbee-detail-warning');
     detailBox.add_child(altRow);
 }
@@ -2138,7 +2130,7 @@ function buildPdoListBlock(detailBox, device, ctx) {
     if (pdos.length === 0) return;
 
     detailBox.add_child(buildPropertyRow(
-        _('Charger PDOs'), '', device.category,
+        _('Charger PDOs'), '',
         sourceCaptionFor(device, ctx, ['power.pdos'])));
 
     // Derived client-side from `power.pdos[].power_mw`. null when the list
@@ -2180,7 +2172,7 @@ function buildPdoListBlock(detailBox, device, ctx) {
             keyText = _('%s (max)').format(keyText);
         }
 
-        const pdoRow = buildPropertyRow(keyText, valueText, device.category);
+        const pdoRow = buildPropertyRow(keyText, valueText);
         if (isActive)
             pdoRow.add_style_class_name('usbee-pdo-active');
         if (isMax)
@@ -2218,11 +2210,10 @@ function buildPdoListBlock(detailBox, device, ctx) {
  *
  * @param {string} key    Translated left-column label (e.g. 'Speed').
  * @param {string} value  Raw daemon string — rendered via .text, never markup.
- * @param {string} _category  Device category (unused here; passed for forward use).
  * @param {?string} [caption]  Translated source caption from sourceCaptionFor().
  * @returns {St.BoxLayout}
  */
-function buildPropertyRow(key, value, _category, caption = null) {
+function buildPropertyRow(key, value, caption = null) {
     // WR-06: St.BoxLayout defaults to horizontal (vertical: false). The
     // .usbee-detail-row style_class gives the inter-column spacing instead of
     // a generic descendant selector on StBoxLayout.

@@ -387,18 +387,6 @@ export function sourceTokenOf(sources, keys, enabled) {
 }
 
 /**
- * True when the key only ever appears under "Show technical details" —
- * used to place the one-off "Technical details" separator above the first
- * such row so the panel reads as two tiers rather than one long list.
- *
- * @param {string} key
- * @returns {boolean}
- */
-export function isTechnicalKey(key) {
-    return propertyTier(key) === 'tech';
-}
-
-/**
  * Turn any typed section value into a string, so nothing but a string ever
  * reaches `St.Label.text` (RESEARCH Pitfall 4). This is the type dispatch
  * behind label-table.js `formatValueForKey`; it lives here, import-free,

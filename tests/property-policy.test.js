@@ -23,7 +23,7 @@ import GLib from 'gi://GLib';
 
 import {
     DEDICATED_KEYS, GATED_KEYS, HIDDEN_KEYS, KNOWN_KEYS, SOURCE_TOKENS, TRUE_ONLY_KEYS,
-    ZERO_IS_TECH_KEYS, formatTypedValue, isTechnicalKey, propertyTier,
+    ZERO_IS_TECH_KEYS, formatTypedValue, propertyTier,
     propertyTierFor, shouldRenderProperty, shouldRenderPropertyValue, sourceTokenOf,
 } from '../usbee@bitcreed.us/src/property-policy.js';
 
@@ -105,9 +105,8 @@ print('# property-policy — unknown keys are contained, never dropped');
         check(`${key} is in DEDICATED_KEYS and never a bare row`,
             DEDICATED_KEYS.has(key) && shouldRenderProperty(key, true) === false);
     }
-    // The separator hook must fire for unknown keys too.
-    check('isTechnicalKey covers unknown keys', isTechnicalKey('nope.not_known'));
-    check('isTechnicalKey excludes glanceable keys', !isTechnicalKey('identity.mount'));
+    check('an unknown key is technical', propertyTier('nope.not_known') === 'tech');
+    check('a glanceable key is not', propertyTier('identity.mount') !== 'tech');
     // Sanity on the tier sets themselves.
     check('every hidden key is also a known key',
         [...HIDDEN_KEYS].every(k => KNOWN_KEYS.has(k)));
@@ -199,8 +198,6 @@ print('# property-policy and label-table stay in step');
     check('label-table.js source is readable', src.length > 0);
     const labelled = new Set(
         [...src.matchAll(/\['([a-z0-9_.]+)',\s*\(\)\s*=>/g)].map(m => m[1]));
-    check('label-table.js exports LABELLED_KEYS',
-        src.includes('export const LABELLED_KEYS'));
     const renderable = [...KNOWN_KEYS].filter(
         k => propertyTier(k) === 'tech' || propertyTier(k) === 'default');
     const unlabelled = renderable.filter(k => !labelled.has(k));
@@ -340,8 +337,6 @@ print('# kernel.over_current_count (FLT-02)');
         loop.includes('shouldRenderProperty(key, ctx.showTech)'));
     check('the technical list filters on the per-pair tier',
         loop.includes("([key, value]) => propertyTierFor(key, value) === 'tech'"));
-    check('popover.js no longer uses the key-only technical helper',
-        !src.includes('isTechnicalKey'));
     check('property-policy.js stays import-free',
         !/^import/m.test(readSource('usbee@bitcreed.us/src/property-policy.js')));
 }
@@ -518,8 +513,8 @@ print('# structure: source captions (SRC-01, D-05, D-08)');
     const fp = pop.slice(pop.indexOf('function rowFingerprint('),
         pop.indexOf('\n}\n', pop.indexOf('function rowFingerprint(')));
     check('rowFingerprint covers sources: ctx.sources', fp.includes('sources: ctx.sources'));
-    check('buildPropertyRow takes a fourth caption argument',
-        pop.includes('function buildPropertyRow(key, value, _category, caption = null)'));
+    check('buildPropertyRow takes a third caption argument',
+        pop.includes('function buildPropertyRow(key, value, caption = null)'));
     const rowSrc = pop.slice(pop.indexOf('function buildPropertyRow('));
     check('the caption label carries usbee-detail-source',
         rowSrc.includes("style_class: 'usbee-detail-source'"));
@@ -534,7 +529,7 @@ print('# structure: source captions (SRC-01, D-05, D-08)');
     check('both buildPropertyLoop row loops pass sourceCaptionFor(device, ctx, key)',
         loop.split('sourceCaptionFor(device, ctx, key)').length - 1 === 2);
     check("the 'Technical details' separator gets no caption",
-        loop.includes("buildPropertyRow(_('Technical details'), '', device.category);"));
+        loop.includes("buildPropertyRow(_('Technical details'), '');"));
     check('stylesheet.css has .usbee-detail-source', css.includes('.usbee-detail-source {'));
 }
 

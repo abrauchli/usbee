@@ -51,8 +51,7 @@ function readSource(relPath) {
 const {
     'verdict-text.js': {faultRowText, verdictNotificationText},
     'label-table.js': {formatValueForKey, labelForKey, sourceCaption},
-    'device-store.js': {DeviceStore, deriveSubtitle, deriveTileText, hasIssue,
-        popoverHeaderText},
+    'device-store.js': {DeviceStore, deriveTileText, hasIssue, popoverHeaderText},
 } = await importWithShellStub(['verdict-text.js', 'label-table.js', 'device-store.js']);
 
 // --- The over-current notification (FLT-01, D-02) ---------------------------
@@ -267,8 +266,6 @@ print('# deriveTileText — below-capability hint precedence and plural');
     check('two qualifying devices: title USB', twoTxt.title === 'USB');
     check('two qualifying devices: plural subtitle',
         twoTxt.subtitle === '2 slow devices');
-    check('deriveSubtitle returns the same plural string',
-        deriveSubtitle(two) === '2 slow devices');
     check('two qualifying devices: only title and subtitle',
         keysOf(twoTxt) === 'subtitle,title');
 

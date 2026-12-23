@@ -31,14 +31,14 @@ import {formatTypedValue} from './property-policy.js';
 let _labelTable = null;
 
 // Key → label thunk. The thunks defer every gettext call to first use (see
-// the note above); deriving LABELLED_KEYS from the same array is what keeps
-// the label set and src/property-policy.js's KNOWN_KEYS in step — a key
-// labelled here but missing there would be tech-gated by accident.
+// the note above). tests/property-policy.test.js compares the keys with
+// KNOWN_KEYS in src/property-policy.js: a key labeled here but missing there
+// would be tech-gated by accident.
 //
 // Each msgid is the v2.11.0 one for the same fact, so translators see no
-// churn from the re-key. tests/property-policy.test.js parses each entry's
-// quoted key followed by an arrow thunk with `[a-z0-9_.]+`, so keep every
-// entry in that pair shape (and keep that shape out of comments).
+// churn from the re-key. That test parses each entry's quoted key followed by
+// an arrow thunk with `[a-z0-9_.]+`, so keep every entry in that pair shape
+// (and keep that shape out of comments).
 const LABEL_SPECS = [
     ['identity.serial',          () => _('Serial')],
     ['identity.mount',           () => _('Mount')],
@@ -142,10 +142,6 @@ const LABEL_SPECS = [
     // port reported since the device was connected.
     ['kernel.over_current_count', () => _('Over-current events')],
 ];
-
-// Every key this build can label. Compared against property-policy.js's
-// KNOWN_KEYS by tests/property-policy.test.js.
-export const LABELLED_KEYS = new Set(LABEL_SPECS.map(([key]) => key));
 
 function buildLabelTable() {
     return new Map(LABEL_SPECS.map(([key, label]) => [key, label()]));

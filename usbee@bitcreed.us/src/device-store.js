@@ -3,7 +3,7 @@
 //
 // In-memory device snapshot + tile-subtitle derivation. Pure data — no
 // D-Bus, no UI here. The DBusClient mutates this store; the USBeeToggle
-// binds its subtitle to store.subhead via 'changed'.
+// reads store.tileText on 'changed'.
 //
 // The store consumes the org.usbeehive.Devices6 wire through the single
 // unpack boundary in src/wire-unpack.js (consumer spec section 5): each
@@ -357,18 +357,6 @@ export function deriveTileText(devices) {
 }
 
 /**
- * Back-compat string form of the tile subtitle. Preserved so the WIRE-04
- * forward-compat regression test (forward-compat.test.js) keeps its
- * unchanged "doesNotThrow" contract.
- *
- * @param {object[]} devices  Unpacked DeviceEntry objects from the store.
- * @returns {string}
- */
-export function deriveSubtitle(devices) {
-    return deriveTileText(devices).subtitle;
-}
-
-/**
  * The popover header's title and subtitle, from a device count and an issue
  * count. tile.js `_setHeader` is the only caller; the derivation lives here,
  * beside deriveTileText, so a test can run it (review 08 WR-02).
@@ -612,13 +600,6 @@ export const DeviceStore = GObject.registerClass({
             // fails closed to the safest copy.
             return {title: _('USB'), subtitle: _('Daemon not running')};
         }
-    }
-
-    /**
-     * Back-compat one-line subtitle. Same content as tileText.subtitle.
-     */
-    get subhead() {
-        return this.tileText.subtitle;
     }
 
     /**
