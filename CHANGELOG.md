@@ -6,6 +6,31 @@ versions follow semantic versioning for the human-facing
 `version-name`, while the EGO `version` integer is monotonic and
 unrelated.
 
+## [Unreleased]
+
+### Changed
+
+- **A click on a muted or ignored row in Preferences no longer removes it.**
+  Only the trash button does.
+
+### Fixed
+
+- **Labels are readable on a light Shell style.** Property names, source
+  captions, the "no serial number" note and the link rate on each row were
+  white on near-white. They are dark there now, and the capability pills and
+  the copy button's hover are visible. A dark style looks as before.
+- **An ignored device no longer raises a "Slow USB link" notification each
+  time it is plugged in.** Ignoring a device right after plugging it in now
+  also dismisses the notification it has just raised.
+- **The tile recovers when usbeehived exits while USBee connects to it.** It
+  stayed on "Daemon out of date", even after a current daemon had started.
+- **Preferences say when USBee is the outdated side.** With a usbeehived that
+  is newer than this USBee, they asked for an update of usbeehive that would
+  have changed nothing.
+- **Preferences no longer show the state of a daemon that has already left.**
+  When usbeehived stopped or restarted while the window was open, the row
+  could keep an outdated answer.
+
 ## [3.1.0] — 2026-12-09
 
 ### Added
