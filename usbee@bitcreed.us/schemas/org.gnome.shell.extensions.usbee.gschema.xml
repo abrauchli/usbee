@@ -91,7 +91,7 @@
       <summary>Show USB hub devices in the popover</summary>
       <description>
         When false (the default), USB hub devices are hidden from the
-        tile popover. Toggled from the "Show USB Hubs" switch in the
+        tile popover. Toggled from the "Show USB hubs" switch in the
         preferences window. Read once per popover rebuild by
         src/popover.js populateDeviceRows.
       </description>
@@ -128,8 +128,8 @@
         glanceable property rows. Two groups are hidden: the curated
         advanced keys (serial, data role, cable details, drivers, port
         and connector identifiers, kernel workarounds, capability
-        internals) and any key this build of USBee does not recognise —
-        for example a newer usbeehive's additions. Unrecognised keys are
+        internals) and any key this build of USBee does not recognize —
+        for example a newer usbeehive's additions. Unrecognized keys are
         never dropped and never raise an error; they are simply one
         toggle away. See src/property-policy.js for the full tiering,
         and quick task 260905-b0s for why this reversed the earlier

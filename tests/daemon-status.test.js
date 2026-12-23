@@ -610,6 +610,10 @@ print('# prefs.js gates the detected version (separate process, C5)');
     check('prefs.js names the required version',
         src.includes('MIN_USBEEHIVE_VERSION'));
     check('prefs.js renders the shared UPDATE_CMD', src.includes('UPDATE_CMD'));
+    // An unreadable Version may mean that USBee is the outdated side.
+    check('prefs.js takes queryInterfaceGeneration from ./src/service-probe.js',
+        /import\s*\{[^}]*\bqueryInterfaceGeneration\b[^}]*\}\s*from\s*'\.\/src\/service-probe\.js'/
+            .test(src));
     check('prefs.js copies via the GTK4 clipboard', src.includes('get_clipboard()'));
     check('prefs.js markup-escapes the daemon version (T-ke2-01)',
         src.includes('GLib.markup_escape_text('));

@@ -409,8 +409,14 @@ print('# prefs.js carries the built-in filter too');
     const src = readSource('usbee@bitcreed.us/prefs.js');
     check('prefs.js binds hide-builtin-devices',
         src.includes("settings.bind('hide-builtin-devices'"));
-    check('prefs.js and the popover use the same words for it',
-        src.includes("_('Hide built-in devices')"));
+
+    // Two wordings of one setting read as two settings.
+    const popover = readSource('usbee@bitcreed.us/src/popover.js');
+    for (const label of ['Hide empty USB-C ports', 'Hide built-in devices',
+        'Show USB hubs', 'Show technical details']) {
+        check(`prefs.js and popover.js both say '${label}'`,
+            src.includes(`_('${label}')`) && popover.includes(`_('${label}')`));
+    }
 }
 
 // --- USB ID row + PDO ceiling marker (quick task 260915-ikd), source guards

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // prefs.js — runs in the gnome-shell-extension-prefs process. The ONLY
-// file in this repo that imports gi://Gtk or gi://Adw (AGENTS.md C-03 +
-// 01-CONTEXT.md D-17). Importing these in any Shell-process file is an
-// EGO rejection.
+// file in this repo that imports gi://Gtk or gi://Adw (AGENTS.md,
+// Constraints). Importing these in any Shell-process file is an EGO
+// rejection.
 
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -23,10 +23,11 @@ import {ExtensionPreferences, gettext as _}
 // process cannot resolve resource:///org/gnome/shell/extensions/extension.js,
 // so importing dbus-client.js or empty-state.js (which pull it in for
 // gettext) would fail at load time and leave the preferences window blank.
-import {INSTALL_CMD, MIN_USBEEHIVE_VERSION, SETUP_CMD, UPDATE_CMD,
-    isVersionAtLeast} from './src/daemon-status.js';
+import {IFACE_GENERATION, INSTALL_CMD, MIN_USBEEHIVE_VERSION, SETUP_CMD,
+    UPDATE_CMD, isVersionAtLeast} from './src/daemon-status.js';
 import {InstallState, invalidateInstallCache, probeInstallState,
-    refreshInstallStateAsync, startDaemonUnit} from './src/service-probe.js';
+    queryInterfaceGeneration, refreshInstallStateAsync, startDaemonUnit}
+    from './src/service-probe.js';
 import {runVerdictMuteMigration, verdictMuteEntries, withoutVerdictMute}
     from './src/notify-policy.js';
 import {rateIgnoreEntries, rateIgnoreKeyHasSerial, withoutRateIgnore}
@@ -157,8 +158,9 @@ export default class USBeePreferences extends ExtensionPreferences {
                         withoutVerdictMute(readMutes(), id, family)));
                     // 'changed::verdict-mutes' fires and rebuildMutedRows re-runs
                 });
+                // Not the row's activatable widget: a click on the row must
+                // not remove anything.
                 row.add_suffix(button);
-                row.set_activatable_widget(button);
                 notifGroup.add(row);
                 mutedRows.push(row);
             }
@@ -192,8 +194,7 @@ export default class USBeePreferences extends ExtensionPreferences {
                         withoutRateIgnore(readIgnores(), key)));
                     // 'changed::data-rate-ignores' fires and rebuildMutedRows re-runs
                 });
-                row.add_suffix(button);
-                row.set_activatable_widget(button);
+                row.add_suffix(button);   // not activatable, as above
                 notifGroup.add(row);
                 mutedRows.push(row);
             }
@@ -235,7 +236,7 @@ export default class USBeePreferences extends ExtensionPreferences {
         // soldered into the machine (`mount == 'fixed'`); this turns that into
         // a filter. Placed next to "Hide empty USB-C ports" because both
         // remove things the user cannot act on, and kept separate from "Show
-        // USB Hubs" because a built-in device is a real device, not topology.
+        // USB hubs" because a built-in device is a real device, not topology.
         const builtinRow = new Adw.SwitchRow({
             title: _('Hide built-in devices'),
             subtitle: _('Leave out hardware soldered into this machine, like the webcam or fingerprint reader'),
@@ -245,7 +246,7 @@ export default class USBeePreferences extends ExtensionPreferences {
                       Gio.SettingsBindFlags.DEFAULT);
 
         const hubRow = new Adw.SwitchRow({
-            title: _('Show USB Hubs'),
+            title: _('Show USB hubs'),
             subtitle: _('Include USB hub devices in the device list'),
         });
         generalGroup.add(hubRow);
@@ -260,7 +261,7 @@ export default class USBeePreferences extends ExtensionPreferences {
         // with every daemon release, so an enumeration goes stale.
         const techRow = new Adw.SwitchRow({
             title: _('Show technical details'),
-            subtitle: _('Include advanced rows and unrecognised daemon fields in the device popover'),
+            subtitle: _('Include advanced rows and unrecognized daemon fields in the device popover'),
         });
         generalGroup.add(techRow);
         settings.bind('show-technical-details', techRow, 'active',
@@ -445,6 +446,9 @@ export default class USBeePreferences extends ExtensionPreferences {
         // distinguish "systemd took the job and the daemon came up" from
         // "systemd took the job and the daemon died on its face".
         let daemonOnBus = false;
+        // Counts the daemon's comings and goings. An asynchronous reply that
+        // finds it moved on is about a daemon that is no longer there.
+        let ownerChanges = 0;
 
         const setRunning = () => {
             const v = proxy?.Version;
@@ -470,6 +474,22 @@ export default class USBeePreferences extends ExtensionPreferences {
                     .format(MIN_USBEEHIVE_VERSION);
             hideCommandRows();
             updateRow.visible = true;
+            if (typeof v === 'string' && v) return;
+
+            // No Version may also mean that the daemon has moved past the
+            // interface this build speaks. Then USBee is the outdated side,
+            // and no cargo command helps.
+            const asked = ownerChanges;
+            queryInterfaceGeneration(Gio.DBus.session, USBEEHIVE_BUS_NAME,
+                USBEEHIVE_OBJECT_PATH, generation => {
+                    if (!alive || !daemonOnBus || asked !== ownerChanges) return;
+                    if (generation === null || generation <= IFACE_GENERATION) return;
+                    // Translators: subtitle of the "usbeehive daemon" row in
+                    // the preferences: the daemon no longer speaks the
+                    // interface of this extension.
+                    daemonRow.subtitle = _('usbeehived — newer than this version of USBee, update the extension');
+                    hideCommandRows();
+                });
         };
 
         // Nothing owns the bus name. WHY it isn't running decides what to
@@ -500,14 +520,16 @@ export default class USBeePreferences extends ExtensionPreferences {
         };
 
         const setStopped = () => {
-            daemonOnBus = false;
             // The synchronous probe answers immediately; systemd's own
             // answer lands a moment later and corrects it if the unit lives
             // somewhere the path list does not enumerate. Both go through
             // the same renderer, so the row never shows a half-state.
             applyStoppedState(probeInstallState());
             invalidateInstallCache();
-            refreshInstallStateAsync(applyStoppedState);
+            refreshInstallStateAsync(state => {
+                // A daemon that came up meanwhile owns the row.
+                if (!daemonOnBus) applyStoppedState(state);
+            });
         };
 
         startButton.connect('clicked', () => {
@@ -541,17 +563,17 @@ export default class USBeePreferences extends ExtensionPreferences {
                 setRunning();
                 return;
             }
+            const started = ownerChanges;
             new UsbeehiveVersionProxy(
                 Gio.DBus.session,
                 USBEEHIVE_BUS_NAME,
                 USBEEHIVE_OBJECT_PATH,
                 (p, error) => {
-                    if (!alive) return;
-                    if (error) {
-                        setStopped();
-                        return;
-                    }
-                    proxy = p;
+                    // The daemon left meanwhile; a successor builds its own.
+                    if (!alive || !daemonOnBus || started !== ownerChanges) return;
+                    // After an error the name is still owned, so without a
+                    // proxy this says "version unknown", not "not running".
+                    if (!error) proxy = p;
                     setRunning();
                 },
             );
@@ -562,10 +584,13 @@ export default class USBeePreferences extends ExtensionPreferences {
             USBEEHIVE_BUS_NAME,
             Gio.BusNameWatcherFlags.NONE,
             () => {
+                ownerChanges++;
                 daemonOnBus = true;
                 ensureProxy();
             },
             () => {
+                ownerChanges++;
+                daemonOnBus = false;
                 // Owner vanished — the cached proxy is now talking to a
                 // dead name. Drop it so the next appear constructs fresh.
                 proxy = null;
