@@ -550,6 +550,13 @@ print('# VerdictChanged applies in place and reaches the notifier once');
     check('headlineOf resolves through the store',
         ctx?.headlineOf?.('typec:port1') === 'Left port');
     check('headlineOf an unknown id is null', ctx?.headlineOf?.('usb:nope') === null);
+    // Without a product string the popover row takes its title from the
+    // hardware database, so a notification must name the entry the same way.
+    store.devices = [...store.devices, {id: 'usb:9', category: 'hub', status: 'connected',
+        headline: 'Genesys Logic, Inc. Hub', subtitle: '', icon: '',
+        sections: {identity: {vendor: 'Genesys Logic, Inc.', product_db: 'GL3523 Hub'}}}];
+    check('headlineOf names an entry as its popover row does',
+        ctx?.headlineOf?.('usb:9') === 'Genesys Logic, Inc. GL3523 Hub');
     // Quick task 261209-l9k: a typec_port has no identity key.
     check('a typec_port context has rateIgnoreKey null', ctx?.rateIgnoreKey === null);
 

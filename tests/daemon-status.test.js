@@ -266,10 +266,16 @@ print('# dbus-client.js imports only gi://, zero-import and gi-only modules (C4)
     // The one gi-only module it may import: the Introspect helper it shares
     // with prefs.js. tests/service-probe.test.js pins that module's imports.
     const GI_ONLY = ['./service-probe.js'];
-    check('dbus-client.js imports are all gi://, zero-import modules or service-probe.js',
+    // Imports zero-import modules only: the title a notification shares with
+    // the popover row (quick task 261223-lin).
+    const PURE = ['./link-verdict.js'];
+    check('dbus-client.js imports are all gi://, pure modules or service-probe.js',
         specs.length > 0 &&
         specs.every(s => s.startsWith('gi://') || ZERO_IMPORT.includes(s)
-            || GI_ONLY.includes(s)));
+            || PURE.includes(s) || GI_ONLY.includes(s)));
+    check('link-verdict.js imports zero-import modules only',
+        importSpecifiers(readSource('usbee@bitcreed.us/src/link-verdict.js'))
+            .every(s => ZERO_IMPORT.includes(s)));
     const wire = readSource('usbee@bitcreed.us/src/wire-unpack.js');
     check('wire-unpack.js really has no imports', importSpecifiers(wire).length === 0);
     const coalescer = readSource('usbee@bitcreed.us/src/renumber-coalescer.js');

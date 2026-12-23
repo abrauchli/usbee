@@ -27,13 +27,15 @@ import GLib from 'gi://GLib';
 // The version gate lives in src/daemon-status.js — a module with zero
 // imports, so this file keeps importing ONLY gi:// modules, zero-import
 // modules (that one, src/wire-unpack.js, src/notify-policy.js,
-// src/rate-ignores.js and src/renumber-coalescer.js) and the gi-only
-// src/service-probe.js.
+// src/rate-ignores.js and src/renumber-coalescer.js), src/link-verdict.js,
+// which imports only such modules, and the gi-only src/service-probe.js.
 // Pulling in device-store.js (which imports the gnome-shell extension
 // resource URI for gettext) would make tests/dbus-client.test.js
 // unloadable under bare-gjs CI.
 import {DaemonState, IFACE_GENERATION, MIN_USBEEHIVE_VERSION, isVersionAtLeast}
     from './daemon-status.js';
+// The title of an entry, the same one its popover row shows.
+import {resolveHeadline} from './link-verdict.js';
 // The single unpack boundary; zero imports, so bare-gjs loading still holds.
 import {featureSet, unpackDict, verdictOf} from './wire-unpack.js';
 // KIND-02: the hold window, the coalescible categories, the identity key and
@@ -616,16 +618,16 @@ export const DBusClient = GObject.registerClass({
     }
 
     /**
-     * A stored entry's headline, else one from recent DevicesChanged
-     * members, else null.
+     * The title a stored entry's popover row carries, else the headline from
+     * recent DevicesChanged members, else null.
      *
      * @param {string} id
      * @returns {?string}
      */
     _headlineOf(id) {
-        const dev = this._store?.devices?.find(d => d.id === id);
+        const dev = this._storedEntry(id);
         if (typeof dev?.headline === 'string' && dev.headline !== '')
-            return dev.headline;
+            return resolveHeadline(dev);
         return this._recentHeadlines.get(id) ?? null;
     }
 
