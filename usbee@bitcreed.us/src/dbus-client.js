@@ -25,9 +25,10 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
 // The version gate lives in src/daemon-status.js — a module with zero
-// imports, so this file keeps importing ONLY gi:// modules plus zero-import
+// imports, so this file keeps importing ONLY gi:// modules, zero-import
 // modules (that one, src/wire-unpack.js, src/notify-policy.js,
-// src/rate-ignores.js and src/renumber-coalescer.js).
+// src/rate-ignores.js and src/renumber-coalescer.js) and the gi-only
+// src/service-probe.js.
 // Pulling in device-store.js (which imports the gnome-shell extension
 // resource URI for gettext) would make tests/dbus-client.test.js
 // unloadable under bare-gjs CI.
@@ -42,6 +43,8 @@ import {RENUMBER_CATEGORIES, RENUMBER_HOLD_MS, identityKey} from './notify-polic
 // data-rate-ignores. Zero-import.
 import {rateIgnoreKey} from './rate-ignores.js';
 import {RenumberCoalescer} from './renumber-coalescer.js';
+// Which interface generation the daemon serves, shared with prefs.js. gi-only.
+import {queryInterfaceGeneration} from './service-probe.js';
 
 // Devices6, the interface usbeehive serves from 0.13.0 on (consumer spec
 // section 9.4; the daemon declares it in ../usbeehive/src/dbus.rs). The
@@ -149,6 +152,12 @@ export const DBusClient = GObject.registerClass({
         // chaining (?.) below. Phase 2 NOTIF-01..04 wiring.
         this._notifier = notifier;
         this._proxy = null;
+        // Set while a proxy is being built, so a daemon that comes and goes
+        // meanwhile does not start a second one.
+        this._constructing = false;
+        // Set by stop(): a construction still under way must not wire up a
+        // client the extension has already let go of.
+        this._stopped = false;
         // D-11: the generation of the last refetch this client asked for,
         // taken from DevicesChanged arguments only (never from the proxy's
         // cached Generation, which design 8.2 publishes without
@@ -244,9 +253,11 @@ export const DBusClient = GObject.registerClass({
     }
 
     stop() {
-        // No-op: SignalRegistry.dispose() (called from extension.disable())
-        // handles the bus_watch_name, all proxy signal connections, and the
-        // notify::g-name-owner handler. This method exists for symmetry.
+        // SignalRegistry.dispose() (called from extension.disable()) handles
+        // the bus_watch_name, all proxy signal connections, and the
+        // notify::g-name-owner handler. What it cannot reach is a proxy still
+        // being built: the flag makes that callback return at once.
+        this._stopped = true;
         this._proxy = null;
     }
 
@@ -262,8 +273,12 @@ export const DBusClient = GObject.registerClass({
             if (this._proxy.gNameOwner !== null) this._onProxyOwnerAcquired();
             return;
         }
+        if (this._constructing) return;
+        this._constructing = true;
         this._constructProxy(
             (proxy, error) => {
+                this._constructing = false;
+                if (this._stopped) return;
                 if (error) {
                     // Per PITFALLS §6: one logError, then the empty state
                     // remains. name-vanished/appeared will retry naturally.
@@ -298,6 +313,11 @@ export const DBusClient = GObject.registerClass({
                 // Inert while the store is not RUNNING: both handlers drop
                 // events from a daemon the gate rejected.
                 this._subscribeSignals();
+
+                // The daemon exited while the proxy was being built. An
+                // absent Version says nothing about it then: stay STOPPED,
+                // and let the owner notify above bring in its successor.
+                if (this._proxy.gNameOwner === null) return;
 
                 // COMPAT-01: refuse to consume a daemon older than the
                 // pinned minimum. The proxy's async constructor has just
@@ -413,10 +433,9 @@ export const DBusClient = GObject.registerClass({
      * that changes nothing, i.e. asked to update the wrong component.
      *
      * Asynchronous and only on the failure path, so D-15 (no sync D-Bus on
-     * the Shell's main loop) holds. Regex over the introspection XML is
-     * sufficient — we need one interface name, not a parse tree. Any failure
-     * leaves the honest "detected unknown" state in place: it now means
-     * "something else owns this bus name", which is itself the diagnosis.
+     * the Shell's main loop) holds. A failed or fruitless query leaves the
+     * honest "detected unknown" state in place: it now means "something else
+     * owns this bus name", which is itself the diagnosis.
      */
     _probeInterfaceGeneration() {
         // makeProxyWrapper proxies expose the underlying connection; the
@@ -424,30 +443,17 @@ export const DBusClient = GObject.registerClass({
         // path off the bus in bare-gjs CI.
         const conn = this._proxy?.get_connection?.();
         if (!conn) return;
-        conn.call(
-            BUS_NAME, OBJECT_PATH,
-            'org.freedesktop.DBus.Introspectable', 'Introspect',
-            null, new GLib.VariantType('(s)'),
-            Gio.DBusCallFlags.NONE, 2000, null,
-            (source, res) => {
-                let xml = '';
-                try {
-                    [xml] = source.call_finish(res).deep_unpack();
-                } catch (_e) {
-                    // Recovery strategy: keep the OUT_OF_DATE state already
-                    // written above. Nothing to log — an unreachable
-                    // Introspect on a name we just failed to read is not news.
-                    return;
-                }
-                const generations = [...xml.matchAll(/org\.usbeehive\.Devices(\d+)/g)]
-                    .map(m => Number.parseInt(m[1], 10))
-                    .filter(Number.isInteger);
-                if (generations.length === 0) return;
-                if (Math.max(...generations) <= IFACE_GENERATION) return;
-                this._store.setDaemonTooNew();
-                this._store.setDevices([]);
-                this.emit('daemon-too-old');   // repaint trigger only
-            });
+        const lifecycle = this._lifecycle;
+        queryInterfaceGeneration(conn, BUS_NAME, OBJECT_PATH, generation => {
+            // The daemon this was asked about left while the call was out.
+            if (lifecycle !== this._lifecycle
+                || this._store.daemonState !== DaemonState.OUT_OF_DATE)
+                return;
+            if (generation === null || generation <= IFACE_GENERATION) return;
+            this._store.setDaemonTooNew();
+            this._store.setDevices([]);
+            this.emit('daemon-too-old');   // repaint trigger only
+        });
     }
 
     /**

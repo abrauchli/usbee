@@ -32,6 +32,7 @@
 // startDaemonUnit() and enableAndStartDaemonUnit() take an injectable
 // transport (quick task 261207-f8w), so their call SEQUENCES are tested
 // against a fake below; only the private real transport stays untested here.
+// queryInterfaceGeneration() takes its connection as an argument.
 
 import System from 'system';
 import GLib from 'gi://GLib';
@@ -39,7 +40,7 @@ import GLib from 'gi://GLib';
 import {EnableStep, InstallState, SYSTEMD_BUS_NAME, SYSTEMD_MANAGER_IFACE,
     SYSTEMD_OBJECT_PATH, UNIT_SEARCH_PATHS, USBEEHIVE_BINARY, USBEEHIVE_UNIT,
     classifyInstall, enableAndStartDaemonUnit, invalidateInstallCache,
-    probeInstallState, startDaemonUnit}
+    probeInstallState, queryInterfaceGeneration, startDaemonUnit}
     from '../usbee@bitcreed.us/src/service-probe.js';
 
 let failures = 0;
@@ -466,6 +467,49 @@ print('# the three install states reach every surface');
         prefs.includes('GLib.markup_escape_text(command, -1)'));
     check('prefs.js still copies the RAW command to the clipboard',
         prefs.includes('get_clipboard().set(command)'));
+}
+
+// --- Which interface generation does the object serve? ------------------------
+
+print('# queryInterfaceGeneration');
+{
+    // Answers the one call at once with `res`; a GLib.Error or an Error is
+    // thrown by call_finish, as the real one does.
+    const ask = res => {
+        const calls = [];
+        const answers = [];
+        const conn = {
+            call(...args) {
+                calls.push(args);
+                args.at(-1)(this, res);
+            },
+            call_finish(r) {
+                if (r instanceof Error)
+                    throw r;
+                return r;
+            },
+        };
+        queryInterfaceGeneration(conn, 'org.usbeehive.Devices', '/org/usbeehive/Devices',
+            generation => answers.push(generation));
+        return {calls, answers};
+    };
+    const xml = (...names) => new GLib.Variant('(s)', [
+        `<node>${names.map(n => `<interface name="${n}"/>`).join('')}</node>`]);
+
+    const both = ask(xml('org.usbeehive.Devices12', 'org.usbeehive.Devices6'));
+    check('generations 6 and 12 give 12, not the last in text order',
+        both.answers.length === 1 && both.answers[0] === 12);
+    const [name, path, iface, method, params, replyType, , timeout] = both.calls[0] ?? [];
+    check('it asks the given object', both.calls.length === 1
+        && name === 'org.usbeehive.Devices' && path === '/org/usbeehive/Devices');
+    check('through Introspectable.Introspect',
+        iface === 'org.freedesktop.DBus.Introspectable' && method === 'Introspect'
+        && params === null && replyType?.dup_string() === '(s)');
+    check('and gives up after 2 s', timeout === 2000);
+    const none = ask(xml('org.freedesktop.DBus.Properties'));
+    check('no such interface gives null', none.answers.length === 1 && none.answers[0] === null);
+    const failed = ask(new Error('no reply'));
+    check('a failed call gives null', failed.answers.length === 1 && failed.answers[0] === null);
 }
 
 // --- Summary ----------------------------------------------------------------

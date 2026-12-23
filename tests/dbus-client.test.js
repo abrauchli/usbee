@@ -1457,7 +1457,7 @@ print('# _applyVersionGate — one write path for the out-of-date state');
 
 print('# the daemon-is-NEWER path (quick task 260905-b0s D-7)');
 {
-    // The unreadable-Version gate now fires an async introspection probe.
+    // The unreadable-Version gate fires an async introspection probe.
     // It must stay strictly additive: the synchronous contract asserted
     // above (fail closed to OUT_OF_DATE, record '', emit once) is unchanged,
     // and a proxy with no live connection — every test double, and any
@@ -1485,19 +1485,121 @@ print('# the daemon-is-NEWER path (quick task 260905-b0s D-7)');
     check('a readable-but-old version records itself',
         store2.daemonVersion === '0.9.9');
 
-    // Structural: the probe must look for a HIGHER generation than the one
-    // this build speaks, and must not be a synchronous D-Bus call (D-15).
-    const [ok, raw] = GLib.file_get_contents(
-        GLib.build_filenamev([GLib.get_current_dir(), 'usbee@bitcreed.us/src/dbus-client.js']));
-    const src = ok ? new TextDecoder().decode(raw) : '';
-    check('dbus-client.js defines _probeInterfaceGeneration',
-        src.includes('_probeInterfaceGeneration()'));
-    check('the probe compares against IFACE_GENERATION',
-        src.includes('IFACE_GENERATION'));
-    check('the probe writes TOO_NEW only above that generation',
-        src.includes('setDaemonTooNew()'));
-    check('the probe uses the async Introspect call, never a sync one',
-        src.includes("'Introspect'") && !src.includes('call_sync('));
+    // Structural: no synchronous D-Bus call in this file (D-15).
+    check('dbus-client.js makes no synchronous D-Bus call',
+        !readSource('usbee@bitcreed.us/src/dbus-client.js').includes('call_sync('));
+}
+
+// A client whose daemon has no readable Version, with the Introspect call it
+// makes parked in conn.calls[0].
+async function probedClient() {
+    const conn = makeConnection();
+    const proxy = makeProxy(':1.2');
+    proxy.get_connection = () => conn;
+    return {conn, proxy, ...await appeared(proxy)};
+}
+const introspectReply = xml => new GLib.Variant('(s)', [xml]);
+const DEVICES_7 = '<node><interface name="org.usbeehive.Devices7"/></node>';
+
+print('# the Introspect reply refines OUT_OF_DATE and nothing else');
+{
+    const t = await probedClient();
+    check('the synchronous answer is OUT_OF_DATE',
+        t.store.daemonState === DaemonState.OUT_OF_DATE);
+    check('one Introspect call', t.conn.calls.length === 1
+        && t.conn.calls[0].method === 'Introspect');
+    let repaints = 0;
+    t.client.connect('daemon-too-old', () => repaints++);
+    t.conn.reply(0, introspectReply(DEVICES_7));
+    check('a newer generation gives TOO_NEW', t.store.daemonState === DaemonState.TOO_NEW);
+    check('and asks for one repaint', repaints === 1);
+}
+{
+    const t = await probedClient();
+    t.conn.reply(0, introspectReply(
+        `<node><interface name="org.usbeehive.Devices${IFACE_GENERATION}"/></node>`));
+    check('the current generation stays OUT_OF_DATE',
+        t.store.daemonState === DaemonState.OUT_OF_DATE);
+}
+{
+    const t = await probedClient();
+    t.conn.reply(0, new Error('no reply'));
+    check('a failed call stays OUT_OF_DATE', t.store.daemonState === DaemonState.OUT_OF_DATE);
+}
+{
+    const t = await probedClient();
+    t.proxy.gNameOwner = null;
+    t.client._onProxyOwnerChanged();
+    t.conn.reply(0, introspectReply(DEVICES_7));
+    check('a reply after the daemon vanished leaves STOPPED',
+        t.store.daemonState === DaemonState.STOPPED
+        && t.store.callsOf('setDaemonTooNew').length === 0);
+}
+{
+    const t = await probedClient();
+    t.proxy.gNameOwner = null;
+    t.client._onProxyOwnerChanged();
+    t.store.setDaemonOutOfDate('0.12.1');
+    t.conn.reply(0, introspectReply(DEVICES_7));
+    check('nor does it describe the outdated daemon that followed',
+        t.store.daemonState === DaemonState.OUT_OF_DATE);
+}
+
+print('# a daemon that exits while the first proxy is built');
+// A client whose proxy constructions the test finishes one by one.
+function constructingClient() {
+    const store = makeStore();
+    const reg = makeRegistry();
+    const client = new DBusClient(reg, store, makeNotifier());
+    const pending = [];
+    client._constructProxy = cb => pending.push(cb);
+    return {client, store, reg, pending};
+}
+{
+    const t = constructingClient();
+    const proxy = makeProxy(null);
+    t.client._onAppeared();
+    t.pending[0](proxy, null);
+    await flush();
+    check('the state stays STOPPED', t.store.daemonState === DaemonState.STOPPED);
+    check('nobody is told the daemon is out of date',
+        t.store.callsOf('setDaemonOutOfDate').length === 0);
+    check('the owner handler is wired', proxy.connected.includes('notify::g-name-owner'));
+    check('both signals are subscribed', proxy.subscribedSignals.length === 2);
+    check('nothing is asked of a daemon that is gone', proxy.listCalls === 0);
+
+    proxy.gNameOwner = ':1.9';
+    proxy.Version = '0.13.0';
+    t.client._onProxyOwnerChanged();
+    await flush();
+    check('its successor is picked up', t.store.daemonState === DaemonState.RUNNING
+        && proxy.listCalls === 1);
+}
+{
+    const t = constructingClient();
+    t.client._onAppeared();
+    t.client._onVanished();
+    t.client._onAppeared();
+    check('a second appearance during the construction builds no second proxy',
+        t.pending.length === 1);
+    t.pending[0](null, new Error('construction failed'));
+    t.client._onAppeared();
+    check('after an error the next appearance builds again', t.pending.length === 2);
+    t.pending[1](makeProxy(':1.2', '0.13.0'), null);
+    await flush();
+    check('and that one runs', t.store.daemonState === DaemonState.RUNNING);
+}
+{
+    const t = constructingClient();
+    const proxy = makeProxy(':1.2', '0.13.0');
+    t.client._onAppeared();
+    t.client.stop();
+    t.pending[0](proxy, null);
+    await flush();
+    check('stop() before the callback: nothing is connected or subscribed',
+        proxy.connected.length === 0 && proxy.subscribedSignals.length === 0
+        && t.reg.proxySignals.length === 0);
+    check('and no proxy is kept', t.client._proxy === null && t.store.calls.length === 0);
 }
 
 print('# Devices6 interface declaration');

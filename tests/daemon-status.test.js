@@ -241,7 +241,7 @@ print('# daemon-status.js cross-process contract (C4/C5)');
         src.includes('export function isVersionAtLeast'));
 }
 
-print('# dbus-client.js imports only gi:// plus zero-import modules (C4)');
+print('# dbus-client.js imports only gi://, zero-import and gi-only modules (C4)');
 {
     const src = readSource('usbee@bitcreed.us/src/dbus-client.js');
     check('dbus-client.js source is readable', src.length > 0);
@@ -254,9 +254,13 @@ print('# dbus-client.js imports only gi:// plus zero-import modules (C4)');
     // imports nothing either.
     const ZERO_IMPORT = ['./daemon-status.js', './wire-unpack.js',
         './notify-policy.js', './rate-ignores.js', './renumber-coalescer.js'];
-    check('dbus-client.js imports are all gi:// or zero-import modules',
+    // The one gi-only module it may import: the Introspect helper it shares
+    // with prefs.js. tests/service-probe.test.js pins that module's imports.
+    const GI_ONLY = ['./service-probe.js'];
+    check('dbus-client.js imports are all gi://, zero-import modules or service-probe.js',
         specs.length > 0 &&
-        specs.every(s => s.startsWith('gi://') || ZERO_IMPORT.includes(s)));
+        specs.every(s => s.startsWith('gi://') || ZERO_IMPORT.includes(s)
+            || GI_ONLY.includes(s)));
     const wire = readSource('usbee@bitcreed.us/src/wire-unpack.js');
     check('wire-unpack.js really has no imports', importSpecifiers(wire).length === 0);
     const coalescer = readSource('usbee@bitcreed.us/src/renumber-coalescer.js');

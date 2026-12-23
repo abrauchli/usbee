@@ -4,7 +4,9 @@
 // "Is usbeehive installed, and can we start it — and enable it at login?" —
 // the one place that answers those questions and asks systemd to act on
 // them, shared by the Shell process, the preferences process and bare-gjs
-// CI.
+// CI. It also answers which interface generation the object on the bus serves
+// (queryInterfaceGeneration), so the Shell and the preferences agree on which
+// side is outdated.
 //
 // IMPORT CONTRACT (quick task 260910-myu). This module may import
 // `gi://Gio` and `gi://GLib` and NOTHING else. In particular:
@@ -249,6 +251,42 @@ export function refreshInstallStateAsync(onSettled = null) {
             _cachedState = state;
             _cachedAt = GLib.get_monotonic_time();
             if (onSettled) onSettled(state);
+        });
+}
+
+/**
+ * Ask an object which generation of the usbeehive interface it serves: the
+ * highest N of any org.usbeehive.Devices<N> in its introspection XML. Called
+ * when Version is unreadable, to tell a daemon that has moved past this build
+ * from one that is too old or is something else.
+ *
+ * Asynchronous (D-15). A regular expression is enough for one interface name,
+ * and only the integer leaves this function: whoever owns the bus name wrote
+ * the XML, so none of its text may reach the UI.
+ *
+ * @param {Gio.DBusConnection} conn
+ * @param {string} busName
+ * @param {string} objectPath
+ * @param {(generation: number|null) => void} onDone  Called exactly once;
+ *   null when the call failed or the XML names no such interface.
+ */
+export function queryInterfaceGeneration(conn, busName, objectPath, onDone) {
+    conn.call(
+        busName, objectPath,
+        'org.freedesktop.DBus.Introspectable', 'Introspect',
+        null, new GLib.VariantType('(s)'),
+        Gio.DBusCallFlags.NONE, 2000, null,
+        (source, res) => {
+            let xml = '';
+            try {
+                [xml] = source.call_finish(res).deepUnpack();
+            } catch {
+                // Nothing to log: an unreachable Introspect on an object that
+                // just failed to give its Version is not news.
+            }
+            const generations = [...xml.matchAll(/org\.usbeehive\.Devices(\d+)/g)]
+                .map(m => Number.parseInt(m[1], 10));
+            onDone(generations.length > 0 ? Math.max(...generations) : null);
         });
 }
 

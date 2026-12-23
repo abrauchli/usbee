@@ -69,8 +69,9 @@ jobs:
       # (the last one's filesystem probes run anywhere, and its D-Bus
       # surface is guarded structurally rather than exercised: no systemd
       # user manager on a CI runner); and src/dbus-client.js, which imports
-      # only gi:// modules plus the zero-import daemon-status.js,
-      # wire-unpack.js, notify-policy.js and renumber-coalescer.js. A module
+      # only gi:// modules, the zero-import daemon-status.js, wire-unpack.js,
+      # notify-policy.js, rate-ignores.js and renumber-coalescer.js, and the
+      # gi-only service-probe.js. A module
       # whose only Shell import is gettext from the gnome-shell extension
       # resource URI (resource:///org/gnome/shell/extensions/extension.js —
       # verdict-text.js, label-table.js, device-store.js) runs only through

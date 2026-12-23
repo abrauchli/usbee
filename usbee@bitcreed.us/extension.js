@@ -99,7 +99,7 @@ export default class USBeeExtension extends Extension {
         // changed::data-rate-ignores handler above.
         this._settings = null;
         this._rateIgnoreApplyPending = false;
-        // No-op for now, but keeps the symmetry honest.
+        // Stops a proxy construction still under way from wiring itself up.
         if (this._client) {
             this._client.stop();
             this._client = null;
