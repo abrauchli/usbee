@@ -101,7 +101,7 @@ popover options are persisted in the GSettings schema
 - `.planning/` — internal planning artifacts (ADRs, phase plans,
   research). Not part of the published extension. Useful for
   understanding *why* the code looks the way it does.
-- `CLAUDE.md` — contributor / AI-assistant guide. Includes the release
+- `AGENTS.md` — contributor / AI-assistant guide. Includes the release
   process.
 
 ## License

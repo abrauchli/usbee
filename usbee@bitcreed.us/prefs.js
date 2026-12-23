@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // prefs.js — runs in the gnome-shell-extension-prefs process. The ONLY
-// file in this repo that imports gi://Gtk or gi://Adw (CLAUDE.md C-03 +
+// file in this repo that imports gi://Gtk or gi://Adw (AGENTS.md C-03 +
 // 01-CONTEXT.md D-17). Importing these in any Shell-process file is an
 // EGO rejection.
 

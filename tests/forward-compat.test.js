@@ -510,7 +510,7 @@ print('# tile.js puts no verdict class on its own toggle');
         !/import\s*\{[^}]*verdictTileStyleClass/s.test(src));
     check('the subtitle binding survives',
         src.includes('this.subtitle = txt.subtitle;'));
-    // CLAUDE.md forbids private Shell internals.
+    // AGENTS.md forbids private Shell internals.
     check('tile.js indexes into no Shell-owned child list for a label',
         !src.includes('get_children()'));
     check('tile.js reaches into no Main.panel private member',
