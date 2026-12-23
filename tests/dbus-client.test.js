@@ -553,12 +553,16 @@ print('# VerdictChanged applies in place and reaches the notifier once');
     // Quick task 261209-l9k: a typec_port has no identity key.
     check('a typec_port context has rateIgnoreKey null', ctx?.rateIgnoreKey === null);
 
-    // Not stored, but named by a recent DevicesChanged.
+    // Not stored because its ListDevices fails, but named by the
+    // DevicesChanged that asked for it.
+    const answer = proxy.ListDevicesRemote;
+    proxy.ListDevicesRemote = cb => cb(null, new Error('ListDevices failed'));
     proxy._emit('DevicesChanged', devicesChanged(7, 'added', 'usb:4',
         [['usb:4', 'Dock'], ['usb:4.1', 'Dock audio']], {notable: ['b', false]}));
     proxy._emit('VerdictChanged', ['usb:4.1', 'data_rate', 'raised',
         {family: v('s', 'data_rate'), severity: v('s', 'warning')}]);
     await flush();
+    proxy.ListDevicesRemote = answer;
     const ctx2 = notifier.verdictCalls[1]?.[4];
     check('headline falls back to the recent members', ctx2?.headline === 'Dock audio');
     check('portNumber is null without typec.port_number', ctx2?.portNumber === null);
@@ -596,6 +600,170 @@ print('# VerdictChanged hands the notifier the identity key (261209-l9k)');
     check('the other context fields are unchanged',
         ctx?.headline === 'USB LAN' && ctx?.portNumber === null
         && ctx?.headlineOf?.('usb:5-2') === 'USB LAN');
+}
+
+// --- A verdict for an entry whose ListDevices is still in flight ------------
+//
+// usbeehived emits `added` and then `raised` back to back in one refresh, so
+// the verdict arrives before the entry it is about. Only the entry has the
+// identity key that data-rate-ignores is checked against.
+
+const LAN_ID = 'usb:5-2';
+
+// The Realtek adapter as ListDevices sends it; no data_rate verdict when
+// `verdict` is null.
+function lanTuple(verdict = {code: 'degraded', severity: 'warning'}) {
+    const sections = {
+        identity: v('a{sv}', {vendor_id: v('q', 0x0bda), product_id: v('q', 0x8153),
+            serial: v('s', 'ABC123')}),
+    };
+    if (verdict !== null) {
+        sections.verdicts = v('aa{sv}', [{
+            family:   v('s', 'data_rate'),
+            code:     v('s', verdict.code),
+            severity: v('s', verdict.severity),
+            culprit:  v('s', 'link'),
+        }]);
+    }
+    return [LAN_ID, 'usb_device', 'connected', 'USB LAN', '', '', sections];
+}
+
+const lanVerdict = (change, family = 'data_rate') => [LAN_ID, family, change, {
+    family: v('s', family), code: v('s', 'degraded'), severity: v('s', 'warning')}];
+
+const lanChanged = (generation, kind) => devicesChanged(generation, kind, LAN_ID,
+    [[LAN_ID, 'LAN from the event']], {notable: ['b', false]});
+
+// A running client whose ListDevices calls the test answers one by one.
+async function deferredClient({takeFirst = true, features} = {}) {
+    const store = makeStore();
+    const proxy = makeProxy(':1.3', '0.13.0', {deferred: true, features});
+    const {client, notifier} = await appeared(proxy, {store});
+    if (takeFirst) {
+        proxy.pendingLists.shift()([[]], null);
+        await flush();
+    }
+    return {client, notifier, proxy, store,
+        async reply(entries) {
+            proxy.pendingLists.shift()([entries], null);
+            await flush();
+        },
+        async fail() {
+            proxy.pendingLists.shift()(null, new Error('ListDevices failed'));
+            await flush();
+        }};
+}
+
+print('# added then raised: the notifier waits for the entry');
+{
+    const t = await deferredClient();
+    t.proxy._emit('DevicesChanged', lanChanged(2, 'added'));
+    t.proxy._emit('VerdictChanged', lanVerdict('raised'));
+    await flush();
+    check('no notifier call before the reply', t.notifier.verdictCalls.length === 0);
+    check('the store gets the verdict at once', t.store.callsOf('applyVerdict').length === 1);
+    await t.reply([lanTuple()]);
+    check('exactly one call after it', t.notifier.verdictCalls.length === 1);
+    const [id, family, change, verdict, ctx] = t.notifier.verdictCalls[0] ?? [];
+    check('with id, family and change',
+        id === LAN_ID && family === 'data_rate' && change === 'raised');
+    check('the context has the identity key', ctx?.rateIgnoreKey === '0bda:8153:ABC123');
+    check('and the stored headline', ctx?.headline === 'USB LAN');
+    check('the verdict is the stored one', verdict !== undefined
+        && verdict === t.store.devices[0]?.sections.verdicts[0]);
+}
+{
+    const t = await deferredClient({takeFirst: false});
+    t.proxy._emit('VerdictChanged', lanVerdict('raised'));
+    await flush();
+    check('raised during the first snapshot waits too', t.notifier.verdictCalls.length === 0);
+    await t.reply([lanTuple()]);
+    check('and gets its key', t.notifier.verdictCalls.length === 1
+        && t.notifier.verdictCalls[0][4].rateIgnoreKey === '0bda:8153:ABC123');
+}
+{
+    const t = await deferredClient();
+    t.proxy._emit('DevicesChanged', lanChanged(2, 'added'));
+    t.proxy._emit('VerdictChanged', lanVerdict('raised'));
+    t.proxy._emit('DevicesChanged', lanChanged(3, 'changed'));
+    await t.reply([lanTuple()]);
+    check('a reply a newer generation made stale is not enough',
+        t.notifier.verdictCalls.length === 0);
+    await t.reply([lanTuple()]);
+    check('one call after the newest reply', t.notifier.verdictCalls.length === 1
+        && t.notifier.verdictCalls[0][4].rateIgnoreKey === '0bda:8153:ABC123');
+}
+
+print('# what arrives during the wait wins');
+for (const ends of ['cleared', 'removed']) {
+    for (const outcome of ['reply', 'fail']) {
+        // eslint-disable-next-line no-await-in-loop
+        const t = await deferredClient();
+        t.proxy._emit('DevicesChanged', lanChanged(2, 'added'));
+        t.proxy._emit('VerdictChanged', lanVerdict('raised'));
+        // The same generation, so the one ListDevices stays the newest.
+        if (ends === 'cleared')
+            t.proxy._emit('VerdictChanged', lanVerdict('cleared'));
+        else
+            t.proxy._emit('DevicesChanged', lanChanged(2, 'removed'));
+        // eslint-disable-next-line no-await-in-loop
+        await (outcome === 'reply' ? t.reply([lanTuple()]) : t.fail());
+        check(`${ends} before the ${outcome}: no raise`,
+            !t.notifier.verdictCalls.some(c => c[2] === 'raised'));
+    }
+}
+{
+    const t = await deferredClient();
+    t.proxy._emit('DevicesChanged', lanChanged(2, 'added'));
+    t.proxy._emit('VerdictChanged', lanVerdict('raised'));
+    await t.reply([]);
+    check('the reply lacks the entry: no call', t.notifier.verdictCalls.length === 0);
+}
+{
+    const t = await deferredClient();
+    t.proxy._emit('DevicesChanged', lanChanged(2, 'added'));
+    t.proxy._emit('VerdictChanged', lanVerdict('raised'));
+    await t.reply([lanTuple(null)]);
+    check('the entry has no such verdict any more: no call',
+        t.notifier.verdictCalls.length === 0);
+}
+{
+    const t = await deferredClient();
+    t.proxy._emit('DevicesChanged', lanChanged(2, 'added'));
+    t.proxy._emit('VerdictChanged', lanVerdict('raised'));
+    await t.fail();
+    const ctx = t.notifier.verdictCalls[0]?.[4];
+    check('ListDevices fails: one call', t.notifier.verdictCalls.length === 1);
+    check('with the event headline and no key', ctx?.headline === 'LAN from the event'
+        && ctx?.portNumber === null && ctx?.rateIgnoreKey === null);
+}
+{
+    const t = await deferredClient();
+    t.proxy._emit('DevicesChanged', lanChanged(2, 'added'));
+    t.proxy._emit('VerdictChanged', lanVerdict('raised'));
+    t.client._onVanished();
+    await t.reply([lanTuple()]);
+    check('the daemon vanishes meanwhile: no call', t.notifier.verdictCalls.length === 0);
+}
+{
+    // cable_trust is behind a feature this daemon does not list.
+    const t = await deferredClient({features: []});
+    const gated = [LAN_ID, 'cable_trust', 'raised', {family: v('s', 'cable_trust'),
+        code: v('s', 'epr_contradiction'), severity: v('s', 'warning')}];
+    const tuple = lanTuple(null);
+    tuple[6].verdicts = v('aa{sv}', [gated[3]]);
+    t.proxy._emit('DevicesChanged', lanChanged(2, 'added'));
+    t.proxy._emit('VerdictChanged', gated);
+    await t.reply([tuple]);
+    check('a family the daemon does not list: no call after the wait',
+        t.store.devices.length === 1 && t.notifier.verdictCalls.length === 0);
+}
+{
+    const t = await deferredClient();
+    t.proxy._emit('VerdictChanged', lanVerdict('raised'));
+    check('no ListDevices in flight and an unknown id: called at once',
+        t.notifier.verdictCalls.length === 1
+        && t.notifier.verdictCalls[0][4].headline === LAN_ID);
 }
 
 print('# recent headlines are capped');
