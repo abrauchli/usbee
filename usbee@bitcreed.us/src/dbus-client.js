@@ -11,7 +11,9 @@
 //
 // Devices6 event layer (Phase 05, Plan 05-02; consumer spec section 2 items
 // 2-6): two subscriptions, VerdictChanged and DevicesChanged. A verdict is
-// applied to the stored entry in place, with no ListDevices. A DevicesChanged
+// applied to the stored entry in place, with no ListDevices; one for an entry
+// whose ListDevices is still in flight reaches the notifier after the reply,
+// which has the identity the ignore list is checked against. A DevicesChanged
 // refetches only when its generation is newer than the one held, so a burst
 // of events from one daemon refresh costs one ListDevices; the daemon settles
 // hot-plug bursts itself, so there is no client debounce. The daemon never
@@ -32,7 +34,7 @@ import GLib from 'gi://GLib';
 import {DaemonState, IFACE_GENERATION, MIN_USBEEHIVE_VERSION, isVersionAtLeast}
     from './daemon-status.js';
 // The single unpack boundary; zero imports, so bare-gjs loading still holds.
-import {featureSet, unpackDict} from './wire-unpack.js';
+import {featureSet, unpackDict, verdictOf} from './wire-unpack.js';
 // KIND-02: the hold window, the coalescible categories, the identity key and
 // the hold-and-pair state machine. Both zero-import.
 import {RENUMBER_CATEGORIES, RENUMBER_HOLD_MS, identityKey} from './notify-policy.js';
@@ -113,6 +115,10 @@ const UsbeehiveProxy = Gio.DBusProxy.makeProxyWrapper(IFACE_XML);
 // members (threat T-05-04: a signal flood cannot grow it without limit).
 const RECENT_HEADLINES_MAX = 64;
 
+// The _waitingVerdicts key of an (id, family) pair. NUL cannot occur in a
+// D-Bus string, so waitingKey(id, '') is a prefix of that id's keys only.
+const waitingKey = (id, family) => `${id}\u0000${family}`;
+
 // Whether a Properties.Get error is an answer rather than an accident: the
 // daemon has no such property (UnknownProperty), or the instance asked has
 // already left the bus (NameHasNoOwner; its successor runs its own reads).
@@ -152,9 +158,15 @@ export const DBusClient = GObject.registerClass({
         // comes back after it moved on is stale and dropped (RESEARCH
         // Pitfall 5, threat T-05-05).
         this._snapshotSeq = 0;
-        // The promise of the refetch started for the newest generation, so
-        // an `added` event can wait for the entries it names.
+        // The promise of the newest snapshot, resolving to its outcome (see
+        // _snapshotImmediate), so an `added` toast and a verdict for an entry
+        // not stored yet can wait for the entries they name.
         this._pendingSnapshot = null;
+        // Whether the newest ListDevices has not been answered yet.
+        this._snapshotInFlight = false;
+        // (id, family) key -> the verdict that waits for that answer. A
+        // `cleared`, a `removed` or a vanish takes it out again.
+        this._waitingVerdicts = new Map();
         // id -> headline from recent DevicesChanged members: the headline of
         // a VerdictChanged for an entry the store does not hold yet
         // (consumer spec section 2 item 7). Capped at RECENT_HEADLINES_MAX.
@@ -318,7 +330,7 @@ export const DBusClient = GObject.registerClass({
         this._store.setFeatures(featureSet(features));
         this._store.setDaemonRunning(true);
         this._heldGeneration = 0;
-        this._snapshotImmediate();
+        this._pendingSnapshot = this._snapshotImmediate();
         this.emit('ready');
     }
 
@@ -587,6 +599,8 @@ export const DBusClient = GObject.registerClass({
         this._snapshotSeq++;
         this._heldGeneration = 0;
         this._pendingSnapshot = null;
+        this._snapshotInFlight = false;
+        this._waitingVerdicts.clear();
         this._recentHeadlines.clear();
         // A held renumber toast is about the instance that left: cancel
         // every hold and its timer, toasting nothing (KIND-02).
@@ -612,7 +626,12 @@ export const DBusClient = GObject.registerClass({
     /**
      * VerdictChanged (design 8.1): apply the verdict to the stored entry in
      * place, with no ListDevices (consumer spec section 2 item 5), then hand
-     * it to the notifier with the context it needs to title it.
+     * it to the notifier.
+     *
+     * The daemon emits `added` and `raised` back to back, so the entry is
+     * often still on its way. Then the notifier hears of the verdict after
+     * the reply, because only the entry says which device this is, and with
+     * that whether the user ignores it.
      *
      * @param {string} id
      * @param {string} family
@@ -624,13 +643,60 @@ export const DBusClient = GObject.registerClass({
         // not consumed: its events are dropped.
         if (!this._store.daemonRunning) return;
         this._store.applyVerdict(id, family, change, verdict);
-        const dev = this._store?.devices?.find(d => d.id === id);
-        // Design 8.1: a change of facts alone fires nothing, so the verdict
-        // event is the moment to refresh the entry's other sections too
-        // (MIG-09). Only for an entry the store holds; an unknown one
-        // arrives with the next snapshot.
-        if (dev && (change === 'raised' || change === 'updated'))
-            this._refreshEntry(id);
+        // Whatever waits for this pair is older than this event.
+        const key = waitingKey(id, family);
+        this._waitingVerdicts.delete(key);
+        if (change === 'raised' || change === 'updated') {
+            // Design 8.1: a change of facts alone fires nothing, so the
+            // verdict event is the moment to refresh the entry's other
+            // sections too (MIG-09). Only for an entry the store holds; an
+            // unknown one arrives with the next snapshot.
+            if (this._storedEntry(id) !== null) {
+                this._refreshEntry(id);
+            } else if (this._snapshotInFlight) {
+                this._waitingVerdicts.set(key, verdict);
+                this._notifyAfterSnapshot(id, family, change, verdict)
+                    .catch(e => logError(e, 'USBee: waiting verdict failed'));
+                return;
+            }
+        }
+        this._notifyVerdict(id, family, change, verdict);
+    }
+
+    /**
+     * Notify a verdict whose entry was not stored when it arrived, once the
+     * newest snapshot is in. The entry then decides: without it, or without a
+     * verdict of that family, there is nothing left to say. When the snapshot
+     * failed, the verdict from the event is all there is.
+     *
+     * @param {string} id
+     * @param {string} family
+     * @param {string} change  'raised' | 'updated'.
+     * @param {object} verdict  As recorded in _waitingVerdicts.
+     */
+    async _notifyAfterSnapshot(id, family, change, verdict) {
+        const outcome = await this._newestSnapshot();
+        const key = waitingKey(id, family);
+        // The daemon left, or a later event replaced this verdict.
+        if (outcome === null || this._waitingVerdicts.get(key) !== verdict) return;
+        this._waitingVerdicts.delete(key);
+        const current = outcome === false
+            ? verdict : verdictOf(this._storedEntry(id), family);
+        if (current)
+            this._notifyVerdict(id, family, change, current);
+    }
+
+    /**
+     * Hand a verdict to the notifier with the context it needs to title it,
+     * from the store as it stands now.
+     *
+     * @param {string} id
+     * @param {string} family
+     * @param {string} change  'raised' | 'updated' | 'cleared'.
+     * @param {object} verdict  Plain JS.
+     */
+    _notifyVerdict(id, family, change, verdict) {
+        const dev = this._storedEntry(id);
         const port = dev?.sections?.typec?.port_number;
         const context = {
             headline: this._headlineOf(id) ?? id,
@@ -745,14 +811,11 @@ export const DBusClient = GObject.registerClass({
     }
 
     /**
-     * The stored entry for an id, or null: what identityKey() reads to pair
-     * a renumbered display or Thunderbolt root (KIND-02, D-16).
-     *
-     * @param {string} rootId
-     * @returns {?object}
+     * @param {string} id
+     * @returns {?object}  The stored entry for an id, or null.
      */
-    _rootIdentity(rootId) {
-        return this._store?.devices?.find(d => d.id === rootId) ?? null;
+    _storedEntry(id) {
+        return this._store?.devices?.find(d => d.id === id) ?? null;
     }
 
     /**
@@ -793,14 +856,19 @@ export const DBusClient = GObject.registerClass({
         const removedRoot = kind === 'removed' && notable ? this._rootInfo(rootId) : null;
         // The removed root's identity, from the same pre-refetch store
         // (D-16); the added root's comes from the post-refetch one.
-        const rootEntry = kind === 'removed' && notable ? this._rootIdentity(rootId) : null;
+        const rootEntry = kind === 'removed' && notable ? this._storedEntry(rootId) : null;
 
         // Design 8.1: removed entries take their verdicts with them and no
         // `cleared` fires, so their notifications go now, notable or not.
         if (kind === 'removed') {
-            this._notifier?.onEntriesRemoved(list
+            const ids = list
                 .map(m => (Array.isArray(m) ? m[0] : undefined))
-                .filter(id => typeof id === 'string'));
+                .filter(id => typeof id === 'string');
+            this._notifier?.onEntriesRemoved(ids);
+            for (const key of [...this._waitingVerdicts.keys()]) {
+                if (ids.some(id => key.startsWith(waitingKey(id, ''))))
+                    this._waitingVerdicts.delete(key);
+            }
         }
 
         if (kind === 'reconnected' && Array.isArray(detail?.previous_ids)) {
@@ -821,6 +889,7 @@ export const DBusClient = GObject.registerClass({
             this._pendingSnapshot = this._snapshotImmediate().then(ok => {
                 if (ok === false && this._heldGeneration === generation)
                     this._heldGeneration = previous;
+                return ok;
             });
         }
 
@@ -852,26 +921,35 @@ export const DBusClient = GObject.registerClass({
         return entry === null || this._store.entryAllowed?.(entry) !== false;
     }
 
+    /**
+     * Wait for the newest snapshot. A newer generation that starts another
+     * ListDevices while one is in flight makes that reply stale, and
+     * _snapshotImmediate drops it without touching the store, so wait again
+     * until no newer snapshot replaced the one awaited (CR-02).
+     *
+     * @returns {Promise<boolean|undefined|null>}  Its outcome, as
+     *   _snapshotImmediate gives it (undefined when there was none to wait
+     *   for), or null when the daemon left meanwhile.
+     */
+    async _newestSnapshot() {
+        const lifecycle = this._lifecycle;
+        let pending;
+        let outcome;
+        do {
+            pending = this._pendingSnapshot;
+            outcome = await pending;
+            if (this._proxy === null || lifecycle !== this._lifecycle) return null;
+        } while (pending !== this._pendingSnapshot);
+        return outcome ?? undefined;
+    }
+
     // Wait for the refetch that brings the added entries, then toast with
     // the root's post-refetch classification, through the renumber
     // coalescer for a display or Thunderbolt root (KIND-02). Bails when the
     // daemon left meanwhile.
-    //
-    // The snapshot awaited is the newest one: a newer generation that starts
-    // another ListDevices while this one is in flight makes this reply stale,
-    // and _snapshotImmediate drops it without touching the store. Toasting
-    // then would read a store that lacks the added root and skip the
-    // coalescer, so wait again until no newer snapshot replaced the one
-    // awaited (CR-02).
     async _toastAdded(rootId, pairs) {
-        const lifecycle = this._lifecycle;
-        let pending;
-        do {
-            pending = this._pendingSnapshot;
-            await pending;
-            if (this._proxy === null || lifecycle !== this._lifecycle) return;
-        } while (pending !== this._pendingSnapshot);
-        const entry = this._rootIdentity(rootId);
+        if (await this._newestSnapshot() === null) return;
+        const entry = this._storedEntry(rootId);
         if (!this._rootAllowed(entry)) return;
         const info = this._rootInfo(rootId);
         if (RENUMBER_CATEGORIES.has(entry?.category))
@@ -907,6 +985,7 @@ export const DBusClient = GObject.registerClass({
     async _snapshotImmediate() {
         if (!this._proxy) return undefined;
         const seq = ++this._snapshotSeq;
+        this._snapshotInFlight = true;
         try {
             // GJS 1.80 (GNOME 46): makeProxyWrapper *Remote() is callback-style,
             // not Promise-style. Wrap it ourselves. (Confirmed against the
@@ -918,6 +997,7 @@ export const DBusClient = GObject.registerClass({
                 });
             });
             if (seq !== this._snapshotSeq) return undefined;
+            this._snapshotInFlight = false;
             this._store.setDevices(entries);
             // A verdict can leave without a `cleared` (design 8.1: a
             // `fault` on partner detach, an entry's removal); the fresh
@@ -927,6 +1007,7 @@ export const DBusClient = GObject.registerClass({
             return true;
         } catch (e) {
             if (seq !== this._snapshotSeq) return undefined;
+            this._snapshotInFlight = false;
             // Per PITFALLS §7 — catch only because we have a recovery strategy:
             // keep prior store state, log once, let next signal retry (the
             // `false` lets _onDevicesChanged give the generation back, so
