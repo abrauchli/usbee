@@ -202,6 +202,12 @@ export class Notifier {
             // item. The actions persist from construction.
             existing.title = title;
             existing.body = body;
+            // Raised before the device was identified (a failed
+            // ListDevices): keep the key a later event brings, so ignoring
+            // the device still dismisses this notification.
+            const known = this._subjects.get(existing);
+            if (known && rateKey !== null)
+                known.rateIgnoreKey = rateKey;
             return;
         }
 

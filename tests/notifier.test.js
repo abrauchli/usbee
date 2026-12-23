@@ -210,6 +210,20 @@ print('# ignored devices');
         'Camera — Slow USB link', 'Disk — Over-current fault', 'Unknown — Slow USB link']));
 }
 
+print('# a notification raised before the device was identified');
+{
+    // dbus-client.js has no key while the entry is not stored, as after a
+    // failed ListDevices. A later event brings it.
+    const t = setup();
+    raiseSlow(t.notifier, 'usb:1-2', 'Disk', null);
+    raiseSlow(t.notifier, 'usb:1-2', 'Disk', DISK_KEY, 'updated');
+    raiseSlow(t.notifier, 'usb:1-2', 'Disk', null, 'updated');
+    t.settings.data['data-rate-ignores'] = [[DISK_KEY, 'Disk']];
+    t.notifier.dismissIgnoredRateNotifications();
+    check('ignoring the device later dismisses it',
+        t.shown.length === 1 && t.open.length === 0);
+}
+
 print('# reconnected moves notifications and mutes');
 {
     const t = setup({'verdict-mutes': [['usb:3-1', 'fault', 'NIC'], ['usb:9', 'fault', 'X']]});
