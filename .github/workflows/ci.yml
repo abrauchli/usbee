@@ -75,11 +75,12 @@ jobs:
       # resource URI (resource:///org/gnome/shell/extensions/extension.js —
       # verdict-text.js, label-table.js, device-store.js) runs only through
       # tests/shell-stub.js, which imports a copy of src/ with that URI
-      # pointed at a gettext stub (no build step). Modules that also import
-      # the Shell UI (popover.js, tile.js, notifier.js, empty-state.js) can
-      # ONLY run inside gnome-shell, so they are covered by source-level
+      # pointed at a gettext stub (no build step). notifier.js runs the same
+      # way: its two Shell UI imports are pointed at tests/shell-fakes/. The
+      # other Shell UI modules (popover.js, tile.js, empty-state.js) can ONLY
+      # run inside gnome-shell, so they are covered by source-level
       # structural guards inside these suites instead. That is also why the
-      # verdict, containment and notification logic lives in the
+      # verdict, containment and notification decisions live in the
       # bare-gjs-loadable modules.
       #
       # The glob picks up a new CI-safe test file with no edit here, so

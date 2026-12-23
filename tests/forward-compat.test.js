@@ -3,17 +3,17 @@
 //
 // WIRE-04 regression suite: everything usbeehive may add, remove or rename
 // on the wire must land somewhere safe. This file holds the source-level
-// structural guards over the modules that DO import gnome-shell resources
-// (popover.js, device-store.js, tile.js, notifier.js, dbus-client.js,
-// prefs.js, stylesheet.css) and therefore cannot be loaded here at all.
+// structural guards over the files bare gjs cannot load (popover.js, tile.js,
+// prefs.js, stylesheet.css) and over the wiring between modules.
+// notifier.js, device-store.js and verdict-text.js load through
+// tests/shell-stub.js: see tests/notifier.test.js and tests/shell-text.test.js.
 // Precedent: tests/daemon-status.test.js.
 //
 // The real unit tests of the zero-import policy modules moved out in Plan
 // 05-01, one suite per module:
 //   tests/link-verdict.test.js     — src/link-verdict.js
 //   tests/property-policy.test.js  — src/property-policy.js
-//   tests/notify-policy.test.js    — src/notify-policy.js (and the
-//                                    notifier.js tiering guard)
+//   tests/notify-policy.test.js    — src/notify-policy.js
 // This file imports only daemon-status.js, so an export deleted from one of
 // those modules cannot break its module link step: the guards here only
 // search source text for their names.
@@ -976,18 +976,6 @@ print('# the per-device ignore switch (261209-l9k)');
 
 print('# ignored devices stay quiet and are listed in Preferences (261209-l9k)');
 {
-    const notifier = readSource('usbee@bitcreed.us/src/notifier.js');
-    check("notifier.js imports isRateIgnoredVerdict from './rate-ignores.js'",
-        /import\s*\{[^}]*\bisRateIgnoredVerdict\b[^}]*\}\s*from\s*'\.\/rate-ignores\.js'/
-            .test(notifier));
-    const onVerdict = between(notifier, '    onVerdictChanged(', '\n    }\n');
-    check('onVerdictChanged reads data-rate-ignores live',
-        onVerdict.includes("get_value('data-rate-ignores')"));
-    check('onVerdictChanged gates on isRateIgnoredVerdict',
-        onVerdict.includes('isRateIgnoredVerdict('));
-    check('notifier.js defines dismissIgnoredRateNotifications()',
-        notifier.includes('dismissIgnoredRateNotifications() {'));
-
     const ext = readSource('usbee@bitcreed.us/extension.js');
     check('extension.js dismisses ignored data-rate notifications after applying',
         ext.includes('this._notifier?.dismissIgnoredRateNotifications()'));

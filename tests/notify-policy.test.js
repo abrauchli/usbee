@@ -3,10 +3,11 @@
 //
 // Unit tests of src/notify-policy.js (the deprecated data-rate mute list the
 // migration reads, the warning-only verdict gate, and the device-change toast
-// scope and subject), plus source guards that src/notifier.js has one verdict
-// path and one device-change path, and that src/verdict-text.js composes
-// every parity code. The verdict-mutes helpers and the migration have their
-// own suite, tests/verdict-mutes.test.js.
+// scope and subject), plus source guards that src/notifier.js holds none of the
+// paths deleted with the earlier interface, and that src/verdict-text.js
+// composes every parity code. What notifier.js does is tested in
+// tests/notifier.test.js; the verdict-mutes helpers and the migration have
+// their own suite, tests/verdict-mutes.test.js.
 //
 // Moved verbatim out of tests/forward-compat.test.js in Plan 05-01 so each
 // zero-import policy module has its own suite and the wave-2 plans of Phase
@@ -14,7 +15,7 @@
 //
 // Runtime — plain GJS, NOT node:test (see tests/forward-compat.test.js for
 // why). notify-policy.js imports nothing,
-// so it loads under bare gjs in CI; notifier.js is only read as text.
+// so it loads under bare gjs in CI; notifier.js is only read as text here.
 //
 // Run from the repo root:
 //     gjs -m tests/notify-policy.test.js
@@ -173,80 +174,14 @@ print('# notify-policy — snapshotKeepsVerdictNotification (CR-02)');
             'x', 'data_rate') === true);
 }
 
-// Slice one method body out of a class source by its declaration text. A
-// lazy regex would run past the closing brace into the next method.
-function methodBody(src, decl) {
-    const start = src.indexOf(decl);
-    return start < 0 ? '' : src.slice(start, src.indexOf('\n    }\n', start));
-}
-
-print('# notifier.js has one verdict path');
+print('# notifier.js has no old path');
 {
     const src = readSource('usbee@bitcreed.us/src/notifier.js');
     check('notifier.js source is readable', src.length > 0);
-    check('notifier.js defines onVerdictChanged(id, family, change, verdict, context)',
-        src.includes('onVerdictChanged(id, family, change, verdict, context) {'));
-    check("notifier.js imports from './verdict-text.js'",
-        src.includes("from './verdict-text.js'"));
-    check('the constructor runs the verdict-mutes migration',
-        methodBody(src, 'constructor(settings, registry, extension) {')
-            .includes('runVerdictMuteMigration('));
-    const verdictBody = methodBody(src, 'onVerdictChanged(id, family, change, verdict, context) {');
-    check("onVerdictChanged reads 'verdict-mutes' live",
-        verdictBody.includes("this._settings.get_value('verdict-mutes')"));
-    check('onVerdictChanged gates on isNotifiableVerdict',
-        verdictBody.includes('isNotifiableVerdict(change, verdict)'));
-    check('onVerdictChanged checks the (id, family) mute',
-        verdictBody.includes('isVerdictMuted(entries, id, family)'));
-    check('onVerdictChanged composes text through verdictNotificationText',
-        verdictBody.includes('verdictNotificationText(family, verdict,'));
-    check('notifications are keyed on (id, family)',
-        src.includes('notificationKey(id, family)'));
-    check("notifier.js carries the msgid \"Don't notify about this again\"",
-        src.includes(`_("Don't notify about this again")`));
-    check('the mute action writes verdict-mutes through withVerdictMute',
-        src.includes("set_value('verdict-mutes'") && src.includes('withVerdictMute('));
     // Only verdict-text.js reads the daemon's advisory prose; it decides
     // when (an unknown code) and how (plain text) it may be shown.
     check('notifier.js never reads verdict.summary or verdict.detail',
         !/verdict\??\.(summary|detail)\b/.test(src));
-}
-
-print('# notifier.js has two event entry points and no old path');
-{
-    const src = readSource('usbee@bitcreed.us/src/notifier.js');
-    check('notifier.js defines onDeviceChange(kind, members, rootInfo)',
-        src.includes('onDeviceChange(kind, members, rootInfo) {'));
-    check('notifier.js defines onDevicesReconnected(previousIds, ids)',
-        src.includes('onDevicesReconnected(previousIds, ids) {'));
-    check('notifier.js keeps onDaemonVanished', src.includes('onDaemonVanished() {'));
-    for (const msgid of ['Connected: %s', 'Disconnected: %s',
-        'Connected: %s and 1 more', 'Connected: %s and %d more',
-        'Disconnected: %s and 1 more', 'Disconnected: %s and %d more'])
-        check(`notifier.js carries the msgid '${msgid}'`, src.includes(`_('${msgid}')`));
-    const changeBody = methodBody(src, 'onDeviceChange(kind, members, rootInfo) {');
-    check("onDeviceChange reads 'device-change-notify-scope' live",
-        changeBody.includes("get_string('device-change-notify-scope')"));
-    check('onDeviceChange delegates to shouldToastDeviceChange',
-        changeBody.includes('shouldToastDeviceChange(scope, rootInfo)'));
-    check('device-change toasts stay out of the persistent map',
-        !changeBody.includes('this._notifications.set('));
-    check('device-change toasts are marked transient (WR-04)',
-        changeBody.includes('isTransient: true'));
-    const movedBody = methodBody(src, 'onDevicesReconnected(previousIds, ids) {');
-    check('onDevicesReconnected moves the mutes through withMovedVerdictMuteIds',
-        movedBody.includes('withMovedVerdictMuteIds('));
-
-    // CR-02: design 8.1 fires no `cleared` for a removed entry's verdicts.
-    const removedBody = methodBody(src, 'onEntriesRemoved(ids) {');
-    check('notifier.js defines onEntriesRemoved(ids)', removedBody !== '');
-    check('onEntriesRemoved destroys notifications by subject id',
-        removedBody.includes('gone.has(subject.id)') && removedBody.includes('.destroy('));
-    const snapshotBody = methodBody(src, 'onDevicesSnapshot(devices) {');
-    check('notifier.js defines onDevicesSnapshot(devices)', snapshotBody !== '');
-    check('onDevicesSnapshot delegates to snapshotKeepsVerdictNotification',
-        snapshotBody.includes('snapshotKeepsVerdictNotification(devices, subject.id, subject.family)')
-        && snapshotBody.includes('.destroy('));
 
     // The deleted names are assembled from pieces, so this file holds no
     // literal of them for a later grep to trip on.

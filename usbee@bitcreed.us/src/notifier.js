@@ -56,8 +56,9 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 
-// The mute-list and scope decisions live in a zero-import module so bare-gjs
-// CI can unit-test them; this file cannot be loaded outside gnome-shell.
+// The mute-list and scope decisions live in a zero-import module with its own
+// suite. This file runs in CI through tests/shell-stub.js, over fakes of the
+// two Shell UI modules above.
 import {deviceChangeSubject, isNotifiableVerdict, isVerdictMuted,
     runVerdictMuteMigration, shouldToastDeviceChange,
     snapshotKeepsVerdictNotification, verdictMuteEntries,
