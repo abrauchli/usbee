@@ -3,8 +3,8 @@
 //
 // The "does this event deserve a notification, and is it muted" decisions,
 // split out of src/notifier.js so they can be unit-tested under bare gjs
-// (notifier.js itself imports gnome-shell's MessageTray and can only run
-// inside the Shell).
+// and shared with prefs.js (notifier.js itself imports gnome-shell's
+// MessageTray).
 //
 // THIS MODULE MUST HAVE ZERO IMPORTS — same contract as src/daemon-status.js.
 // prefs.js imports it too, and the preferences process cannot resolve the
