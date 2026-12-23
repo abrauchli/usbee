@@ -847,8 +847,8 @@ function lookup(byId, id) {
  *   `typec_port` therefore gets `viaId` null without reading its own `via`
  *   and without the tree walk: a port never reads "Through:" its own dock
  *   (orchestrator ruling 6, 07-RESEARCH Pitfall 2).
- * - `viaHeadline` is the anchor entry's headline from the store, or null
- *   when the store does not hold it.
+ * - `viaHeadline` is the title the anchor's own row carries
+ *   (resolveHeadline), or null when the store does not hold the anchor.
  *
  * No id string is ever parsed: ids are opaque keys, and the tree is learned
  * from `topology.parent_id` alone. The walk is bounded by MAX_TREE_WALK and
@@ -892,11 +892,11 @@ export function deriveTopologyInfo(device, byId) {
         }
     }
 
+    const anchor = viaId === null ? undefined : lookup(byId, viaId);
     return {
         hubDepthExternal: numberOrNull(topology.hub_depth_external),
         viaId,
-        viaHeadline: viaId === null
-            ? null : stringOrNull(lookup(byId, viaId)?.headline),
+        viaHeadline: anchor === undefined ? null : resolveHeadline(anchor),
     };
 }
 

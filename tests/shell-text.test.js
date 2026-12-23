@@ -16,6 +16,8 @@
 //   - the Ethernet row's advertised maximum, and one sentence about a
 //     limiting hub for the Link and Ethernet rows;
 //   - the popover header's plural choice for USB-only and mixed lists;
+//   - amps with the two decimals the standard PD currents need, and the name
+//     a screen reader gets for a row;
 //   - a caption for every token in SOURCE_TOKENS, and none for others;
 //   - DeviceStore.tileText end to end for a device a hub keeps below its
 //     capability (quick task 261209-l9j);
@@ -61,7 +63,10 @@ const {
         networkLinkRowText, verdictNotificationText,
     },
     'label-table.js': {formatValueForKey, labelForKey, sourceCaption},
-    'device-store.js': {DeviceStore, deriveTileText, hasIssue, popoverHeaderText},
+    'device-store.js': {
+        DeviceStore, deriveTileText, formatAmps, hasIssue, popoverHeaderText,
+        rowAccessibleName,
+    },
 } = await importWithShellStub(['verdict-text.js', 'label-table.js', 'device-store.js']);
 
 // --- The over-current notification (FLT-01, D-02) ---------------------------
@@ -273,6 +278,27 @@ print('# popoverHeaderText — plural choice');
     check('no issue gives an empty subtitle', popoverHeaderText(3, 0, true).subtitle === '');
     check('one issue reads "1 issue"', popoverHeaderText(3, 1, false).subtitle === '1 issue');
     check('three issues read "3 issues"', popoverHeaderText(3, 3, true).subtitle === '3 issues');
+}
+
+// --- Amps and the row's accessible name (261223-lin F5, F3) -----------------
+
+print('# formatAmps — standard PD currents keep both decimals');
+{
+    for (const [ma, text] of [[3250, '3.25 A'], [2250, '2.25 A'], [1500, '1.5 A'],
+        [3000, '3 A'], [0, '0 A'], [NaN, '—'], [-1, '—']])
+        check(`${ma} mA gives "${text}"`, formatAmps(ma) === text);
+}
+
+print('# rowAccessibleName — what a screen reader says for a row');
+{
+    check('rate and issue follow the device name',
+        rowAccessibleName('Disk', '480 Mb/s', true) === 'Disk, 480 Mb/s, has an issue');
+    check('a healthy device reads name and rate',
+        rowAccessibleName('Disk', '480 Mb/s', false) === 'Disk, 480 Mb/s');
+    check('an issue without a rate leaves no gap',
+        rowAccessibleName('Disk', '', true) === 'Disk, has an issue');
+    check('with neither, the row keeps the name the Shell gives it',
+        rowAccessibleName('Disk', '', false) === null);
 }
 
 // --- Source captions (SRC-01, SRC-02) ---------------------------------------

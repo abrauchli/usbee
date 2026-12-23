@@ -59,7 +59,7 @@ import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js'
 // The mute-list and scope decisions live in a zero-import module with its own
 // suite. This file runs in CI through tests/shell-stub.js, over fakes of the
 // two Shell UI modules above.
-import {deviceChangeSubject, isNotifiableVerdict, isVerdictMuted,
+import {deviceChangeSubject, idMoves, isNotifiableVerdict, isVerdictMuted,
     runVerdictMuteMigration, shouldToastDeviceChange,
     snapshotKeepsVerdictNotification, verdictMuteEntries,
     withMovedVerdictMuteIds, withVerdictMute} from './notify-policy.js';
@@ -307,16 +307,7 @@ export class Notifier {
      * @param {Array<string>} ids
      */
     onDevicesReconnected(previousIds, ids) {
-        const moves = new Map();
-        if (Array.isArray(previousIds) && Array.isArray(ids)) {
-            for (let i = 0; i < previousIds.length; i++) {
-                const from = previousIds[i];
-                const to = ids[i];
-                if (typeof from !== 'string' || from === '') continue;
-                if (typeof to !== 'string' || to === '' || to === from) continue;
-                if (!moves.has(from)) moves.set(from, to);
-            }
-        }
+        const moves = idMoves(previousIds, ids);
         if (moves.size === 0) return;
 
         // Rebuild the map in one pass, so a chain or swap of ids within the

@@ -10,9 +10,10 @@
 //
 // Why a separate module: device-store.js imports gnome-shell's extension
 // resource for gettext and cannot load under bare gjs. This module imports
-// only the zero-import wire-unpack.js, so tests/store-mutations.test.js runs
-// it for real.
+// only the zero-import notify-policy.js and wire-unpack.js, so
+// tests/store-mutations.test.js runs it for real.
 
+import {idMoves} from './notify-policy.js';
 import {unpackDeviceEntry} from './wire-unpack.js';
 
 // VerdictChanged `change` tokens (design spec table 4.44). Any other token,
@@ -81,17 +82,16 @@ export function applyVerdictTo(devices, id, family, change, verdict) {
 
 /**
  * Rename entries after a DevicesChanged `reconnected` event: the location
- * kept its name but, for example, came back on a new bus number. For each
- * index where both ids are strings and differ, the entry with the previous
- * id takes the new id, unless that id stays taken.
+ * kept its name but, for example, came back on a new bus number. Each entry
+ * that idMoves() moves takes its new id, unless that id stays taken.
  *
  * The moves are decided together against the original list, not one after
- * another, so a chain (A→B, B→C) or a swap (A↔B) in one event lands whole —
- * the same rule Notifier.onDevicesReconnected and withMovedVerdictMuteIds
- * apply, so the three per-id stores agree. The first move of an id wins. A
- * move whose target is held by an entry that is not moving, or claimed by
- * an earlier move, is dropped, and its entry keeps its id (which can in turn
- * block a move onto it).
+ * another, so a chain (A→B, B→C) or a swap (A↔B) in one event lands whole.
+ * Notifier.onDevicesReconnected and withMovedVerdictMuteIds take the same
+ * moves from idMoves(), so the three per-id stores agree. A move whose
+ * target is held by an entry that is not moving, or claimed by an earlier
+ * move, is dropped, and its entry keeps its id (which can in turn block a
+ * move onto it).
  *
  * @param {object[]} devices  Current store entries.
  * @param {string[]} previousIds  detail.previous_ids.
@@ -99,17 +99,9 @@ export function applyVerdictTo(devices, id, family, change, verdict) {
  * @returns {?object[]}  The new list, or null when nothing was renamed.
  */
 export function moveIdsIn(devices, previousIds, ids) {
-    if (!Array.isArray(devices) || !Array.isArray(previousIds) || !Array.isArray(ids))
+    if (!Array.isArray(devices))
         return null;
-    const moves = new Map();
-    const n = Math.min(previousIds.length, ids.length);
-    for (let i = 0; i < n; i++) {
-        const from = previousIds[i];
-        const to = ids[i];
-        if (typeof from !== 'string' || typeof to !== 'string' || from === to)
-            continue;
-        if (!moves.has(from)) moves.set(from, to);
-    }
+    const moves = idMoves(previousIds, ids);
 
     // Settle which entries really move: drop one blocked move at a time
     // until none is blocked, since each drop turns its entry into a fixed

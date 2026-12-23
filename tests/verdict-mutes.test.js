@@ -22,7 +22,7 @@ import System from 'system';
 import GLib from 'gi://GLib';
 
 import {
-    isVerdictMuted, migratedVerdictMutes, runVerdictMuteMigration,
+    idMoves, isVerdictMuted, migratedVerdictMutes, runVerdictMuteMigration,
     verdictMuteEntries, withMovedVerdictMuteIds, withVerdictMute,
     withoutVerdictMute,
 } from '../usbee@bitcreed.us/src/notify-policy.js';
@@ -163,6 +163,26 @@ print('# migratedVerdictMutes — spec 9.2 steps 1-4');
     check('a non-array verdict-mutes is tolerated',
         same(migratedVerdictMutes(['0'], [], 'junk', portLabel),
             [['typec:port0', 'charging', 'P0']]));
+}
+
+// --- idMoves --------------------------------------------------------------------
+
+print('# idMoves — the one rule for a reconnected event');
+{
+    const pairs = (from, to) => [...idMoves(from, to)];
+    check('the two lists are paired up',
+        same(pairs(['a', 'b'], ['c', 'd']), [['a', 'c'], ['b', 'd']]));
+    check('a non-string id on either side is skipped',
+        same(pairs([1, 'b', 'c'], ['x', null, 'd']), [['c', 'd']]));
+    check('an empty id on either side is skipped',
+        same(pairs(['', 'b', 'c'], ['x', '', 'd']), [['c', 'd']]));
+    check('equal ids are no move', same(pairs(['a'], ['a']), []));
+    check('the first move of an id wins', same(pairs(['a', 'a'], ['b', 'c']), [['a', 'b']]));
+    check('a previous id without a partner is skipped',
+        same(pairs(['a', 'b'], ['c']), [['a', 'c']]));
+    check('non-arrays give an empty Map',
+        idMoves(null, ['a']) instanceof Map && idMoves(null, ['a']).size === 0
+        && idMoves(['a'], undefined).size === 0);
 }
 
 // --- withMovedVerdictMuteIds ----------------------------------------------------

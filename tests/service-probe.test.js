@@ -24,14 +24,13 @@
 //     gjs -m tests/service-probe.test.js
 // Exit status is non-zero if any assertion fails.
 //
-// NOTE ON THE D-BUS SURFACE: refreshInstallStateAsync() talks to the live
-// session bus, so it is deliberately NOT exercised here — CI has no systemd
-// user manager and a test that depends on one is a test that fails for the
-// wrong reason. Its bus coordinates are guarded structurally below instead,
-// and it was verified against a real user manager during 260910-myu.
-// startDaemonUnit() and enableAndStartDaemonUnit() take an injectable
-// transport (quick task 261207-f8w), so their call SEQUENCES are tested
-// against a fake below; only the private real transport stays untested here.
+// NOTE ON THE D-BUS SURFACE: nothing here talks to the live session bus. CI
+// has no systemd user manager, and a test that depends on one fails for the
+// wrong reason. refreshInstallStateAsync() takes the question it asks systemd
+// as a parameter, and startDaemonUnit() and enableAndStartDaemonUnit() take
+// their transport, so what they do with the answers is tested against fakes
+// below. The private functions that make the real calls are only guarded
+// structurally.
 // queryInterfaceGeneration() takes its connection as an argument.
 
 import System from 'system';
@@ -40,7 +39,8 @@ import GLib from 'gi://GLib';
 import {EnableStep, InstallState, SYSTEMD_BUS_NAME, SYSTEMD_MANAGER_IFACE,
     SYSTEMD_OBJECT_PATH, UNIT_SEARCH_PATHS, USBEEHIVE_BINARY, USBEEHIVE_UNIT,
     classifyInstall, enableAndStartDaemonUnit, invalidateInstallCache,
-    probeInstallState, queryInterfaceGeneration, startDaemonUnit}
+    probeInstallState, queryInterfaceGeneration, refreshInstallStateAsync,
+    startDaemonUnit}
     from '../usbee@bitcreed.us/src/service-probe.js';
 
 let failures = 0;
@@ -156,6 +156,68 @@ print('# probeInstallState');
     const binFound = GLib.find_program_in_path(USBEEHIVE_BINARY) !== null;
     check('matches classifyInstall on the live filesystem',
         state === classifyInstall(unitFound, binFound));
+}
+
+// --- What systemd said outlives the cache (261223-lin F15) ------------------
+
+print('# refreshInstallStateAsync — a yes from systemd is remembered');
+{
+    // Independent of what is installed on this machine: no search path, and
+    // a clock the test moves.
+    const paths = UNIT_SEARCH_PATHS.splice(0);
+    const realClock = GLib.get_monotonic_time;
+    let now = 1000 * GLib.USEC_PER_SEC;
+    GLib.get_monotonic_time = () => now;
+    const expireCache = () => {
+        now += 31 * GLib.USEC_PER_SEC;
+    };
+    // Lets systemd answer true, false or null (could not ask) at once.
+    const answer = hasUnit => {
+        const settled = [];
+        refreshInstallStateAsync(state => settled.push(state), onAnswer => onAnswer(hasUnit));
+        return settled;
+    };
+    const installed = () => probeInstallState() === InstallState.INSTALLED;
+    try {
+        invalidateInstallCache();
+        check('no unit file and no answer: not INSTALLED', !installed());
+
+        const yes = answer(true);
+        check('a yes settles once, with INSTALLED',
+            yes.length === 1 && yes[0] === InstallState.INSTALLED);
+        check('after a yes: INSTALLED at once', installed());
+        expireCache();
+        check('after a yes: still INSTALLED when the cache has expired', installed());
+
+        const unknown = answer(null);
+        check('"could not ask" settles once, with the state as it was',
+            unknown.length === 1 && unknown[0] === InstallState.INSTALLED);
+        expireCache();
+        check('"could not ask" does not forget the yes', installed());
+
+        const no = answer(false);
+        check('a no settles once, not INSTALLED',
+            no.length === 1 && no[0] !== InstallState.INSTALLED);
+        check('after a no: not INSTALLED', !installed());
+        expireCache();
+        check('after a no: not INSTALLED when the cache has expired', !installed());
+
+        UNIT_SEARCH_PATHS.push(GLib.filename_from_uri(import.meta.url)[0]);
+        expireCache();
+        check('a unit file installed after a no is found', installed());
+        UNIT_SEARCH_PATHS.splice(0);
+
+        answer(true);
+        invalidateInstallCache();
+        check('invalidateInstallCache() forgets the yes', !installed());
+        check('the callback is optional',
+            refreshInstallStateAsync(null, onAnswer => onAnswer(true)) === undefined
+            && installed());
+    } finally {
+        GLib.get_monotonic_time = realClock;
+        UNIT_SEARCH_PATHS.splice(0, UNIT_SEARCH_PATHS.length, ...paths);
+        invalidateInstallCache();
+    }
 }
 
 // --- systemd coordinates ----------------------------------------------------

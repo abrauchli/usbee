@@ -63,18 +63,17 @@ export function formatVolts(mv) {
 }
 
 /**
- * Format a milliamp count for display.
- * Whole-amp values drop the decimal ("3 A"); fractional values keep one
- * decimal ("1.5 A"). Non-finite or negative inputs render as the gettext
- * em-dash placeholder (mirrors formatWatts WR-05 defensive guard).
+ * Format a milliamp count for display, without trailing zeros ("3 A",
+ * "1.5 A"). Two decimals, because 3.25 A and 2.25 A are standard PD currents
+ * and one decimal would show a current no charger offers. Non-finite or
+ * negative inputs render as the gettext em-dash placeholder (mirrors
+ * formatWatts WR-05 defensive guard).
  * @param {number} ma  Milliamps (e.g. 3000 → "3 A").
  * @returns {string}
  */
 export function formatAmps(ma) {
     if (!Number.isFinite(ma) || ma < 0) return _('—');
-    return ma % 1000 === 0
-        ? `${ma / 1000} A`
-        : `${(ma / 1000).toFixed(1)} A`;
+    return `${Number((ma / 1000).toFixed(2))} A`;
 }
 
 /**
@@ -389,6 +388,26 @@ export function popoverHeaderText(n, issues, usbOnly = true) {
     const subtitle = issues === 0 ? ''
         : issues === 1 ? _('1 issue') : _('%d issues').format(issues);
     return {title, subtitle};
+}
+
+/**
+ * What a screen reader says for a collapsed device row. The row shows the
+ * rate and the issue mark beside its title, where the accessible name the
+ * Shell derives from the title alone would leave them out.
+ *
+ * @param {string} headline  The row's title.
+ * @param {string} rateText  The formatted link rate, '' when the row has none.
+ * @param {boolean} issue  Whether the row is flagged (hasIssue).
+ * @returns {?string}  null when the title says it all.
+ */
+export function rowAccessibleName(headline, rateText, issue) {
+    if (rateText === '' && !issue)
+        return null;
+    // Translators: spoken by a screen reader after a device's name and link
+    // speed, e.g. "Disk, 480 Mb/s, has an issue".
+    return [headline, rateText, issue ? _('has an issue') : '']
+        .filter(part => part !== '')
+        .join(', ');
 }
 
 /**

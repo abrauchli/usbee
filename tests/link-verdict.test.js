@@ -1425,9 +1425,16 @@ print('# deriveTopologyInfo — hub depth and the tree top\'s via, no id parsing
         new Map([[orphanTop.id, orphanTop]]));
     check('a missing anchor gives the id and a null headline',
         orphan.viaId === 'tb:0-9' && orphan.viaHeadline === null);
-    check('an anchor with a non-string headline gives null',
+    check('an anchor with a non-string headline gives its id, as its own row does',
         deriveTopologyInfo(orphanTop, new Map([['tb:0-9',
-            {id: 'tb:0-9', headline: 7}]])).viaHeadline === null);
+            {id: 'tb:0-9', headline: 7}]])).viaHeadline === 'tb:0-9');
+    // Without a product string the row title comes from the hardware
+    // database, so the caption must name the hub the same way.
+    const nameless = device({id: 'tb:0-9', headline: 'Genesys Logic, Inc. Hub',
+        sections: {identity: {vendor: 'Genesys Logic, Inc.', product_db: 'GL3523 Hub'}}});
+    check('an anchor without a product string is named as its own row is',
+        deriveTopologyInfo(orphanTop, new Map([['tb:0-9', nameless]])).viaHeadline
+            === 'Genesys Logic, Inc. GL3523 Hub');
 }
 {
     // The 0.13.0 USB case: a built-in tree, whose top is on the host's own

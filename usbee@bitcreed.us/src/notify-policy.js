@@ -158,6 +158,30 @@ export function migratedVerdictMutes(portMutes, dataRateMutes, verdictMutes, por
 }
 
 /**
+ * The id moves a `DevicesChanged` `reconnected` event reports, old id to new
+ * id. The mutes, the open notifications and the store all take their moves
+ * from here, so they cannot disagree about one event. An index without two
+ * different, non-empty id strings is no move; the first move of an id wins.
+ *
+ * @param {Array<string>} previousIds  detail.previous_ids, parallel to ids.
+ * @param {Array<string>} ids  The member ids.
+ * @returns {Map<string, string>}  Empty when nothing moved.
+ */
+export function idMoves(previousIds, ids) {
+    const moves = new Map();
+    if (Array.isArray(previousIds) && Array.isArray(ids)) {
+        for (let i = 0; i < previousIds.length; i++) {
+            const from = previousIds[i];
+            const to = ids[i];
+            if (typeof from !== 'string' || from === '') continue;
+            if (typeof to !== 'string' || to === '' || to === from) continue;
+            if (!moves.has(from)) moves.set(from, to);
+        }
+    }
+    return moves;
+}
+
+/**
  * Carry mutes across a `DevicesChanged` `reconnected` event (consumer spec
  * section 7): every entry whose id is previousIds[i] gets the id ids[i].
  * When the moved pair collides with an entry already muted under
@@ -170,16 +194,7 @@ export function migratedVerdictMutes(portMutes, dataRateMutes, verdictMutes, por
  *   when nothing moved.
  */
 export function withMovedVerdictMuteIds(entries, previousIds, ids) {
-    const moves = new Map();
-    if (Array.isArray(previousIds) && Array.isArray(ids)) {
-        for (let i = 0; i < previousIds.length; i++) {
-            const from = previousIds[i];
-            const to = ids[i];
-            if (typeof from !== 'string' || from === '') continue;
-            if (typeof to !== 'string' || to === '' || to === from) continue;
-            if (!moves.has(from)) moves.set(from, to);
-        }
-    }
+    const moves = idMoves(previousIds, ids);
     if (moves.size === 0) return entries.map(e => e.slice());
 
     const key = (id, family) => id + '\u0000' + family;

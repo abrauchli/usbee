@@ -110,6 +110,11 @@ const PROBE_CACHE_TTL_US = 30 * GLib.USEC_PER_SEC;
 let _cachedState = null;
 let _cachedAt = 0;
 
+// systemd reported the unit. It can know one that stat() cannot find, so the
+// answer has to outlive the cache. Only a yes is remembered: a remembered no
+// would hide a unit file the user has just installed.
+let _systemdSawUnit = false;
+
 /**
  * Map the two raw facts onto an InstallState. Pure — no I/O, no cache — so
  * the truth table is directly unit-testable under bare gjs.
@@ -147,7 +152,8 @@ function unitFileExists() {
 
 /**
  * The install state, computed synchronously and cached for
- * PROBE_CACHE_TTL_US microseconds.
+ * PROBE_CACHE_TTL_US microseconds. A unit counts as installed when systemd
+ * has reported it (refreshInstallStateAsync) or when stat() finds its file.
  *
  * @returns {string} one of InstallState.
  */
@@ -157,7 +163,7 @@ export function probeInstallState() {
         return _cachedState;
 
     const state = classifyInstall(
-        unitFileExists(),
+        _systemdSawUnit || unitFileExists(),
         GLib.find_program_in_path(USBEEHIVE_BINARY) !== null);
 
     _cachedState = state;
@@ -166,13 +172,14 @@ export function probeInstallState() {
 }
 
 /**
- * Drop the cached probe result. Call after an action that could have
+ * Drop the cached probe result and what systemd last said. Call after an action that could have
  * changed the answer — notably a successful StartUnit, or the daemon
  * appearing on / vanishing from the bus.
  */
 export function invalidateInstallCache() {
     _cachedState = null;
     _cachedAt = 0;
+    _systemdSawUnit = false;
 }
 
 /**
@@ -199,27 +206,17 @@ function remoteErrorName(e) {
 }
 
 /**
- * Ask systemd whether it knows a usbeehived.service unit file, and correct
- * the cache with the answer.
- *
- * This is the authoritative version of unitFileExists(): systemd resolves
- * its own search path, including drop-ins, `systemctl --user link`ed units
- * and any directory this file does not enumerate. It is async because
- * D-15 forbids blocking the Shell's main loop on D-Bus; the corrected value
- * is picked up by the NEXT probeInstallState() caller, which for the
- * popover means the next time the user opens it.
+ * Ask systemd whether it knows a usbeehived.service unit file.
  *
  * GetUnitFileState raises org.freedesktop.DBus.Error.FileNotFound when no
  * unit file exists — that is the negative answer, not an error to log. Any
  * other failure (no systemd user manager at all, e.g. an exotic session)
- * leaves the cache untouched: the local stat() answer is then the best
- * available and is not worse for having asked.
+ * means systemd could not be asked.
  *
- * @param {(state: string) => void} [onSettled]  Called with the resulting
- *   InstallState once the answer is in. Omitted callers just want the cache
- *   warmed.
+ * @param {(hasUnit: boolean|null) => void} onAnswer  Called exactly once;
+ *   null when systemd could not be asked.
  */
-export function refreshInstallStateAsync(onSettled = null) {
+function queryUnitFile(onAnswer) {
     Gio.DBus.session.call(
         SYSTEMD_BUS_NAME,
         SYSTEMD_OBJECT_PATH,
@@ -231,27 +228,52 @@ export function refreshInstallStateAsync(onSettled = null) {
         -1,
         null,
         (bus, res) => {
-            let hasUnit;
+            let hasUnit = true;
             try {
                 bus.call_finish(res);
-                hasUnit = true;
             } catch (e) {
-                if (remoteErrorName(e) === 'org.freedesktop.DBus.Error.FileNotFound') {
-                    hasUnit = false;
-                } else {
-                    // Could not ask. Keep whatever the local probe decided.
-                    if (onSettled) onSettled(probeInstallState());
-                    return;
-                }
+                hasUnit = remoteErrorName(e) === 'org.freedesktop.DBus.Error.FileNotFound'
+                    ? false : null;
             }
-
-            const state = classifyInstall(
-                hasUnit,
-                GLib.find_program_in_path(USBEEHIVE_BINARY) !== null);
-            _cachedState = state;
-            _cachedAt = GLib.get_monotonic_time();
-            if (onSettled) onSettled(state);
+            onAnswer(hasUnit);
         });
+}
+
+/**
+ * Ask systemd whether it knows a usbeehived.service unit file, and correct
+ * the cache with the answer. A yes also holds for the probes after the cache
+ * has expired, until systemd says no or invalidateInstallCache() runs.
+ *
+ * This is the authoritative version of unitFileExists(): systemd resolves
+ * its own search path, including drop-ins, `systemctl --user link`ed units
+ * and any directory this file does not enumerate. It is async because
+ * D-15 forbids blocking the Shell's main loop on D-Bus; the corrected value
+ * is picked up by the NEXT probeInstallState() caller, which for the
+ * popover means the next time the user opens it.
+ *
+ * When systemd could not be asked, the cache stays untouched: the local
+ * stat() answer is then the best available and is not worse for having asked.
+ *
+ * @param {(state: string) => void} [onSettled]  Called with the resulting
+ *   InstallState once the answer is in. Omitted callers just want the cache
+ *   warmed.
+ * @param {Function} [query]  Asks systemd, shaped like queryUnitFile. Exists
+ *   for tests only; real callers pass nothing.
+ */
+export function refreshInstallStateAsync(onSettled = null, query = queryUnitFile) {
+    query(hasUnit => {
+        if (hasUnit === null) {
+            if (onSettled) onSettled(probeInstallState());
+            return;
+        }
+        _systemdSawUnit = hasUnit;
+        const state = classifyInstall(
+            hasUnit,
+            GLib.find_program_in_path(USBEEHIVE_BINARY) !== null);
+        _cachedState = state;
+        _cachedAt = GLib.get_monotonic_time();
+        if (onSettled) onSettled(state);
+    });
 }
 
 /**
@@ -300,7 +322,7 @@ export function queryInterfaceGeneration(conn, busName, objectPath, onDone) {
  * signature rather than against a bus that is not there.
  *
  * Always the SESSION bus and always async (D-15: never block the Shell's
- * main loop on D-Bus). refreshInstallStateAsync() deliberately does not use
+ * main loop on D-Bus). queryUnitFile() deliberately does not use
  * this: it needs the raw GError to recognise FileNotFound, and this hands
  * back only the stripped message.
  *
