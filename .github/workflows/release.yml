@@ -11,14 +11,16 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    # The tests run here, and a hung one must not burn the 6-hour default.
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install gnome-extensions CLI and gettext
+      - name: Install gnome-extensions CLI, gettext, gjs and unzip
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gnome-shell gettext
+          sudo apt-get install -y --no-install-recommends gnome-shell gettext gjs unzip
 
       - name: Verify metadata version matches tag
         run: |
@@ -29,6 +31,15 @@ jobs:
             exit 1
           fi
 
+      # ci.yml runs on master and on pull requests, never on a tag.
+      - name: Run unit tests
+        run: |
+          gjs --version
+          for t in tests/*.test.js; do
+            echo "== $t"
+            gjs -m "$t" || exit 1
+          done
+
       - name: Pack extension
         run: |
           gnome-extensions pack usbee@bitcreed.us \
@@ -38,6 +49,24 @@ jobs:
             --extra-source=stylesheet-dark.css \
             --extra-source=stylesheet-light.css \
             --force
+
+      # pack ignores a wrong --extra-source path and still exits 0.
+      - name: Check the zip contents
+        run: |
+          unzip -Z1 usbee@bitcreed.us.shell-extension.zip > zip-contents.txt
+          for path in \
+            src/dbus-client.js \
+            icons/usb-symbolic.svg \
+            schemas/org.gnome.shell.extensions.usbee.gschema.xml \
+            stylesheet.css \
+            stylesheet-dark.css \
+            stylesheet-light.css
+          do
+            if ! grep -qxF "$path" zip-contents.txt; then
+              echo "The packed zip lacks $path" >&2
+              exit 1
+            fi
+          done
 
       - name: Extract release notes from CHANGELOG
         id: notes
