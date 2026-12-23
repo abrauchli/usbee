@@ -204,13 +204,22 @@ print('# the TOO_NEW state reaches every surface');
         store.includes("_('Extension out of date')"));
     check('tile.js routes TOO_NEW to its own popover state',
         tile.includes('case DaemonState.TOO_NEW:')
-        && tile.includes('populateTooNewState(this._rowsSection)'));
+        && tile.includes('populateTooNewState(this._rowsSection, this._extension.metadata.url)'));
     check('popover.js exports populateTooNewState',
         pop.includes('export function populateTooNewState('));
     check('empty-state.js builds the too-new item',
         empty.includes('export function buildDaemonTooNewItem('));
     check('the too-new state names the extension as what to update',
         empty.includes("_('usbeehive is newer than USBee')"));
+    // USBee is not on extensions.gnome.org, so the Extensions app cannot
+    // update it; the GitHub release can (quick task 261223-lin).
+    check('the too-new state shows the latest release of the project URL',
+        functionBody(empty, 'export function buildDaemonTooNewItem(')
+            .includes('/releases/latest'));
+    check('popover.js forwards the project URL',
+        pop.includes('buildDaemonTooNewItem(projectUrl)'));
+    check('empty-state.js never sends the user to the Extensions app',
+        !empty.includes('Extensions app'));
     // The one empty state with NO command row: updating a Shell extension
     // is not a shell command.
     const tooNewStart = empty.indexOf('export function buildDaemonTooNewItem(');
@@ -373,9 +382,28 @@ print('# empty-state.js names both versions');
         src.includes('.slice(0, 32)'));
 }
 
+print('# the state items share one scaffold');
+{
+    const src = readSource('usbee@bitcreed.us/src/empty-state.js');
+    for (const name of ['buildEmptyStateItem', 'buildServiceNotSetUpItem',
+        'buildDaemonNotInstalledItem', 'buildDaemonOutOfDateItem', 'buildDaemonTooNewItem']) {
+        check(`${name} builds on buildStateItem`,
+            functionBody(src, `export function ${name}(`).includes('buildStateItem('));
+    }
+    check('the title-less PopupMenuItem is constructed once',
+        src.split("new PopupMenu.PopupMenuItem(''").length - 1 === 1);
+}
+
 print('# empty-state.js command rows are copyable');
 {
     const src = readSource('usbee@bitcreed.us/src/empty-state.js');
+    // A timer left over from the first click would take the checkmark of the
+    // second one away early.
+    const copyClick = functionBody(src, 'function buildCommandRow(')
+        .split("button.connect('clicked'")[1]?.split("button.connect('destroy'")[0] ?? '';
+    check('a second copy click drops the pending feedback timer first',
+        copyClick.includes('GLib.Source.remove(')
+        && copyClick.indexOf('GLib.Source.remove(') < copyClick.indexOf('GLib.timeout_add('));
     check('empty-state.js defines the shared buildCommandRow helper',
         src.includes('function buildCommandRow('));
     // 1 definition + one use per command-bearing state: stopped,

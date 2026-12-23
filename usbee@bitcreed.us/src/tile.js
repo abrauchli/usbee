@@ -387,7 +387,7 @@ class USBeeToggle extends QuickSettings.QuickMenuToggle {
             // usbeehive moved past the interface generation this build
             // speaks — the user must update USBee, not the daemon
             // (quick task 260905-b0s §D-7).
-            populateTooNewState(this._rowsSection);
+            populateTooNewState(this._rowsSection, this._extension.metadata.url);
             break;
         case DaemonState.RUNNING: {
             // Daemon on the bus, first snapshot not back yet (quick task

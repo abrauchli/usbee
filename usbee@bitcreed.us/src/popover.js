@@ -792,10 +792,12 @@ export function populateOutOfDateState(section, detectedVersion = '') {
  * change nothing.
  *
  * @param {PopupMenuSection} section
+ * @param {string} projectUrl  The `url` of USBee's own metadata.json; the item
+ *   shows its latest release.
  */
-export function populateTooNewState(section) {
+export function populateTooNewState(section, projectUrl) {
     clearSection(section);
-    section.addMenuItem(buildDaemonTooNewItem());
+    section.addMenuItem(buildDaemonTooNewItem(projectUrl));
 }
 
 /**

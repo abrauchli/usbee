@@ -30,11 +30,11 @@
 //                                        && systemctl --user restart usbeehived',
 //                                       see UPDATE_CMD in src/daemon-status.js)
 //   - buildDaemonTooNewItem()        — daemon reachable but speaks a NEWER
-//                                      interface generation than this build.
-//                                      The only one with no command: the fix
-//                                      is to update the extension, which the
-//                                      user does in the Extensions app
-//                                      (quick task 260905-b0s)
+//                                      interface generation than this build
+//                                      (quick task 260905-b0s). The only one
+//                                      with no command: the fix is to install
+//                                      the latest USBee release, so it shows
+//                                      the address of that instead.
 //
 // Each state item is a PopupMenuItem containing a title label, a hint label,
 // and usually a command row (buildCommandRow): a selectable, WRAPPING
@@ -166,6 +166,10 @@ function buildCommandRow(command) {
         // talk to their own toolkit.
         St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, command);
         icon.icon_name = 'object-select-symbolic';
+        // A second click starts the feedback over; the first click's timer
+        // would end it early.
+        for (const id of pending) GLib.Source.remove(id);
+        pending.clear();
         const id = GLib.timeout_add(
             GLib.PRIORITY_DEFAULT, COPY_FEEDBACK_MS, () => {
                 pending.delete(id);
@@ -297,7 +301,7 @@ function describeEnableFailure(failure) {
  * /usr/share/gnome-shell/gnome-shell-theme.gresource.
  *
  * The bug: this button's ancestor is the `reactive: false` PopupMenuItem
- * built by buildEmptyStateItem. St maps `reactive === false` onto the
+ * built by buildStateItem. St maps `reactive === false` onto the
  * `:insensitive` pseudo-class, so that ancestor matches the theme's
  * `.popup-menu-item:insensitive` (:967), which sets a dimmed foreground —
  * `st-transparentize(#ffffff, 0.5)` dark, `st-transparentize(#222226, 0.6)`
@@ -473,6 +477,39 @@ function buildStartRow() {
 }
 
 /**
+ * The scaffold every state item shares: a PopupMenuItem with a bold title
+ * over the state's own content.
+ *
+ * The item is `reactive: false`, since there is nothing to activate on it; a
+ * reactive child such as a button still works. PopupMenuItem always builds a
+ * label, which stays empty and hidden here.
+ *
+ * @param {string} title  Already-translated title.
+ * @param {...Clutter.Actor} children  What follows the title, top to bottom.
+ * @returns {PopupMenu.PopupMenuItem}
+ */
+function buildStateItem(title, ...children) {
+    const item = new PopupMenu.PopupMenuItem('', {
+        reactive: false,
+        can_focus: false,
+    });
+    item.add_style_class_name('usbee-empty-state');
+    item.label.hide();
+
+    const box = new St.BoxLayout({
+        // Not `orientation`: that needs GNOME 48, and the minimum is 46.
+        vertical: true,
+        x_expand: true,
+        style_class: 'usbee-empty-state-body',
+    });
+    box.add_child(buildWrappedLabel(title, 'usbee-empty-state-title'));
+    for (const child of children)
+        box.add_child(child);
+    item.add_child(box);
+    return item;
+}
+
+/**
  * Build the daemon-installed-but-stopped empty state. Returns a
  * PopupMenu.PopupMenuItem.
  *
@@ -491,28 +528,12 @@ function buildStartRow() {
  * (see buildStartRow).
  */
 export function buildEmptyStateItem() {
-    const item = new PopupMenu.PopupMenuItem('', {
-        reactive: false,
-        can_focus: false,
-    });
-    item.add_style_class_name('usbee-empty-state');
-    item.label.hide();
-
-    const box = new St.BoxLayout({
-        vertical: true,
-        x_expand: true,
-        style_class: 'usbee-empty-state-body',
-    });
-
-    box.add_child(buildWrappedLabel(
-        _('usbeehive daemon not running'), 'usbee-empty-state-title'));
-    box.add_child(buildWrappedLabel(
-        _('usbeehive is installed. Start it and this list will populate '
-          + 'automatically.')));
-    box.add_child(buildStartRow());
-    item.add_child(box);
-
-    return item;
+    return buildStateItem(
+        _('usbeehive daemon not running'),
+        buildWrappedLabel(
+            _('usbeehive is installed. Start it and this list will populate '
+              + 'automatically.')),
+        buildStartRow());
 }
 
 /**
@@ -599,28 +620,12 @@ export function buildEmptyStateDetailsItem() {
  * useful action is SETUP_CMD.
  */
 export function buildServiceNotSetUpItem() {
-    const item = new PopupMenu.PopupMenuItem('', {
-        reactive: false,
-        can_focus: false,
-    });
-    item.add_style_class_name('usbee-empty-state');
-    item.label.hide();
-
-    const box = new St.BoxLayout({
-        vertical: true,
-        x_expand: true,
-        style_class: 'usbee-empty-state-body',
-    });
-
-    box.add_child(buildWrappedLabel(
-        _('usbeehive service not set up'), 'usbee-empty-state-title'));
-    box.add_child(buildWrappedLabel(
-        _('usbeehive is installed but has no systemd service yet. Run this '
-          + 'once, and this list will populate automatically:')));
-    box.add_child(buildCommandRow(SETUP_CMD));
-    item.add_child(box);
-
-    return item;
+    return buildStateItem(
+        _('usbeehive service not set up'),
+        buildWrappedLabel(
+            _('usbeehive is installed but has no systemd service yet. Run this '
+              + 'once, and this list will populate automatically:')),
+        buildCommandRow(SETUP_CMD));
 }
 
 /**
@@ -641,30 +646,14 @@ export function buildServiceNotSetUpItem() {
  * in src/popover.js (quick task 260526-i7q).
  */
 export function buildDaemonNotInstalledItem() {
-    const item = new PopupMenu.PopupMenuItem('', {
-        reactive: false,
-        can_focus: false,
-    });
-    item.add_style_class_name('usbee-empty-state');
-    item.label.hide();
-
-    const box = new St.BoxLayout({
-        vertical: true,
-        x_expand: true,
-        style_class: 'usbee-empty-state-body',
-    });
-
-    box.add_child(buildWrappedLabel(
-        _('usbeehive not installed'), 'usbee-empty-state-title'));
-    // Quick task 260905-b0s §D-7: the command used to be only
-    // `usbeehived --install-service`, i.e. step two of three.
-    box.add_child(buildWrappedLabel(
-        _('Install usbeehive, then start it. This list will populate '
-          + 'automatically:')));
-    box.add_child(buildCommandRow(INSTALL_CMD));
-    item.add_child(box);
-
-    return item;
+    return buildStateItem(
+        _('usbeehive not installed'),
+        // Quick task 260905-b0s §D-7: the command used to be only
+        // `usbeehived --install-service`, i.e. step two of three.
+        buildWrappedLabel(
+            _('Install usbeehive, then start it. This list will populate '
+              + 'automatically:')),
+        buildCommandRow(INSTALL_CMD));
 }
 
 /**
@@ -695,19 +684,6 @@ export function buildDaemonNotInstalledItem() {
  *   says "unknown" — which is itself the useful diagnosis.
  */
 export function buildDaemonOutOfDateItem(detectedVersion = '') {
-    const item = new PopupMenu.PopupMenuItem('', {
-        reactive: false,
-        can_focus: false,
-    });
-    item.add_style_class_name('usbee-empty-state');
-    item.label.hide();
-
-    const box = new St.BoxLayout({
-        vertical: true,
-        x_expand: true,
-        style_class: 'usbee-empty-state-body',
-    });
-
     // T-ke2-01: `detectedVersion` is bus data — any session process can own
     // org.usbeehive.Devices and report an arbitrary Version string. Clamp it
     // before rendering. St.Label does not enable Pango markup, so the clamp
@@ -717,18 +693,15 @@ export function buildDaemonOutOfDateItem(detectedVersion = '') {
         ? detectedVersion.slice(0, 32)
         : _('unknown');
 
-    box.add_child(buildWrappedLabel(
-        _('usbeehive daemon out of date'), 'usbee-empty-state-title'));
-    box.add_child(buildWrappedLabel(
-        _('Requires usbeehive %s or newer — detected %s')
-            .format(MIN_USBEEHIVE_VERSION, detected)));
-    box.add_child(buildWrappedLabel(
-        _('Update usbeehive, then restart the daemon. This list will populate '
-          + 'automatically:')));
-    box.add_child(buildCommandRow(UPDATE_CMD));
-    item.add_child(box);
-
-    return item;
+    return buildStateItem(
+        _('usbeehive daemon out of date'),
+        buildWrappedLabel(
+            _('Requires usbeehive %s or newer — detected %s')
+                .format(MIN_USBEEHIVE_VERSION, detected)),
+        buildWrappedLabel(
+            _('Update usbeehive, then restart the daemon. This list will populate '
+              + 'automatically:')),
+        buildCommandRow(UPDATE_CMD));
 }
 
 /**
@@ -743,30 +716,25 @@ export function buildDaemonOutOfDateItem(detectedVersion = '') {
  * *daemon* was out of date and offered a `cargo install` that would have
  * changed nothing.
  *
- * Deliberately carries NO command row. Updating a Shell extension is not a
- * shell command; it is the Extensions app or extensions.gnome.org, followed
- * by a session reload.
+ * Deliberately carries NO command row. USBee is distributed as a GitHub
+ * release and nothing updates it automatically, so the item names the page
+ * with the latest one, as text to select and copy. A new version loads at the
+ * next login.
+ *
+ * @param {string} projectUrl  The `url` of the extension's own metadata.json,
+ *   never bus data.
  */
-export function buildDaemonTooNewItem() {
-    const item = new PopupMenu.PopupMenuItem('', {
-        reactive: false,
-        can_focus: false,
-    });
-    item.add_style_class_name('usbee-empty-state');
-    item.label.hide();
+export function buildDaemonTooNewItem(projectUrl) {
+    const link = buildWrappedLabel(`${projectUrl}/releases/latest`);
+    link.reactive = true;
+    link.clutter_text.selectable = true;
+    // WORD_CHAR for the same reason as the command text: an address is one
+    // long word.
+    link.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
 
-    const box = new St.BoxLayout({
-        vertical: true,
-        x_expand: true,
-        style_class: 'usbee-empty-state-body',
-    });
-
-    box.add_child(buildWrappedLabel(
-        _('usbeehive is newer than USBee'), 'usbee-empty-state-title'));
-    box.add_child(buildWrappedLabel(
-        _('Update the USBee extension from the Extensions app, then reload '
-          + 'the session.')));
-    item.add_child(box);
-
-    return item;
+    return buildStateItem(
+        _('usbeehive is newer than USBee'),
+        buildWrappedLabel(
+            _('Install the latest release from USBee’s GitHub page, then log out and back in:')),
+        link);
 }
