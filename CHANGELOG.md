@@ -8,13 +8,48 @@ unrelated.
 
 ## [Unreleased]
 
+### Added
+
+- **A port that powers a device shows how much.** Its details have a
+  "Powering" row with the wattage usbeehive reports.
+- **A collapsed row with an issue shows a warning icon**, and a screen reader
+  names the device, its link speed and that it has an issue. Before, only the
+  row's amber edge said so.
+
 ### Changed
 
+- **Charging sentences say only what usbeehive reported.** A cable without a
+  visible e-marker reads "No cable e-marker visible", with the current the
+  device settled for. A device that takes less than its contract "requests"
+  that power rather than "drawing" it, and a healthy charge reads "Charging at
+  up to 65 W".
+- **The Ethernet row says what the adapter "advertises"**, not what it
+  "supports".
 - **A click on a muted or ignored row in Preferences no longer removes it.**
   Only the trash button does.
 
 ### Fixed
 
+- **The device list follows the keyboard.** Moving to a row outside the
+  visible part scrolls it into view, and turning on "Ignore speed mismatch on
+  this device" with the space bar keeps the focus on the switch.
+- **Charger currents are exact.** 3.25 A was shown as 3.3 A, and 2.25 A as
+  2.3 A.
+- **Display sentences no longer claim too much.** A monitor whose top mode is
+  unknown says so, instead of "Current mode not known". One that runs a
+  picture at least as large as its native one, only at a lower refresh rate,
+  is no longer called "below" what the monitor supports.
+- **A hub or dock has one name everywhere.** "Limited by the hub …",
+  "Through: …" and notifications could name it differently from its own row.
+- **When USBee is the outdated side, the popover says how to update it.** It
+  named the Extensions app, which cannot update USBee; it now shows the address
+  of the latest release.
+- **Locking the screen no longer leaves a hidden copy of the popover in the
+  Shell's memory** each time.
+- **An installed but stopped usbeehive is no longer reported as missing** when
+  its service file is in a place only systemd knows and the popover is opened
+  again after 30 seconds.
+- **Copying a command twice in a row** shows the checkmark for its full time.
 - **Labels are readable on a light Shell style.** Property names, source
   captions, the "no serial number" note and the link rate on each row were
   white on near-white. They are dark there now, and the capability pills and
