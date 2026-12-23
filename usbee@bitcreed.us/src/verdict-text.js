@@ -239,6 +239,18 @@ export function chargingRowText(verdict) {
     return {key, value, detail, isWarning};
 }
 
+// The sentence about the hub that holds a link back, naming the hub when
+// `headlineOf` (an entry id to its headline, or null) knows it.
+function limitingHubText(facts, headlineOf) {
+    const hubId = daemonText(facts.limiting_hub_id);
+    const hubName = hubId !== null && typeof headlineOf === 'function'
+        ? daemonText(headlineOf(hubId)) : null;
+    return hubName !== null
+        // Translators: %s is the name of a USB hub.
+        ? _('Limited by the hub %s').format(hubName)
+        : _('Limited by a slower hub on the path');
+}
+
 /**
  * Why a USB device linked below its capability, for the popover's link
  * block and the data-rate notification body.
@@ -254,15 +266,8 @@ export function dataRateCulpritText(verdict, headlineOf) {
 
     if (verdict.code === 'below_capability' || verdict.code === 'degraded') {
         const facts = factsOf(verdict);
-        if (verdict.culprit === 'hub') {
-            const hubId = daemonText(facts.limiting_hub_id);
-            const hubName = hubId !== null && typeof headlineOf === 'function'
-                ? daemonText(headlineOf(hubId)) : null;
-            return hubName !== null
-                // Translators: %s is the name of a USB hub.
-                ? _('Limited by the hub %s').format(hubName)
-                : _('Limited by a slower hub on the path');
-        }
+        if (verdict.culprit === 'hub')
+            return limitingHubText(facts, headlineOf);
         // A finding, not a remedy: USBee states facts, never instructions.
         if (facts.companion_missing === true)
             return _('The SuperSpeed half of the hub above did not connect; only its USB 2 half is linked');
@@ -285,7 +290,7 @@ export function dataRateCulpritText(verdict, headlineOf) {
  * - `usb_link_limits`: the USB link caps the network rate. With a `hub`
  *   culprit the detail names the hub when the store holds it.
  * - `below_adapter_maximum`: the network negotiated below what the adapter
- *   supports; the detail lists the candidates the design spec names (7.2),
+ *   advertises; the detail lists the candidates the design spec names (7.2),
  *   never an instruction.
  * - any other code: the base text and the daemon summary verbatim, the
  *   plain-text fallback this file allows for codes it does not know.
@@ -313,26 +318,18 @@ export function networkLinkRowText(base, verdict, headlineOf) {
             // Translators: an Ethernet link capped by its USB link, e.g.
             // "1000 Mb/s full duplex, limited by the USB link".
             : _('%s, limited by the USB link').format(base);
-        let detail = null;
-        if (verdict.culprit === 'hub') {
-            const hubId = daemonText(facts.limiting_hub_id);
-            const hubName = hubId !== null && typeof headlineOf === 'function'
-                ? daemonText(headlineOf(hubId)) : null;
-            detail = hubName !== null
-                // Translators: %s is the name of a USB hub.
-                ? _('Limited by the hub %s').format(hubName)
-                : _('Limited by a slower hub on the path');
-        }
+        const detail = verdict.culprit === 'hub'
+            ? limitingHubText(facts, headlineOf) : null;
         return {value, detail};
     }
     case 'below_adapter_maximum': {
         const advertised = numberFact(facts, 'advertised_max_mbps');
         const advertisedRate = advertised === null ? '' : formatRate(advertised);
         const value = advertisedRate !== ''
-            // Translators: an Ethernet link then the adapter's own maximum,
-            // e.g. "100 Mb/s full duplex, below the 1 Gb/s the adapter
-            // supports". The first %s is the link, the second a rate.
-            ? _('%s, below the %s the adapter supports').format(base, advertisedRate)
+            // Translators: an Ethernet link then the maximum the adapter
+            // advertises, e.g. "100 Mb/s full duplex, below the 1 Gb/s the
+            // adapter advertises". The first %s is the link, the second a rate.
+            ? _('%s, below the %s the adapter advertises').format(base, advertisedRate)
             // Translators: an Ethernet link slower than the adapter can go,
             // e.g. "100 Mb/s full duplex, below the adapter maximum".
             : _('%s, below the adapter maximum').format(base);
@@ -383,12 +380,16 @@ function modeFact(facts, prefix) {
  * info or notice, so the caller renders them neutrally, never amber.
  *
  * - `fine`: the monitor runs at its top mode.
- * - `below_monitor_maximum`: the live mode is below the monitor's top mode.
- * - `adapter_limit`: an adapter caps the mode; culprit `adapter` names it,
- *   any other culprit stays neutral.
+ * - `below_monitor_maximum`: the live mode has a smaller picture than the
+ *   monitor's top mode, or a lower refresh rate at a picture at least as large.
+ * - `adapter_limit`: the same shortfall, capped by an adapter; culprit
+ *   `adapter` names it, any other culprit stays neutral.
+ * - both below-top codes, at a picture at least as large as the top mode's:
+ *   one neutral sentence, whatever the culprit.
  * - both below-top codes: the detail names the DisplayPort lane count from
  *   the `dp_lanes` fact.
- * - `unknown_mode`: the live mode could not be read.
+ * - `unknown_mode`: one of the two modes is unknown. The daemon sends the
+ *   live facts only when it is the top mode.
  * - any other code: the daemon summary verbatim, the plain-text fallback
  *   this file allows for codes it does not know (DSP-04).
  *
@@ -401,7 +402,6 @@ export function displayVerdictText(verdict) {
     const facts = factsOf(verdict);
     const top = modeFact(facts, 'max');
     const live = modeFact(facts, 'live');
-    const bothModes = top !== '' && live !== '';
 
     let value;
     switch (verdict.code) {
@@ -409,16 +409,24 @@ export function displayVerdictText(verdict) {
         value = _('Running at the top mode the monitor supports');
         return {value, detail: null};
     case 'below_monitor_maximum':
-        value = bothModes
+    case 'adapter_limit':
+        if (top === '' || live === '') {
+            value = _('Running below the top mode the monitor supports');
+        } else if (facts.live_width_px * facts.live_height_px
+            >= facts.max_width_px * facts.max_height_px) {
+            // Only the refresh rate falls short here; "below" a picture that
+            // is no larger would be false.
+            // Translators: the first %s is the display's current mode, the
+            // second its native one, which has a higher refresh rate but no
+            // larger picture, e.g. "Running at 3840x2160 @ 60 Hz; the
+            // monitor's native picture runs at up to 3440x1440 @ 100 Hz".
+            value = _("Running at %s; the monitor's native picture runs at up to %s")
+                .format(live, top);
+        } else if (verdict.code === 'below_monitor_maximum') {
             // Translators: the first %s is the display's current mode, the
             // second its top mode, e.g. "Running at 2560x1440 @ 60 Hz,
             // below the 3440x1440 @ 100 Hz the monitor supports".
-            ? _('Running at %s, below the %s the monitor supports').format(live, top)
-            : _('Running below the top mode the monitor supports');
-        break;
-    case 'adapter_limit':
-        if (!bothModes) {
-            value = _('Running below the top mode the monitor supports');
+            value = _('Running at %s, below the %s the monitor supports').format(live, top);
         } else if (verdict.culprit === 'adapter') {
             // Translators: the first %s is the display's current mode, the
             // second its top mode, e.g. "The adapter limits this display to
@@ -433,7 +441,9 @@ export function displayVerdictText(verdict) {
         }
         break;
     case 'unknown_mode':
-        value = _('Current mode not known');
+        value = live !== ''
+            ? _("The monitor's top mode is not known")
+            : _('Current mode not known');
         return {value, detail: null};
     default:
         return {value: daemonText(verdict.summary), detail: null};

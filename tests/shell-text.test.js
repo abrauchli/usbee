@@ -11,6 +11,10 @@
 //   - the charging sentences: the current the cable holds the device to, the
 //     request that is no measurement, and the notification title built from
 //     them;
+//   - the display sentences: which mode is unknown, and a refresh shortfall
+//     at a picture as large as the native one;
+//   - the Ethernet row's advertised maximum, and one sentence about a
+//     limiting hub for the Link and Ethernet rows;
 //   - the popover header's plural choice for USB-only and mixed lists;
 //   - a caption for every token in SOURCE_TOKENS, and none for others;
 //   - DeviceStore.tileText end to end for a device a hub keeps below its
@@ -52,7 +56,10 @@ function readSource(relPath) {
 }
 
 const {
-    'verdict-text.js': {chargingRowText, faultRowText, verdictNotificationText},
+    'verdict-text.js': {
+        chargingRowText, dataRateCulpritText, displayVerdictText, faultRowText,
+        networkLinkRowText, verdictNotificationText,
+    },
     'label-table.js': {formatValueForKey, labelForKey, sourceCaption},
     'device-store.js': {DeviceStore, deriveTileText, hasIssue, popoverHeaderText},
 } = await importWithShellStub(['verdict-text.js', 'label-table.js', 'device-store.js']);
@@ -165,6 +172,88 @@ print('# chargingRowText — only what the daemon reported');
         value('fine', {contract_mw: 65000}) === 'Charging at up to 65 W');
     check('fine without a contract reads "Charging normally"',
         value('fine', {}) === 'Charging normally');
+}
+
+// --- The display row ---------------------------------------------------------
+
+print('# displayVerdictText — the modes and what limits them');
+{
+    const mode = (prefix, width, height, hz) => ({
+        [`${prefix}_width_px`]: width,
+        [`${prefix}_height_px`]: height,
+        [`${prefix}_refresh_hz`]: hz,
+    });
+    const TOP = mode('max', 3440, 1440, 100);
+    const text = (code, facts, culprit = 'unknown') => displayVerdictText(
+        {family: 'display', code, severity: 'notice', culprit, summary: 'DAEMON SUMMARY', facts});
+    const value = (...args) => text(...args)?.value;
+
+    check('unknown_mode with a live mode blames the top mode',
+        value('unknown_mode', mode('live', 1920, 1080, 60))
+            === "The monitor's top mode is not known");
+    check('unknown_mode with only the top mode blames the current mode',
+        value('unknown_mode', TOP) === 'Current mode not known');
+    check('unknown_mode without facts blames the current mode',
+        value('unknown_mode', {}) === 'Current mode not known');
+
+    const larger = {...TOP, ...mode('live', 3840, 2160, 60)};
+    const NEUTRAL = "Running at 3840x2160 @ 60 Hz; the monitor's native picture runs at up to "
+        + '3440x1440 @ 100 Hz';
+    check('a larger picture is never "below" the top mode',
+        value('below_monitor_maximum', larger) === NEUTRAL);
+    check('adapter_limit by the adapter at a larger picture is neutral too',
+        value('adapter_limit', larger, 'adapter') === NEUTRAL);
+    check('adapter_limit by an unknown culprit at a larger picture is neutral too',
+        value('adapter_limit', larger) === NEUTRAL);
+    check('the same picture at a lower refresh rate is neutral',
+        value('below_monitor_maximum', {...TOP, ...mode('live', 3440, 1440, 60)})
+            === "Running at 3440x1440 @ 60 Hz; the monitor's native picture runs at up to "
+                + '3440x1440 @ 100 Hz');
+
+    const smaller = {...TOP, ...mode('live', 2560, 1440, 60)};
+    check('a smaller picture is below the top mode',
+        value('below_monitor_maximum', smaller)
+            === 'Running at 2560x1440 @ 60 Hz, below the 3440x1440 @ 100 Hz the monitor supports');
+    check('a smaller picture limited by the adapter names the adapter',
+        value('adapter_limit', smaller, 'adapter')
+            === 'The adapter limits this display to 2560x1440 @ 60 Hz; '
+                + 'the monitor supports 3440x1440 @ 100 Hz');
+    check('a smaller picture with an unknown culprit names none',
+        value('adapter_limit', smaller)
+            === 'Limited to 2560x1440 @ 60 Hz; the monitor supports 3440x1440 @ 100 Hz');
+
+    check('the neutral sentence keeps the DisplayPort lanes',
+        text('adapter_limit', {...larger, dp_lanes: 2})?.detail === 'DisplayPort on 2 lanes');
+    check('without the top mode the sentence names no mode',
+        value('below_monitor_maximum', mode('live', 3840, 2160, 60))
+            === 'Running below the top mode the monitor supports');
+}
+
+// --- The Ethernet row and the limiting hub ------------------------------------
+
+print('# networkLinkRowText and dataRateCulpritText');
+{
+    const BASE = '100 Mb/s full duplex';
+    const headlineOf = id => (id === 'usb:1' ? 'Dock hub' : null);
+
+    check('the advertised maximum is what the adapter advertises',
+        networkLinkRowText(BASE, {family: 'network', code: 'below_adapter_maximum', facts: {
+            net_speed_mbps: 100, advertised_max_mbps: 1000, adapter_max_mbps: 2500,
+        }}, headlineOf).value === `${BASE}, below the 1 Gb/s the adapter advertises`);
+
+    const PLAIN = 'Limited by a slower hub on the path';
+    for (const [name, facts, sentence] of [
+        ['a known hub is named', {limiting_hub_id: 'usb:1'}, 'Limited by the hub Dock hub'],
+        ['an unlisted hub is not named', {limiting_hub_id: 'usb:9'}, PLAIN],
+        ['an absent hub id names no hub', {}, PLAIN],
+    ]) {
+        check(`${name} in the Link row`, dataRateCulpritText(
+            {family: 'data_rate', code: 'below_capability', culprit: 'hub', facts},
+            headlineOf) === sentence);
+        check(`${name} in the Ethernet row`, networkLinkRowText(BASE,
+            {family: 'network', code: 'usb_link_limits', culprit: 'hub', facts},
+            headlineOf).detail === sentence);
+    }
 }
 
 // --- The popover header (D-09, review 07 WR-05) -----------------------------

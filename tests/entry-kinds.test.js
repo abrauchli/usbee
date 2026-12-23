@@ -695,8 +695,10 @@ print('# structure: the network verdict text (NET-02)');
         fn.includes("case 'usb_link_limits':"));
     check("networkLinkRowText has case 'below_adapter_maximum':",
         fn.includes("case 'below_adapter_maximum':"));
-    check("networkLinkRowText reuses _('Limited by the hub %s')",
-        fn.includes("_('Limited by the hub %s')"));
+    check('networkLinkRowText calls limitingHubText(facts, headlineOf)',
+        fn.includes('limitingHubText(facts, headlineOf)'));
+    check("verdict-text.js has _('Limited by the hub %s') exactly once",
+        text.split("_('Limited by the hub %s')").length === 2);
     check('no template literal inside _( in networkLinkRowText',
         fn.length > 0 && !/_\(\s*`/.test(fn));
     check('verdict-text.js still defines no code Set', !text.includes('new Set('));
