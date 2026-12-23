@@ -35,6 +35,8 @@ jobs:
             --podir=../po \
             --extra-source=src \
             --extra-source=icons \
+            --extra-source=stylesheet-dark.css \
+            --extra-source=stylesheet-light.css \
             --force
 
       - name: Extract release notes from CHANGELOG

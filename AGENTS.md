@@ -224,6 +224,8 @@ gnome-extensions pack usbee@bitcreed.us \
   --podir=../po \
   --extra-source=src \
   --extra-source=icons \
+  --extra-source=stylesheet-dark.css \
+  --extra-source=stylesheet-light.css \
   --force
 ```
 

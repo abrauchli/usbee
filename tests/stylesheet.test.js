@@ -140,7 +140,7 @@ print('# every pack command ships both variants');
 {
     // The options of the `gnome-extensions pack` command in a file, sorted.
     const packOptions = relPath => {
-        const text = readSource(relPath).replace(/\\\n\s*/g, ' ');
+        const text = readSource(relPath).replace(/\s*\\\n\s*/g, ' ');
         const m = /gnome-extensions pack usbee@bitcreed\.us (--[^\n]*)/.exec(text);
         return m === null ? [] : m[1].trim().split(/\s+/).sort();
     };

@@ -1,0 +1,46 @@
+/* USBee on a light Shell style: stylesheet.css, with every white overlay
+ * replaced by a black one. tests/stylesheet.test.js fails when one is missing
+ * here or when a text color falls below 4.5:1 on the light popover. */
+@import url("stylesheet.css");
+
+/* A color of its own, not actor opacity: these labels sit in non-reactive
+ * rows, where the inherited color is already the Shell's insensitive dim, and
+ * dimming that again would leave them as faint as before. */
+.usbee-detail-key {
+    color: rgba(0, 0, 0, 0.6);
+}
+
+.usbee-detail-source {
+    color: rgba(0, 0, 0, 0.6);
+}
+
+.usbee-switch-subtitle {
+    color: rgba(0, 0, 0, 0.6);
+}
+
+.usbee-row-rate {
+    color: rgba(0, 0, 0, 0.6);
+}
+
+.usbee-pill {
+    background-color: rgba(0, 0, 0, 0.1);
+}
+
+.usbee-copy-button:hover {
+    background-color: rgba(0, 0, 0, 0.1);
+}
+
+/* Restated from stylesheet.css, and last on purpose: a label carries one of
+ * these next to a class above, at the same specificity, so without this the
+ * dim color would win and the warning would lose its color. */
+.usbee-detail-warning {
+    color: #e5a50a;
+}
+
+.usbee-link-below-capability {
+    color: #e5a50a;
+}
+
+.usbee-link-degraded {
+    color: #e01b24;
+}

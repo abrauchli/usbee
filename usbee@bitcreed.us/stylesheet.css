@@ -1,4 +1,8 @@
-/* USBee — Phase 1 custom CSS only. All other styling inherits gnome-shell theme. */
+/* USBee — custom CSS only. All other styling inherits gnome-shell theme.
+ *
+ * The Shell loads stylesheet-dark.css or stylesheet-light.css, which both
+ * import this file. The white overlays below suit a dark popover only: each
+ * needs a black twin in stylesheet-light.css (tests/stylesheet.test.js). */
 
 .usbee-device-row .body {
     spacing: 4px;
@@ -261,6 +265,8 @@
  * specificity, so an earlier verdict rule loses the cascade and renders
  * nothing whatsoever — a silent no-op, never an error. A test in
  * tests/link-verdict.test.js pins both the class names and this position.
+ * stylesheet-light.css overrides `.usbee-row-rate` after importing this file,
+ * so it restates these rules, and .usbee-detail-warning, at its own end.
  *
  * Each rule sets `color` and nothing else, so it composes with the caption's
  * font-size/max-width and with the detail value's inherited metrics rather

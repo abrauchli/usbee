@@ -72,7 +72,13 @@ GitHub Release or from source.
 ```
 git clone https://github.com/abrauchli/usbee.git
 cd usbee
-gnome-extensions pack usbee@bitcreed.us --podir=../po --extra-source=src --extra-source=icons --force
+gnome-extensions pack usbee@bitcreed.us \
+  --podir=../po \
+  --extra-source=src \
+  --extra-source=icons \
+  --extra-source=stylesheet-dark.css \
+  --extra-source=stylesheet-light.css \
+  --force
 gnome-extensions install --force usbee@bitcreed.us.shell-extension.zip
 ```
 
