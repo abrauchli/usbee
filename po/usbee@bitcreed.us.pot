@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: USBee\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 15:49-0500\n"
+"POT-Creation-Date: 2026-12-23 16:44-0500\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -31,7 +31,7 @@ msgid "Manage which ports and devices may raise warnings"
 msgstr ""
 
 #: usbee@bitcreed.us/prefs.js:86 usbee@bitcreed.us/src/notifier.js:137
-#: usbee@bitcreed.us/src/verdict-text.js:784
+#: usbee@bitcreed.us/src/verdict-text.js:799
 #, javascript-format
 msgid "USB-C Port %d"
 msgstr ""
@@ -222,27 +222,27 @@ msgid "Full"
 msgstr ""
 
 #: usbee@bitcreed.us/src/device-store.js:98
-#: usbee@bitcreed.us/src/verdict-text.js:156
+#: usbee@bitcreed.us/src/verdict-text.js:161
 msgid "Charge limit reached"
 msgstr ""
 
 #: usbee@bitcreed.us/src/device-store.js:102
-#: usbee@bitcreed.us/src/verdict-text.js:170
+#: usbee@bitcreed.us/src/verdict-text.js:175
 msgid "Charging paused"
 msgstr ""
 
 #: usbee@bitcreed.us/src/device-store.js:106
-#: usbee@bitcreed.us/src/verdict-text.js:185
+#: usbee@bitcreed.us/src/verdict-text.js:190
 msgid "Charge limited by firmware"
 msgstr ""
 
 #: usbee@bitcreed.us/src/device-store.js:110
-#: usbee@bitcreed.us/src/verdict-text.js:192
+#: usbee@bitcreed.us/src/verdict-text.js:197
 msgid "Charging on hold"
 msgstr ""
 
 #: usbee@bitcreed.us/src/device-store.js:114
-#: usbee@bitcreed.us/src/verdict-text.js:202
+#: usbee@bitcreed.us/src/verdict-text.js:207
 msgid "Not charging"
 msgstr ""
 
@@ -272,7 +272,7 @@ msgstr ""
 #: usbee@bitcreed.us/src/device-store.js:221
 #: usbee@bitcreed.us/src/device-store.js:257
 #: usbee@bitcreed.us/src/verdict-text.js:86
-#: usbee@bitcreed.us/src/verdict-text.js:229
+#: usbee@bitcreed.us/src/verdict-text.js:234
 msgid "Charging"
 msgstr ""
 
@@ -299,7 +299,7 @@ msgid "Charging issue"
 msgstr ""
 
 #: usbee@bitcreed.us/src/device-store.js:231
-#: usbee@bitcreed.us/src/verdict-text.js:754
+#: usbee@bitcreed.us/src/verdict-text.js:769
 msgid "Slow USB link"
 msgstr ""
 
@@ -685,7 +685,7 @@ msgid "Transmit lane speed"
 msgstr ""
 
 #: usbee@bitcreed.us/src/label-table.js:137
-#: usbee@bitcreed.us/src/verdict-text.js:576
+#: usbee@bitcreed.us/src/verdict-text.js:591
 msgid "Host-to-host link"
 msgstr ""
 
@@ -1238,10 +1238,10 @@ msgid "This cable looks unusual: %s"
 msgstr ""
 
 #: usbee@bitcreed.us/src/popover.js:1813
-#: usbee@bitcreed.us/src/verdict-text.js:739
-#: usbee@bitcreed.us/src/verdict-text.js:748
 #: usbee@bitcreed.us/src/verdict-text.js:754
+#: usbee@bitcreed.us/src/verdict-text.js:763
 #: usbee@bitcreed.us/src/verdict-text.js:769
+#: usbee@bitcreed.us/src/verdict-text.js:784
 #, javascript-format
 msgid "%s — %s"
 msgstr ""
@@ -1336,384 +1336,390 @@ msgstr ""
 msgid "Cable limits charging"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:104
+#: usbee@bitcreed.us/src/verdict-text.js:107
 #, javascript-format
-msgid "Cable has no e-marker; charging held to %s"
+msgid "No cable e-marker visible; charging held to %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:105
-msgid "Cable has no e-marker"
+#: usbee@bitcreed.us/src/verdict-text.js:108
+msgid "No cable e-marker visible"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:106
+#: usbee@bitcreed.us/src/verdict-text.js:109
 msgid "Cables without an e-marker are limited to 3 A."
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:113
+#: usbee@bitcreed.us/src/verdict-text.js:116
 #, javascript-format
 msgid "Device accepts up to %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:114
+#: usbee@bitcreed.us/src/verdict-text.js:117
 msgid "Limited by the device"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:123
+#: usbee@bitcreed.us/src/verdict-text.js:127
 #, javascript-format
-msgid "Drawing %s of a %s contract"
+msgid "Device requests %s of a %s contract"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:125
-msgid "Drawing less than the contract allows"
+#: usbee@bitcreed.us/src/verdict-text.js:129
+msgid "Device requests less than the contract allows"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:134
+#: usbee@bitcreed.us/src/verdict-text.js:139
 #, javascript-format
-msgid "Charging at the full %s contract"
+msgid "Charging at up to %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:135
+#: usbee@bitcreed.us/src/verdict-text.js:140
 msgid "Charging normally"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:141
+#: usbee@bitcreed.us/src/verdict-text.js:146
 msgid "Battery full"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:145
+#: usbee@bitcreed.us/src/verdict-text.js:150
 #, javascript-format
 msgid "The battery is at %d%%; the charger keeps it topped up."
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:146
+#: usbee@bitcreed.us/src/verdict-text.js:151
 msgid "The charger keeps the battery topped up."
-msgstr ""
-
-#: usbee@bitcreed.us/src/verdict-text.js:155
-#, javascript-format
-msgid "Charge limit reached (%d%%)"
 msgstr ""
 
 #: usbee@bitcreed.us/src/verdict-text.js:160
 #, javascript-format
+msgid "Charge limit reached (%d%%)"
+msgstr ""
+
+#: usbee@bitcreed.us/src/verdict-text.js:165
+#, javascript-format
 msgid "The battery is at %d%%; charging pauses at the limit."
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:175
+#: usbee@bitcreed.us/src/verdict-text.js:180
 #, javascript-format
 msgid "Charging resumes below %d%% and stops at %d%%."
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:179
+#: usbee@bitcreed.us/src/verdict-text.js:184
 #, javascript-format
 msgid ""
 "The battery is just under its %d%% limit; charging usually resumes a few "
 "points lower."
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:186
+#: usbee@bitcreed.us/src/verdict-text.js:191
 msgid "Likely a battery-saver limit set by firmware."
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:196
+#: usbee@bitcreed.us/src/verdict-text.js:201
 #, javascript-format
 msgid "Charge behavior: %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:203
+#: usbee@bitcreed.us/src/verdict-text.js:208
 msgid ""
 "No charge limit or hold setting explains it; usually firmware or thermal "
 "policy."
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:207
+#: usbee@bitcreed.us/src/verdict-text.js:212
 msgid "Charger connected but running on battery"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:216
+#: usbee@bitcreed.us/src/verdict-text.js:221
 msgid "The cable may be holding the charger back"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:221
+#: usbee@bitcreed.us/src/verdict-text.js:226
 #, javascript-format
 msgid "The charger offers %s of the %s it is rated for."
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:258
-#: usbee@bitcreed.us/src/verdict-text.js:318
+#: usbee@bitcreed.us/src/verdict-text.js:250
 #, javascript-format
 msgid "Limited by the hub %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:259
-#: usbee@bitcreed.us/src/verdict-text.js:319
+#: usbee@bitcreed.us/src/verdict-text.js:251
 msgid "Limited by a slower hub on the path"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:263
-#: usbee@bitcreed.us/src/verdict-text.js:527
+#: usbee@bitcreed.us/src/verdict-text.js:273
+#: usbee@bitcreed.us/src/verdict-text.js:542
 msgid ""
 "The SuperSpeed half of the hub above did not connect; only its USB 2 half is "
 "linked"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:266
+#: usbee@bitcreed.us/src/verdict-text.js:276
 msgid "The cause could be the cable, the port, or a hub in between"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:307
+#: usbee@bitcreed.us/src/verdict-text.js:317
 #, javascript-format
 msgid "%s, limited by the %s USB link"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:310
+#: usbee@bitcreed.us/src/verdict-text.js:320
 #, javascript-format
 msgid "%s, limited by the USB link"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:330
+#: usbee@bitcreed.us/src/verdict-text.js:332
 #, javascript-format
-msgid "%s, below the %s the adapter supports"
+msgid "%s, below the %s the adapter advertises"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:333
+#: usbee@bitcreed.us/src/verdict-text.js:335
 #, javascript-format
 msgid "%s, below the adapter maximum"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:336
+#: usbee@bitcreed.us/src/verdict-text.js:338
 msgid "The cause could be the cable, the switch or the router"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:360
+#: usbee@bitcreed.us/src/verdict-text.js:362
 #, javascript-format
 msgid "%dx%d @ %s Hz"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:363
+#: usbee@bitcreed.us/src/verdict-text.js:365
 #, javascript-format
 msgid "%dx%d"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:404
+#: usbee@bitcreed.us/src/verdict-text.js:409
 msgid "Running at the top mode the monitor supports"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:411
+#: usbee@bitcreed.us/src/verdict-text.js:414
+msgid "Running below the top mode the monitor supports"
+msgstr ""
+
+#: usbee@bitcreed.us/src/verdict-text.js:423
+#, javascript-format
+msgid "Running at %s; the monitor's native picture runs at up to %s"
+msgstr ""
+
+#: usbee@bitcreed.us/src/verdict-text.js:429
 #, javascript-format
 msgid "Running at %s, below the %s the monitor supports"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:412
-#: usbee@bitcreed.us/src/verdict-text.js:416
-msgid "Running below the top mode the monitor supports"
-msgstr ""
-
-#: usbee@bitcreed.us/src/verdict-text.js:421
+#: usbee@bitcreed.us/src/verdict-text.js:434
 #, javascript-format
 msgid "The adapter limits this display to %s; the monitor supports %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:427
+#: usbee@bitcreed.us/src/verdict-text.js:440
 #, javascript-format
 msgid "Limited to %s; the monitor supports %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:431
+#: usbee@bitcreed.us/src/verdict-text.js:445
+msgid "The monitor's top mode is not known"
+msgstr ""
+
+#: usbee@bitcreed.us/src/verdict-text.js:446
 msgid "Current mode not known"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:441
+#: usbee@bitcreed.us/src/verdict-text.js:456
 msgid "DisplayPort on 1 lane"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:445
+#: usbee@bitcreed.us/src/verdict-text.js:460
 #, javascript-format
 msgid "DisplayPort on %d lanes"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:485
+#: usbee@bitcreed.us/src/verdict-text.js:500
 msgid "Data link"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:494
+#: usbee@bitcreed.us/src/verdict-text.js:509
 #, javascript-format
 msgid "Cable limits data to %s (running at %s)"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:496
+#: usbee@bitcreed.us/src/verdict-text.js:511
 #, javascript-format
 msgid "Cable limits data to %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:498
+#: usbee@bitcreed.us/src/verdict-text.js:513
 msgid "Cable limits data speed"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:499
+#: usbee@bitcreed.us/src/verdict-text.js:514
 msgid "Cable data limit"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:505
+#: usbee@bitcreed.us/src/verdict-text.js:520
 #, javascript-format
 msgid "The host port limits data to %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:506
+#: usbee@bitcreed.us/src/verdict-text.js:521
 msgid "The host port limits data speed"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:513
+#: usbee@bitcreed.us/src/verdict-text.js:528
 #, javascript-format
 msgid "The device limits data to %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:514
+#: usbee@bitcreed.us/src/verdict-text.js:529
 msgid "The device limits data speed"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:521
+#: usbee@bitcreed.us/src/verdict-text.js:536
 #, javascript-format
 msgid "A hub on the path limits data to %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:522
+#: usbee@bitcreed.us/src/verdict-text.js:537
 msgid "A hub on the path limits data speed"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:533
+#: usbee@bitcreed.us/src/verdict-text.js:548
 #, javascript-format
 msgid "Data runs at %s, below what the host, cable and device support"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:534
+#: usbee@bitcreed.us/src/verdict-text.js:549
 msgid "Data runs below what the host, cable and device support"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:542
+#: usbee@bitcreed.us/src/verdict-text.js:557
 #, javascript-format
 msgid "Cable speed not known (no e-marker read); running at %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:543
+#: usbee@bitcreed.us/src/verdict-text.js:558
 msgid "Cable speed not known (no e-marker read)"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:553
+#: usbee@bitcreed.us/src/verdict-text.js:568
 #, javascript-format
 msgid "Running at %s, faster than the cable claims (%s)"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:554
+#: usbee@bitcreed.us/src/verdict-text.js:569
 msgid "Running faster than the cable claims"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:558
+#: usbee@bitcreed.us/src/verdict-text.js:573
 msgid "Data blocked: the Thunderbolt device is not authorized"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:566
+#: usbee@bitcreed.us/src/verdict-text.js:581
 #, javascript-format
 msgid "Host-to-host link at %s over 1 lane"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:571
+#: usbee@bitcreed.us/src/verdict-text.js:586
 #, javascript-format
 msgid "Host-to-host link at %s over %d lanes"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:574
+#: usbee@bitcreed.us/src/verdict-text.js:589
 #, javascript-format
 msgid "Host-to-host link at %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:600
+#: usbee@bitcreed.us/src/verdict-text.js:615
 msgid "vendor ID is zero"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:602
+#: usbee@bitcreed.us/src/verdict-text.js:617
 msgid "vendor ID not in USB-IF list"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:604
+#: usbee@bitcreed.us/src/verdict-text.js:619
 msgid "reserved bits set in Cable VDO"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:606
+#: usbee@bitcreed.us/src/verdict-text.js:621
 msgid "Cable VDO version field invalid"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:608
+#: usbee@bitcreed.us/src/verdict-text.js:623
 msgid "termination field invalid for this cable type"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:611
+#: usbee@bitcreed.us/src/verdict-text.js:626
 msgid "claims EPR with a 20 V maximum"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:613
+#: usbee@bitcreed.us/src/verdict-text.js:628
 msgid "latency field uses a reserved value"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:615
+#: usbee@bitcreed.us/src/verdict-text.js:630
 msgid "speed field uses a reserved value"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:617
+#: usbee@bitcreed.us/src/verdict-text.js:632
 msgid "current field uses a reserved value"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:641
+#: usbee@bitcreed.us/src/verdict-text.js:656
 msgid "Rating confirmed by the negotiated link"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:643
+#: usbee@bitcreed.us/src/verdict-text.js:658
 msgid "Nothing unusual found"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:645
+#: usbee@bitcreed.us/src/verdict-text.js:660
 msgid "Minor notes"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:647
+#: usbee@bitcreed.us/src/verdict-text.js:662
 msgid "Warnings found"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:649
+#: usbee@bitcreed.us/src/verdict-text.js:664
 msgid "Cable data not read"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:674
+#: usbee@bitcreed.us/src/verdict-text.js:689
 #, javascript-format
 msgid "Claims Extended Power Range but reports a %d V maximum"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:676
+#: usbee@bitcreed.us/src/verdict-text.js:691
 msgid "Claims Extended Power Range, which its maximum voltage contradicts"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:712
-#: usbee@bitcreed.us/src/verdict-text.js:766
+#: usbee@bitcreed.us/src/verdict-text.js:727
+#: usbee@bitcreed.us/src/verdict-text.js:781
 msgid "Over-current fault"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:714
-#: usbee@bitcreed.us/src/verdict-text.js:778
+#: usbee@bitcreed.us/src/verdict-text.js:729
+#: usbee@bitcreed.us/src/verdict-text.js:793
 msgid "The hub port reported an over-current condition."
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:736
-#: usbee@bitcreed.us/src/verdict-text.js:747
-#: usbee@bitcreed.us/src/verdict-text.js:768
+#: usbee@bitcreed.us/src/verdict-text.js:751
+#: usbee@bitcreed.us/src/verdict-text.js:762
+#: usbee@bitcreed.us/src/verdict-text.js:783
 #, javascript-format
 msgid "USB-C Port %d — %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:745
+#: usbee@bitcreed.us/src/verdict-text.js:760
 msgid "Cable power claim contradicts itself"
 msgstr ""
 
-#: usbee@bitcreed.us/src/verdict-text.js:774
+#: usbee@bitcreed.us/src/verdict-text.js:789
 #, javascript-format
 msgid ""
 "The hub port reported %d over-current event since this device was connected."
