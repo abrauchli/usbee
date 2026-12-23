@@ -13,6 +13,8 @@
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 
+import {ensureActorVisibleInScrollView}
+    from 'resource:///org/gnome/shell/misc/animationUtils.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import * as QuickSettings from 'resource:///org/gnome/shell/ui/quickSettings.js';
@@ -55,9 +57,9 @@ class USBeeToggle extends QuickSettings.QuickMenuToggle {
         // Lazy-populated device list section (D-11; Pattern 2).
         // Wrapped in a St.ScrollView so a long device list never pushes
         // the Preferences row (and the eventual notification toggle, etc.)
-        // off-screen. The wrapper bypasses addMenuItem so keyboard focus
-        // tracking is lost on row items — acceptable here because every
-        // device row is `reactive: false, can_focus: false` (popover.js).
+        // off-screen. The rows take the keyboard focus, and the focus can
+        // move to one outside the visible part; _usbeeScrollTo below brings
+        // it into view.
         this._rowsSection = new PopupMenu.PopupMenuSection();
         this._rowsSection.actor.add_style_class_name('usbee-device-section');
 
@@ -66,9 +68,9 @@ class USBeeToggle extends QuickSettings.QuickMenuToggle {
         // _getTopMenu() walks up the actor parent chain and stops at the
         // FIRST PopupMenuBase delegate it finds — which here is the
         // PopupMenuSection above (not the QuickSettings menu further up).
-        // Neither PopupMenuSection nor QuickSettings' menu implement
-        // _setOpenedSubMenu; without these shims every row open/close
-        // throws "TypeError: _setOpenedSubMenu is not a function".
+        // PopupMenuSection does not implement _setOpenedSubMenu; without
+        // this shim every row open/close throws "TypeError:
+        // _setOpenedSubMenu is not a function".
         // Install on both to cover all _getTopMenu() walk outcomes.
         const setOpenedSubMenuShim = function (submenu) {
             if (this._openedSubMenu && this._openedSubMenu !== submenu)
@@ -81,11 +83,14 @@ class USBeeToggle extends QuickSettings.QuickMenuToggle {
         // Companion to the shim above (quick task 260915-unh, D-9).
         // `_openedSubMenu` is created and written ONLY by that shim — it is
         // USBee's data, not the Shell's — so USBee is also responsible for
-        // forgetting a submenu it is about to destroy, rather than betting on
-        // upstream PopupSubMenu.close() calling _setOpenedSubMenu(null), an
-        // implementation detail that cannot be read on this machine. Without
-        // it, destroying an OPEN row leaves the field dangling and the next
-        // row the user opens calls close() on a finalised PopupSubMenu.
+        // forgetting a submenu it is about to destroy: a field left dangling
+        // would make the next row the user opens call close() on a finalised
+        // PopupSubMenu. On 46 and 50 closing an open submenu clears it too
+        // (its row calls _setOpenedSubMenu(null)), but the teardown should
+        // not depend on that. To read the Shell's own source:
+        //   gresource extract /usr/lib/gnome-shell/libshell-18.so \
+        //     /org/gnome/shell/ui/popupMenu.js
+        // (18 is Shell 50; the number follows the release.)
         // Installed for both hosts for the same reason the shim above is:
         // _getTopMenu() can stop at either.
         const forgetSubMenuShim = (submenu) => {
@@ -104,6 +109,15 @@ class USBeeToggle extends QuickSettings.QuickMenuToggle {
         });
         this._rowsScroll.set_child(this._rowsSection.actor);
         this.menu.box.add_child(this._rowsScroll);
+        // popover.js calls this when the keyboard focus reaches a row or its
+        // ignore switch.
+        this._rowsSection._usbeeScrollTo = item =>
+            ensureActorVisibleInScrollView(this._rowsScroll, item);
+
+        // The one Gio.Settings of the popover: the device list, the Options
+        // rows and the filter handlers below share it, because getSettings()
+        // reads the schema from disk and mints a fresh object on every call.
+        this._settings = extension.getSettings();
 
         // Bind subtitle + checked state to the store.
         // checked mirrors store.daemonRunning: true = daemon present (blue tile),
@@ -148,7 +162,7 @@ class USBeeToggle extends QuickSettings.QuickMenuToggle {
                 && this._store.daemonState === DaemonState.RUNNING
                 && this._store.awaitingFirstSnapshot !== true) {
                 const result = updateDeviceRowsInPlace(
-                    this._rowsSection, this._store, this._extension);
+                    this._rowsSection, this._store, this._settings);
                 // null: nothing was repainted, so the header stays as it is.
                 if (result)
                     this._setHeader(result.count, result.issues, result.usbOnly);
@@ -222,12 +236,8 @@ class USBeeToggle extends QuickSettings.QuickMenuToggle {
         // Quick task 260915-i4w — the filter switches, reachable from the
         // popover instead of only from the preferences window. Added before
         // buildPrefsRow() so the menu reads: devices → Options → separator →
-        // Preferences…. One Gio.Settings instance is shared with the Options
-        // rows; getSettings() mints a fresh object per call, and two of them
-        // watching the same keys would be pure waste. Its visibility follows
-        // the daemon: hidden while usbeehive is off the bus or rejected,
+        // Preferences…. Its visibility follows the daemon: hidden while usbeehive is off the bus or rejected,
         // shown again the moment it appears (quick task 261207-f8x).
-        this._settings = extension.getSettings();
         this._optionsItem = buildOptionsSection(this._settings, registry);
         this.menu.addMenuItem(this._optionsItem);
         this._syncOptionsVisibility();
@@ -267,7 +277,7 @@ class USBeeToggle extends QuickSettings.QuickMenuToggle {
                     return;
                 }
                 const result = updateDeviceRowsInPlace(
-                    this._rowsSection, this._store, this._extension);
+                    this._rowsSection, this._store, this._settings);
                 // null means nothing was repainted — the section is not
                 // showing the device-row branch — so the header describes a
                 // surface that is not on screen and must be left alone.
@@ -392,7 +402,7 @@ class USBeeToggle extends QuickSettings.QuickMenuToggle {
                 break;
             }
             const result = populateDeviceRows(
-                this._rowsSection, this._store, this._extension);
+                this._rowsSection, this._store, this._settings);
             n = result.count;
             issues = result.issues;
             usbOnly = result.usbOnly;
@@ -450,6 +460,24 @@ class USBeeToggle extends QuickSettings.QuickMenuToggle {
     _setHeader(n, issues, usbOnly = true) {
         const {title, subtitle} = popoverHeaderText(n, issues, usbOnly);
         this.menu.setHeader('drive-harddisk-usb-symbolic', title, subtitle);
+    }
+
+    /**
+     * Take the menu and the rows section along. Neither goes with the toggle:
+     * the Shell puts the menu's actor into an overlay of its own and never
+     * destroys the menu, and the rows section hangs off the scroll view, where
+     * the menu does not know it. Left behind, each keeps its actors and a
+     * Main.sessionMode handler until the Shell exits, one more set per screen
+     * lock.
+     *
+     * The section goes first, while the menu still holds its actor. By then
+     * extension.js has disposed the SignalRegistry, so no handler of USBee's
+     * runs during the teardown.
+     */
+    destroy() {
+        this._rowsSection.destroy();
+        this.menu.destroy();
+        super.destroy();
     }
 });
 

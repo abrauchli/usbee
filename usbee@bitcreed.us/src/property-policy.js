@@ -69,9 +69,12 @@ export const HIDDEN_KEYS = new Set([
  * own widget.
  */
 export const DEDICATED_KEYS = new Set([
-    // The former positional fields of the previous interface's tuple (spec section 8,
-    // second table). The device header, Link row and power rows already show
-    // them, so the generic loop must skip them or they print twice.
+    // The former positional fields of the previous interface's tuple (spec
+    // section 8, second table). The device header, the Link row and the
+    // "Powering" row (sourcing_mw) already show them, so the generic loop must
+    // skip them or they print twice. requested_mw, contract_mw and role are
+    // read by the tile only (tile-policy.js); the contract row below states
+    // the contract as volts and amps.
     'identity.vendor',
     'identity.product',
     'identity.vendor_id',

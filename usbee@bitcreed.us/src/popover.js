@@ -26,7 +26,8 @@ import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js'
 import {buildEmptyStateItem, buildEmptyStateDetailsItem,
     buildDaemonNotInstalledItem, buildDaemonOutOfDateItem,
     buildDaemonTooNewItem, buildServiceNotSetUpItem} from './empty-state.js';
-import {hasIssue, formatVolts, formatAmps, formatWatts} from './device-store.js';
+import {hasIssue, formatVolts, formatAmps, formatWatts, rowAccessibleName}
+    from './device-store.js';
 import {batteryRowParts, nonPdPowerMode, trustedPower} from './charging-policy.js';
 import {iconForDevice} from './device-icon.js';
 import {countsAsUsbDevice, displayRowParts, gateEntries, groupInsertIndex, groupOrder,
@@ -238,11 +239,14 @@ function visibleDevices(gated, flags, byId) {
  * @param {?Gio.Settings} settings  The extension's GSettings, which the
  *   per-row "Ignore speed mismatch" switch writes (quick task 261209-l9k).
  *   It is never part of the row fingerprint.
+ * @param {?function(Clutter.Actor)} scrollTo  Scrolls the list to an item
+ *   (tile.js puts it on the section). Not part of the fingerprint either.
  * @returns {{showTech: boolean, showHubs: boolean, battery: boolean,
  *   sources: boolean, kinds: object, byId: Map<string, object>,
- *   anchors: Map<string, string>, settings: ?Gio.Settings}}
+ *   anchors: Map<string, string>, settings: ?Gio.Settings,
+ *   scrollTo: ?function(Clutter.Actor)}}
  */
-function buildRenderContext(store, flags, snapshot, anchors, settings) {
+function buildRenderContext(store, flags, snapshot, anchors, settings, scrollTo) {
     return {
         showTech: flags.showTech,
         showHubs: flags.showHubs,
@@ -253,6 +257,7 @@ function buildRenderContext(store, flags, snapshot, anchors, settings) {
         byId: snapshot.byId,
         anchors: anchors instanceof Map ? anchors : new Map(),
         settings: settings ?? null,
+        scrollTo: scrollTo ?? null,
     };
 }
 
@@ -282,15 +287,17 @@ function gatedSnapshot(store) {
 }
 
 /**
- * Resolve an entry id to its headline through the render context, for the
- * verdict sentences that name another entry. null when the store does not
- * hold it.
+ * Resolve an entry id to the title its own row carries, for the sentences and
+ * captions that name another entry. null when the store does not hold it.
  *
  * @param {object} ctx  buildRenderContext() result.
  * @returns {function(string): ?string}
  */
 function headlineResolver(ctx) {
-    return id => ctx.byId.get(id)?.headline ?? null;
+    return id => {
+        const entry = ctx.byId.get(id);
+        return entry === undefined ? null : resolveHeadline(entry);
+    };
 }
 
 /**
@@ -351,19 +358,19 @@ function detachAccordionHandler(row) {
  *
  * @param {PopupMenuSection} section  The section to populate.
  * @param {DeviceStore} store         Current device snapshot.
- * @param {Extension} extension       USBee extension instance (for GSettings).
+ * @param {Gio.Settings} settings     The extension's GSettings, tile.js's one
+ *   instance: getSettings() reads the schema from disk on every call.
  * @returns {{count: number, usbOnly: boolean, issues: number}}  Every
  *   rendered row, whether all of them count as USB devices
  *   (countsAsUsbDevice), and how many rows carry an issue — the header
  *   subtitle reports the latter.
  */
-export function populateDeviceRows(section, store, extension) {
+export function populateDeviceRows(section, store, settings) {
     // Must be first — never mutate while iterating (Pitfall C). clearSection()
     // detaches the accordion handlers (CR-02) and forgets the shim-owned
     // submenu (260915-unh D-9) before the teardown.
     clearSection(section);
 
-    const settings = extension.getSettings();
     const flags = readFilterFlags(settings);
     const snapshot = gatedSnapshot(store);
     const {devices, anchors} = visibleDevices(snapshot.devices, flags, snapshot.byId);
@@ -396,7 +403,8 @@ export function populateDeviceRows(section, store, extension) {
     }
 
     // Build one accordion row per device and wire the single-open constraint.
-    const ctx = buildRenderContext(store, flags, snapshot, anchors, settings);
+    const ctx = buildRenderContext(store, flags, snapshot, anchors, settings,
+        section._usbeeScrollTo);
     const rows = [];
     for (const device of devices) {
         const row = buildDeviceRow(device, ctx);
@@ -441,7 +449,7 @@ export function populateDeviceRows(section, store, extension) {
  *
  * @param {PopupMenuSection} section
  * @param {DeviceStore} store
- * @param {Extension} extension
+ * @param {Gio.Settings} settings  As in populateDeviceRows().
  * @returns {?{count: number, usbOnly: boolean, issues: number}}  Every
  *   visible row, whether all of them count as USB devices
  *   (countsAsUsbDevice), and how many rows carry an issue — or
@@ -450,8 +458,7 @@ export function populateDeviceRows(section, store, extension) {
  *   tells the caller to leave the header alone, because the surface the
  *   header describes is not on screen.
  */
-export function updateDeviceRowsInPlace(section, store, extension) {
-    const settings = extension.getSettings();
+export function updateDeviceRowsInPlace(section, store, settings) {
     const flags = readFilterFlags(settings);
 
     // Ownership gate (D-7) — before anything else, and before any read of
@@ -484,7 +491,7 @@ export function updateDeviceRowsInPlace(section, store, extension) {
         // this single line is exactly how 260915-ung's Loading… row would get
         // replaced by _('No USB devices attached') — the flash that task
         // exists to remove.
-        return populateDeviceRows(section, store, extension);
+        return populateDeviceRows(section, store, settings);
     }
 
     const snapshot = gatedSnapshot(store);
@@ -492,10 +499,11 @@ export function updateDeviceRowsInPlace(section, store, extension) {
     if (devices.length === 0) {
         // Delegate so the "hidden by the current filters" placeholder and its
         // wording live in exactly one place.
-        return populateDeviceRows(section, store, extension);
+        return populateDeviceRows(section, store, settings);
     }
 
-    const ctx = buildRenderContext(store, flags, snapshot, anchors, settings);
+    const ctx = buildRenderContext(store, flags, snapshot, anchors, settings,
+        section._usbeeScrollTo);
     const wanted = new Map(devices.map(d => [d.id, d]));
 
     // Remove rows whose device is no longer visible. The order is the
@@ -504,9 +512,9 @@ export function updateDeviceRowsInPlace(section, store, extension) {
     // because leaving it pointing at a submenu about to be finalised is what
     // makes the NEXT row the user opens call close() on a dead object — the
     // dangling reference the old teardown left behind; then close; then
-    // destroy. close() is called as well, but the mitigation deliberately
-    // does NOT depend on upstream close() notifying the top menu, which
-    // cannot be verified on this machine.
+    // destroy. Closing an open submenu clears the reference too (on 46 and 50
+    // the row reports it as _setOpenedSubMenu(null)); forgetting it first
+    // keeps the teardown independent of that.
     for (let i = rows.length - 1; i >= 0; i--) {
         const row = rows[i];
         if (wanted.has(row._usbeeDeviceId)) continue;
@@ -547,7 +555,7 @@ export function updateDeviceRowsInPlace(section, store, extension) {
     // follows its group, rebuild: a collapsed panel is better than an indent
     // that names the wrong parent (WR-02).
     if (!groupsContiguous(rows.map(r => r._usbeeDeviceId), ctx.anchors))
-        return populateDeviceRows(section, store, extension);
+        return populateDeviceRows(section, store, settings);
 
     // Refresh the SURVIVING rows whose content changed (Plan 05-06, RESEARCH
     // Pitfall 2): a hotplug elsewhere in the tree, a verdict change, a
@@ -603,19 +611,15 @@ export function updateDeviceRowsInPlace(section, store, extension) {
  * intent by toggling and stopping; it deliberately does NOT chain to
  * super.activate().
  *
- * Upstream source says the toggle alone is enough to keep the GSettings
- * write working, because toggle() emits 'toggled' on both versions in the
- * declared range (46 emits directly from toggle(); 50 delegates to
- * this._switch.toggle() and wires the switch's notify::state to _onToggled,
- * which emits). This code deliberately does NOT depend on that. The Shell's
- * JavaScript is absent from this machine's disk and from every installed
- * .gresource, so the claim was read from upstream rather than verified here,
- * and the behaviour is unobservable without a Shell restart — resting all
- * four filter switches on it would be an unforced bet. The override
- * therefore also calls USBee's own _usbeeOnActivate hook, which performs the
- * write itself (D-8). Whichever path runs first does the write; the other
- * finds the key already at that value and returns. Exactly one write either
- * way, and the switches keep working whichever is true.
+ * The toggle alone performs the GSettings write: toggle() emits 'toggled' on
+ * 46 (directly) and on 50 (through the switch's notify::state), and that
+ * signal is what every user of this class writes from. Do not add a second
+ * write path. To read the Shell's own source:
+ *
+ *   gresource extract /usr/lib/gnome-shell/libshell-18.so \
+ *     /org/gnome/shell/ui/popupMenu.js
+ *
+ * (18 is Shell 50; the number follows the release.)
  *
  * D-2: upstream guards its toggle with `if (this._switch.mapped)`. That is
  * not reproduced here. `_switch` is a private field, and the only thing that
@@ -626,9 +630,6 @@ const USBeeSwitchMenuItem = GObject.registerClass(
 class USBeeSwitchMenuItem extends PopupMenu.PopupSwitchMenuItem {
     activate(_event) {
         this.toggle();
-        // `state` is the public read side, and the same one the `changed::`
-        // handler below already compares against.
-        this._usbeeOnActivate?.(this.state);
     }
 });
 
@@ -642,17 +643,9 @@ class USBeeSwitchMenuItem extends PopupMenu.PopupSwitchMenuItem {
  * dconf-editor — moves the row. The `syncing` latch below is what keeps the
  * settings->row direction from feeding back into the row->settings one.
  *
- * That latch is LOAD-BEARING on the Shell this machine runs, not a
- * precaution (quick task 260915-unh). The earlier revision of this comment
- * speculated that setToggleState() sets the underlying switch without
- * emitting 'toggled'; that speculation is now settled and it is FALSE on
- * Shell 50, where setToggleState() is `this.set({state})` -> the item's
- * `state` setter -> `this._switch.set({state})` -> notify::state ->
- * _onToggled() -> emits 'toggled'. (On 46 it genuinely does not emit.) So
- * without the latch two bound surfaces would write to each other in a loop —
- * a dconf write storm — on the current Shell, today. Read from upstream
- * source rather than verified here, which is why the write path below does
- * not depend on any single emission (D-8).
+ * The latch is needed on Shell 50, where setToggleState() emits 'toggled'
+ * through the switch's notify::state, so every external write would be written
+ * straight back. On 46 setToggleState() emits nothing.
  *
  * Every handler is registered with the SignalRegistry, so disable() releases
  * both the per-row 'toggled' connections and the GSettings 'changed::' ones
@@ -683,27 +676,11 @@ export function buildOptionsSection(settings, registry) {
 
         let syncing = false;
 
-        // The row->settings write, reachable from BOTH directions (D-8).
-        // The 'toggled' signal below is the normal path, and also carries an
-        // external setToggleState() write; the activate() override's
-        // _usbeeOnActivate hook is the fallback that keeps the switches
-        // working if toggle() does not emit on some Shell in the declared
-        // range. The idempotence check is what makes running both harmless —
-        // whichever fires first performs the write, and the second sees the
-        // key already at `state` and returns. The `syncing` latch guards
-        // BOTH entry points, so the settings->row direction can never feed
-        // back into this one.
-        const writeKey = (state) => {
+        const toggledId = row.connect('toggled', (_row, state) => {
             if (syncing) return;
-            if (settings.get_boolean(key) === state) return;
             settings.set_boolean(key, state);
-        };
-
-        const toggledId = row.connect('toggled', (_row, state) => writeKey(state));
+        });
         registry.addSignal(row, toggledId);
-
-        // Second entry point, invoked by the USBeeSwitchMenuItem override.
-        row._usbeeOnActivate = writeKey;
 
         const changedId = settings.connect(`changed::${key}`, () => {
             const value = settings.get_boolean(key);
@@ -845,6 +822,7 @@ function buildDeviceRow(device, ctx) {
     // collapsed row.
     const row = new PopupMenu.PopupSubMenuMenuItem('', true);
     row.add_style_class_name('usbee-device-row');
+    scrollToOnKeyFocus(row, ctx);
 
     // Keyed on the daemon's own device identity (D-3) — the same `id` that
     // src/dbus-client.js resolves verdicts and device changes by, so the
@@ -855,6 +833,28 @@ function buildDeviceRow(device, ctx) {
     populateDeviceRowMenu(row, device, ctx);
     row._usbeeFingerprint = rowFingerprint(device, ctx);
     return row;
+}
+
+/**
+ * Scroll the list to an item when the keyboard focus reaches it. The Shell
+ * moves the focus to an item outside the visible part of the list without
+ * scrolling.
+ *
+ * Hovering an item gives it the key focus as well, and scrolling then would
+ * fight the wheel, so a hovered item is left where it is.
+ *
+ * @param {PopupMenu.PopupBaseMenuItem} item
+ * @param {object} ctx  buildRenderContext() result.
+ */
+function scrollToOnKeyFocus(item, ctx) {
+    // Out of ctx first: the handler lives as long as the row, and holding ctx
+    // would keep an old device snapshot alive with it.
+    const {scrollTo} = ctx;
+    if (scrollTo === null) return;
+    item.connect('key-focus-in', () => {
+        if (!item.hover)
+            scrollTo(item);
+    });
 }
 
 /**
@@ -906,12 +906,13 @@ function rowFingerprint(device, ctx) {
 
 /**
  * Write everything the COLLAPSED row shows: the headline, the icon, the
- * issue border and the trailing rate caption (Plan 05-06).
+ * issue border and mark, and the trailing rate caption (Plan 05-06), plus the
+ * name a screen reader speaks for it.
  *
  * Idempotent, so the in-place refresh can call it again on a surviving row:
- * the issue class is toggled rather than only added, and a previous rate
- * caption is destroyed before the current one is inserted, which keeps one
- * `color` class per label instead of an accumulation.
+ * the issue class is toggled rather than only added, and a previous mark and
+ * rate caption are destroyed before the current ones are inserted, which
+ * keeps one `color` class per label instead of an accumulation.
  *
  * @param {PopupMenu.PopupSubMenuMenuItem} row
  * @param {object} device  Unpacked store entry.
@@ -920,7 +921,8 @@ function applyRowHeader(row, device) {
     // Quick task 260905-b0s §D-6: `identity.product_db` fills in only for a
     // device that publishes no product string at all. It never overrides a
     // real product name — hwdb entries can be wrong for re-badged PIDs.
-    row.label.text = resolveHeadline(device);
+    const headline = resolveHeadline(device);
+    row.label.text = headline;
 
     const devIcon = iconForDevice(device);
     if (typeof devIcon === 'string')
@@ -928,32 +930,32 @@ function applyRowHeader(row, device) {
     else
         row.icon.gicon = devIcon;  // Gio.FileIcon for bundled SVGs
 
-    if (hasIssue(device))
+    const issue = hasIssue(device);
+    if (issue)
         row.add_style_class_name('usbee-row-warning');
     else
         row.remove_style_class_name('usbee-row-warning');
 
-    // Trailing rate caption on the collapsed row (quick task 260905-b0s
-    // §D-1) — the one number this extension exists to show.
-    //
-    // PopupSubMenuMenuItem's children are [icon, label, _triangleBin], and
-    // the bin is what expands to push the chevron to the right edge. To put
-    // the caption between the headline and the chevron we expand the label
-    // instead and insert before the bin. Every step is guarded: on a shell
-    // whose child order differs, the caption simply appends and nothing
-    // throws.
-    const bin = row._triangleBin;
-    if (row._usbeeRateLabel) {
-        row._usbeeRateLabel.destroy();
-        row._usbeeRateLabel = null;
-        if (row._usbeeRateExpanded) {
-            row.label.x_expand = false;
-            if (bin) bin.x_expand = true;
-            row._usbeeRateExpanded = false;
-        }
+    row._usbeeIssueIcon?.destroy();
+    row._usbeeIssueIcon = null;
+    if (issue) {
+        // No color of its own: the row's text color is readable on a light
+        // and on a dark style, amber on the light one is not.
+        row._usbeeIssueIcon = new St.Icon({
+            icon_name:   'dialog-warning-symbolic',
+            style_class: 'popup-menu-icon',
+        });
+        insertBeforeChevron(row, row._usbeeIssueIcon);
     }
 
+    // Trailing rate caption on the collapsed row (quick task 260905-b0s
+    // §D-1) — the one number this extension exists to show.
+    row._usbeeRateLabel?.destroy();
+    row._usbeeRateLabel = null;
+
     const link = deriveLinkInfo(device);
+    // null hands the name back to the Shell, which reads the title.
+    row.accessible_name = rowAccessibleName(headline, link.rateText, issue);
     if (link.rateText === '') return;
 
     const rateLabel = new St.Label({
@@ -980,16 +982,26 @@ function applyRowHeader(row, device) {
         else if (link.isWarning)
             rateLabel.add_style_class_name('usbee-detail-warning');
     }
-    const idx = bin ? row.get_children().indexOf(bin) : -1;
-    if (idx >= 0) {
-        row.label.x_expand = true;
-        bin.x_expand = false;
-        row.insert_child_at_index(rateLabel, idx);
-        row._usbeeRateExpanded = true;
-    } else {
-        row.add_child(rateLabel);
-    }
+    insertBeforeChevron(row, rateLabel);
     row._usbeeRateLabel = rateLabel;
+}
+
+/**
+ * Put an actor right before the row's chevron.
+ *
+ * PopupSubMenuMenuItem's children are the ornament icon, the icon, the label,
+ * an expanding bin that pushes what follows it to the right edge, and
+ * _triangleBin with the chevron. Without a _triangleBin the actor is appended.
+ *
+ * @param {PopupMenu.PopupSubMenuMenuItem} row
+ * @param {Clutter.Actor} actor
+ */
+function insertBeforeChevron(row, actor) {
+    const index = row.get_children().indexOf(row._triangleBin);
+    if (index >= 0)
+        row.insert_child_at_index(actor, index);
+    else
+        row.add_child(actor);
 }
 
 /**
@@ -1017,11 +1029,13 @@ function applyRowGrouping(row, isMember) {
  *
  * Extracted from buildDeviceRow so the in-place refresh can swap a surviving
  * row's contents without destroying the row (D-5). removeAll() empties a
- * submenu without touching its `isOpen`, so a panel the user has open stays
- * open across the swap (read from upstream popupMenu.js at plan time,
- * 46:1053ff / 50:1166ff — the Shell's JS is on neither this machine's disk
- * nor in any installed .gresource, so that is provenance for a claim, not a
- * file reference).
+ * submenu without touching its `isOpen` (46 and 50), so a panel the user has
+ * open stays open across the swap.
+ *
+ * It does destroy the ignore switch, though, and the keyboard focus with it.
+ * When the focus was in the submenu it goes to the new switch, or to the row
+ * when it was elsewhere or no switch is left; otherwise a keyboard user would
+ * have to start over from the top of the menu.
  *
  * `row.menu.removeAll()` here is the submenu's OWN content, not the device
  * section, so it deliberately does NOT go through clearSection() — there is
@@ -1035,13 +1049,18 @@ function applyRowGrouping(row, isMember) {
  * @param {object} ctx  buildRenderContext() result.
  */
 function populateDeviceRowMenu(row, device, ctx) {
+    const focus = global.stage.get_key_focus();
+    const hadFocus = focus !== null && row.menu.actor.contains(focus);
+    const switchHadFocus = hadFocus && focus === row._usbeeIgnoreSwitch;
+
     row.menu.removeAll();
+    row._usbeeIgnoreSwitch = null;
 
     const sections = device.sections ?? {};
     const identity = sections.identity ?? {};
     // CHG-04: on a port whose UCSI reading the daemon distrusts,
     // contract_mv and requested_ma are unknown, so no contract row renders.
-    // The PD contract row below is this variable's only reader.
+    // The "Powering" and PD contract rows below read it.
     const power = trustedPower(sections.power);
     // CHG-05: a port without USB PD shows its current level instead.
     const nonPdMode = nonPdPowerMode(device);
@@ -1165,6 +1184,14 @@ function populateDeviceRowMenu(row, device, ctx) {
     // cable safety is glance priority.
     buildTrustRow(detailBox, device);
 
+    // What the port supplies to the device on it. The daemon publishes the key
+    // only while the port sources power.
+    if (typeof power.sourcing_mw === 'number' && power.sourcing_mw > 0) {
+        detailBox.add_child(buildPropertyRow(
+            _('Powering'), formatWatts(power.sourcing_mw / 1000),
+            sourceCaptionFor(device, ctx, ['power.sourcing_mw'])));
+    }
+
     if (nonPdMode !== null) {
         // A port without USB PD (CHG-05) has no contract: one always-visible
         // "Power mode" row ("USB default power", "1.5 A", "3.0 A") goes where
@@ -1229,6 +1256,11 @@ function populateDeviceRowMenu(row, device, ctx) {
 
     // Last item of the expanded panel (quick task 261209-l9k D-05).
     buildRateIgnoreSwitch(row, device, ctx);
+
+    if (hadFocus) {
+        const next = switchHadFocus ? row._usbeeIgnoreSwitch : null;
+        (next ?? row).grab_key_focus();
+    }
 }
 
 /**
@@ -1239,9 +1271,8 @@ function populateDeviceRowMenu(row, device, ctx) {
  * turning it off removes it (quick task 261209-l9k).
  *
  * The switch is a USBeeSwitchMenuItem, so a click toggles it without closing
- * Quick Settings, and it writes from both entry points idempotently, like
- * buildOptionsSection (D-8). It attaches no settings listener: that would
- * outlive the row. extension.js applies the key to the store in an idle, and
+ * Quick Settings. It attaches no settings listener: that would outlive the
+ * row. extension.js applies the key to the store in an idle, and
  * the store's 'changed' repaints this row in place (D-04).
  *
  * A device without a serial number gets a caption under the switch: its key
@@ -1265,7 +1296,7 @@ function buildRateIgnoreSwitch(row, device, ctx) {
         _('Ignore speed mismatch on this device'),
         isDataRateIgnored(device));
 
-    const writeIgnore = state => {
+    item.connect('toggled', (_item, state) => {
         const entries = rateIgnoreEntries(
             settings.get_value('data-rate-ignores').deepUnpack());
         const listed = entries.some(([listedKey]) => listedKey === key);
@@ -1275,10 +1306,9 @@ function buildRateIgnoreSwitch(row, device, ctx) {
             ? withRateIgnore(entries, key, resolveHeadline(device))
             : withoutRateIgnore(entries, key);
         settings.set_value('data-rate-ignores', new GLib.Variant('a(ss)', next));
-    };
-    item.connect('toggled', (_item, state) => writeIgnore(state));
-    // Second entry point, invoked by the USBeeSwitchMenuItem override.
-    item._usbeeOnActivate = writeIgnore;
+    });
+    scrollToOnKeyFocus(item, ctx);
+    row._usbeeIgnoreSwitch = item;
     row.menu.addMenuItem(item);
 
     if (identity.hasSerial)
@@ -1654,11 +1684,8 @@ function buildTopologyCaptions(detailBox, device, ctx) {
     let throughHeadline = topo.viaHeadline;
     if ((typeof throughHeadline !== 'string' || throughHeadline === '')
         && (device.category === 'thunderbolt_device'
-            || device.category === 'thunderbolt_peer')) {
-        const rootId = ctx.anchors?.get(device.id);
-        const root = rootId === undefined ? undefined : ctx.byId.get(rootId);
-        throughHeadline = typeof root?.headline === 'string' ? root.headline : null;
-    }
+            || device.category === 'thunderbolt_peer'))
+        throughHeadline = headlineResolver(ctx)(ctx.anchors?.get(device.id));
 
     if (typeof throughHeadline === 'string' && throughHeadline !== '') {
         detailBox.add_child(buildPropertyRow(
@@ -2043,14 +2070,11 @@ function buildAltModeBlock(detailBox, device) {
  *
  * "Interesting" predicate: an active DisplayPort or Thunderbolt alt mode, or
  * USB4, from `typec.dp_active`, `typec.tb_active` and `typec.usb4_active`
- * tested `=== true` (an absent flag is unknown, never false-as-shown). The
- * USB 2 and USB 3 pills are derived from `link.speed_mbps` and join the
- * strip only when it renders at all: USB 2 or 3 on its own is the expected
- * baseline and would be noise. Port entries carry no link speed, so the old
- * "Type-C port negotiated USB 2 only" trigger cannot fire on Devices6 and is
- * gone (consumer spec section 8, closing note).
+ * tested `=== true` (an absent flag is unknown, never false-as-shown). Only
+ * Type-C port entries carry them, and those carry no link speed, so there is
+ * no pill for USB 2 or USB 3.
  *
- * Pills render in a fixed order — USB → DisplayPort → Thunderbolt — so
+ * Pills render in a fixed order — USB 4 → DisplayPort → Thunderbolt — so
  * grouping reads predictably across devices.
  *
  * @param {object} device  Unpacked store entry.
@@ -2058,10 +2082,6 @@ function buildAltModeBlock(detailBox, device) {
  */
 function buildTransportPillStrip(device) {
     const typec = device.sections?.typec ?? {};
-    const speed = device.sections?.link?.speed_mbps;
-    const hasSpeed = typeof speed === 'number' && Number.isFinite(speed);
-    const usb2 = hasSpeed && speed >= 1 && speed <= 480;
-    const usb3 = hasSpeed && speed >= 5000;
     const usb4 = typec.usb4_active === true;
     const dp   = typec.dp_active === true;
     const tb   = typec.tb_active === true;
@@ -2070,8 +2090,6 @@ function buildTransportPillStrip(device) {
     if (!interesting) return null;
 
     const pills = [];
-    if (usb2) pills.push(_('USB 2'));
-    if (usb3) pills.push(_('USB 3'));
     if (usb4) pills.push(_('USB 4'));
     if (dp)   pills.push(_('DisplayPort'));
     if (tb)   pills.push(_('Thunderbolt'));

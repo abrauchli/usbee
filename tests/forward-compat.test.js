@@ -276,15 +276,13 @@ print('# the daemon leaving repaints an open popover safely (261207-f8x)');
 
 print('# a settings toggle keeps the popover open and the list expanded (260915-unh)');
 {
-    // Provenance for the neighbouring syncing-latch guards: upstream source
-    // says setToggleState() EMITS 'toggled' on Shell 50 (popupMenu.js 50:571
-    // -> the state setter 50:564 -> the switch's notify::state wired at
-    // 50:505 -> _onToggled 50:575), while on 46 it does not (46:486). So
-    // those latch guards are load-bearing on the Shell this machine runs,
-    // not precautionary. That was read from upstream and is NOT verifiable
-    // here — the Shell's JS is absent from this machine's disk and from every
-    // installed .gresource — which is exactly why _usbeeOnActivate exists
-    // (D-8): the GSettings write does not rest on any single emission.
+    // Why the syncing latch is guarded: setToggleState() emits 'toggled' on
+    // Shell 50 (through the switch's notify::state) and does not on 46.
+    // toggle() emits it on both, so 'toggled' is the one write path. To read
+    // the Shell's own source:
+    //   gresource extract /usr/lib/gnome-shell/libshell-18.so \
+    //     /org/gnome/shell/ui/popupMenu.js
+    // (18 is Shell 50; the number follows the release.)
     //
     // Positive `includes` assertions ONLY in this block. A negative grep
     // asserting the absence of a chained-activation call or of the old
@@ -299,8 +297,6 @@ print('# a settings toggle keeps the popover open and the list expanded (260915-
         src.includes('activate(_event)'));
     check('the override toggles the switch itself',
         src.includes('this.toggle();'));
-    check('the GSettings write does not depend on the toggled signal',
-        src.includes('_usbeeOnActivate'));
 
     // Cause 2 — the list is updated in place rather than torn down.
     check('popover.js exports the in-place update',
@@ -402,6 +398,77 @@ print('# store changes repaint the open popover in place');
     const rowsAt = update.indexOf('section._usbeeRows');
     check('the ownership gate is checked before _usbeeRows is read',
         gateAt >= 0 && rowsAt >= 0 && gateAt < rowsAt);
+}
+
+// --- Focus, issue mark, sourced power and teardown (quick task 261223-lin) --
+
+print('# the toggle takes its menus with it');
+{
+    const tile = readSource('usbee@bitcreed.us/src/tile.js');
+    const destroy = between(tile, '\n    destroy() {', '\n    }\n');
+    const at = ['this._rowsSection.destroy()', 'this.menu.destroy()', 'super.destroy()']
+        .map(call => destroy.indexOf(call));
+    check('destroy() ends the rows section, then the menu, then the toggle',
+        at[0] >= 0 && at[0] < at[1] && at[1] < at[2]);
+}
+
+print('# the list follows the keyboard focus');
+{
+    const src = readSource('usbee@bitcreed.us/src/popover.js');
+    const tile = readSource('usbee@bitcreed.us/src/tile.js');
+    check('tile.js hands the rows section a scroll function',
+        /_rowsSection\._usbeeScrollTo =[^;]*ensureActorVisibleInScrollView\(\s*this\._rowsScroll,/
+            .test(tile));
+    check('the render context carries it',
+        (src.match(/section\._usbeeScrollTo/g) || []).length >= 2);
+    check('a device row scrolls into view on focus',
+        between(src, 'function buildDeviceRow(', '\n}\n').includes('scrollToOnKeyFocus(row, ctx)'));
+    check('so does the ignore switch',
+        between(src, 'function buildRateIgnoreSwitch(', '\n}\n')
+            .includes('scrollToOnKeyFocus(item, ctx)'));
+    const helper = between(src, 'function scrollToOnKeyFocus(', '\n}\n');
+    check('a hovered item does not scroll the list',
+        helper.includes("connect('key-focus-in'") && helper.includes('!item.hover'));
+    check('the scroll function is no part of the row fingerprint',
+        !between(src, 'function rowFingerprint(', '\n}\n').includes('scrollTo'));
+}
+
+print('# a repaint keeps the keyboard focus');
+{
+    const src = readSource('usbee@bitcreed.us/src/popover.js');
+    const menu = between(src, 'function populateDeviceRowMenu(', '\n}\n');
+    const readAt = menu.indexOf('global.stage.get_key_focus()');
+    const emptyAt = menu.indexOf('row.menu.removeAll()');
+    const switchAt = menu.indexOf('buildRateIgnoreSwitch(row, device, ctx)');
+    const grabAt = menu.indexOf('.grab_key_focus()');
+    check('the focus is read before the submenu is emptied',
+        readAt >= 0 && readAt < emptyAt);
+    check('and given back once the new switch exists',
+        switchAt >= 0 && switchAt < grabAt);
+}
+
+print('# a collapsed row shows and names its issue');
+{
+    const src = readSource('usbee@bitcreed.us/src/popover.js');
+    const header = between(src, 'function applyRowHeader(', '\n}\n');
+    check('a flagged row carries the warning icon',
+        header.includes("'dialog-warning-symbolic'"));
+    const nameAt = header.indexOf('row.accessible_name = rowAccessibleName(');
+    const returnAt = header.indexOf('return;');
+    check('the accessible name is set also on a row without a rate',
+        nameAt >= 0 && nameAt < returnAt);
+}
+
+print('# the panel shows sourced power, and names entries as their rows do');
+{
+    const src = readSource('usbee@bitcreed.us/src/popover.js');
+    const menu = between(src, 'function populateDeviceRowMenu(', '\n}\n');
+    const powering = between(menu, "typeof power.sourcing_mw === 'number'", '\n    }\n');
+    check('a "Powering" row shows for a figure above 0 only',
+        powering.includes('power.sourcing_mw > 0') && powering.includes("_('Powering')")
+        && powering.includes("['power.sourcing_mw']"));
+    check('headlineResolver names an entry through resolveHeadline',
+        between(src, 'function headlineResolver(', '\n}\n').includes('resolveHeadline('));
 }
 
 print('# prefs.js carries the built-in filter too');
@@ -970,8 +1037,7 @@ print('# the per-device ignore switch (261209-l9k)');
         (src.match(/rateCaptionStyleClass\(link, ignored\)/g) || []).length >= 2);
     const switchFn = between(src, 'function buildRateIgnoreSwitch(', '\n}\n');
     check('buildRateIgnoreSwitch is found', switchFn !== '');
-    check('the switch wires both write entry points',
-        switchFn.includes("connect('toggled'") && switchFn.includes('_usbeeOnActivate'));
+    check("the switch writes on 'toggled'", switchFn.includes("connect('toggled'"));
 
     const css = readSource('usbee@bitcreed.us/stylesheet.css');
     const sub = css.indexOf('.usbee-switch-subtitle');
