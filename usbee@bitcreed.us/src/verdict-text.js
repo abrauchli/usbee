@@ -98,11 +98,14 @@ export function chargingRowText(verdict) {
         break;
     }
     case 'cable_no_emarker': {
-        const contractMa = numberFact(facts, 'contract_ma');
-        value = contractMa !== null
+        // The current the device settled for; the contract's own current
+        // (contract_ma) is the higher one it could have had. "Visible": some
+        // firmware exposes no cable data, so the e-marker may still exist.
+        const requestedMa = numberFact(facts, 'requested_ma');
+        value = requestedMa !== null
             // Translators: %s is a current, e.g. "3 A".
-            ? _('Cable has no e-marker; charging held to %s').format(formatAmps(contractMa))
-            : _('Cable has no e-marker');
+            ? _('No cable e-marker visible; charging held to %s').format(formatAmps(requestedMa))
+            : _('No cable e-marker visible');
         detail = _('Cables without an e-marker are limited to 3 A.');
         break;
     }
@@ -118,20 +121,22 @@ export function chargingRowText(verdict) {
     case 'sink_limit': {
         const requestedMw = numberFact(facts, 'requested_mw');
         const contractMw = numberFact(facts, 'contract_mw');
+        // A request, never a measurement (CHG-04).
         value = requestedMw !== null && contractMw !== null
-            // Translators: both %s are powers, e.g. "Drawing 15 W of a 65 W contract".
-            ? _('Drawing %s of a %s contract').format(
+            // Translators: both %s are powers, e.g. "Device requests 15 W of a 65 W contract".
+            ? _('Device requests %s of a %s contract').format(
                 formatWatts(requestedMw / 1000), formatWatts(contractMw / 1000))
-            : _('Drawing less than the contract allows');
+            : _('Device requests less than the contract allows');
         // No hedge about a charge limit: usbeehive 0.13.0 reports battery
         // states as their own codes (RESEARCH Pitfall 7).
         break;
     }
     case 'fine': {
         const contractMw = numberFact(facts, 'contract_mw');
+        // "Up to": the daemon also sends `fine` when the request is unknown.
         value = contractMw !== null
-            // Translators: %s is a power, e.g. "Charging at the full 65 W contract".
-            ? _('Charging at the full %s contract').format(formatWatts(contractMw / 1000))
+            // Translators: %s is a power, e.g. "Charging at up to 65 W".
+            ? _('Charging at up to %s').format(formatWatts(contractMw / 1000))
             : _('Charging normally');
         break;
     }

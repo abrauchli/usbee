@@ -8,6 +8,9 @@
 //   - the over-current notification body: the count boundary, the
 //     singular/plural choice and the fallback sentence;
 //   - the dedicated over-current row of the expanded panel (WR-01);
+//   - the charging sentences: the current the cable holds the device to, the
+//     request that is no measurement, and the notification title built from
+//     them;
 //   - the popover header's plural choice for USB-only and mixed lists;
 //   - a caption for every token in SOURCE_TOKENS, and none for others;
 //   - DeviceStore.tileText end to end for a device a hub keeps below its
@@ -49,7 +52,7 @@ function readSource(relPath) {
 }
 
 const {
-    'verdict-text.js': {faultRowText, verdictNotificationText},
+    'verdict-text.js': {chargingRowText, faultRowText, verdictNotificationText},
     'label-table.js': {formatValueForKey, labelForKey, sourceCaption},
     'device-store.js': {DeviceStore, deriveTileText, hasIssue, popoverHeaderText},
 } = await importWithShellStub(['verdict-text.js', 'label-table.js', 'device-store.js']);
@@ -128,6 +131,40 @@ print('# faultRowText — the amber over-current row');
         && fixed.captionKeys === null);
     check('a fractional count is no count',
         faultRowText(warn({over_current_count: 1.5}), 2.5)?.key === 'Over-current fault');
+}
+
+// --- The charging row and its notification title -----------------------------
+
+print('# chargingRowText — only what the daemon reported');
+{
+    const charging = (code, facts, severity = 'info') =>
+        ({family: 'charging', code, severity, summary: 'DAEMON SUMMARY', facts});
+    const value = (code, facts) => chargingRowText(charging(code, facts))?.value;
+
+    const noEmarker = charging('cable_no_emarker',
+        {contract_ma: 5000, requested_ma: 3000}, 'warning');
+    const row = chargingRowText(noEmarker);
+    check('no e-marker names the requested 3 A, not the 5 A of the contract',
+        row?.value === 'No cable e-marker visible; charging held to 3 A');
+    check('no e-marker keeps its detail',
+        row?.detail === 'Cables without an e-marker are limited to 3 A.');
+    check('no e-marker without a requested current never falls back to the contract',
+        value('cable_no_emarker', {contract_ma: 5000}) === 'No cable e-marker visible');
+    check('the notification title carries the same sentence',
+        verdictNotificationText('charging', noEmarker, {headline: 'X', portNumber: 0}).title
+            === 'USB-C Port 0 — No cable e-marker visible; charging held to 3 A');
+
+    check('sink_limit words the requested power as a request',
+        value('sink_limit', {requested_mw: 45000, contract_mw: 100000})
+            === 'Device requests 45 W of a 100 W contract');
+    check('sink_limit without the requested power is still a request',
+        value('sink_limit', {contract_mw: 100000})
+            === 'Device requests less than the contract allows');
+
+    check('fine gives the contract as an upper bound',
+        value('fine', {contract_mw: 65000}) === 'Charging at up to 65 W');
+    check('fine without a contract reads "Charging normally"',
+        value('fine', {}) === 'Charging normally');
 }
 
 // --- The popover header (D-09, review 07 WR-05) -----------------------------
