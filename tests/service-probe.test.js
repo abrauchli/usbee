@@ -531,6 +531,73 @@ print('# the three install states reach every surface');
         prefs.includes('get_clipboard().set(command)'));
 }
 
+// --- Late replies in the preferences ----------------------------------------
+//
+// prefs.js loads in no test, so these look at its text, one function at a
+// time: the same names occur in several.
+
+print('# prefs.js drops a late reply about a daemon that has left');
+{
+    const code = stripComments(readSource('usbee@bitcreed.us/prefs.js'))
+        .replace(/\s+/g, ' ');
+    // From the first `start` to the first `end` after it; '' without both.
+    const between = (text, start, end) => {
+        const from = text.indexOf(start);
+        const to = from < 0 ? -1 : text.indexOf(end, from + start.length);
+        return to < 0 ? '' : text.slice(from + start.length, to);
+    };
+    // Whether `text` has `first`, and `second` somewhere after it.
+    const inOrder = (text, first, second) => {
+        const at = text.indexOf(first);
+        return at >= 0 && text.indexOf(second, at + first.length) >= 0;
+    };
+    // The conditions of the `if (...) return;` that opens a callback body.
+    const openingReturn = body =>
+        (/^ if \(([^()]*)\) return;/.exec(body)?.[1] ?? '').split('||').map(c => c.trim());
+    const differs = (conditions, name) => conditions.includes(`${name} !== ownerChanges`)
+        || conditions.includes(`ownerChanges !== ${name}`);
+
+    const setRunning = between(code, 'const setRunning = () => {', 'const applyStoppedState =');
+    check('generation reply: the count is stored before the question',
+        inOrder(setRunning, 'const asked = ownerChanges;', 'queryInterfaceGeneration('));
+    const generationReply = openingReturn(between(
+        between(setRunning, 'queryInterfaceGeneration(', '});'), 'generation => {', 'daemonRow.'));
+    check('generation reply: dropped when the window is closed',
+        generationReply.includes('!alive'));
+    check('generation reply: dropped when no daemon is on the bus',
+        generationReply.includes('!daemonOnBus'));
+    check('generation reply: dropped when the daemon changed since the question',
+        differs(generationReply, 'asked'));
+
+    const ensureProxy = between(code, 'const ensureProxy = () => {', 'const busWatchId =');
+    check('proxy reply: the count is stored before the construction',
+        inOrder(ensureProxy, 'const started = ownerChanges;', 'new UsbeehiveVersionProxy('));
+    const proxyReply = openingReturn(between(ensureProxy, '(p, error) => {', 'setRunning();'));
+    check('proxy reply: dropped when the window is closed', proxyReply.includes('!alive'));
+    check('proxy reply: dropped when no daemon is on the bus',
+        proxyReply.includes('!daemonOnBus'));
+    check('proxy reply: dropped when the daemon changed since the construction began',
+        differs(proxyReply, 'started'));
+
+    const setStopped = between(code, 'const setStopped = () => {', 'startButton.connect(');
+    const installReply = between(setStopped, 'refreshInstallStateAsync(state => {', '});');
+    check('install-state reply: applied only while no daemon is on the bus',
+        /if \(!daemonOnBus\) (\{ )?applyStoppedState\(state\);/.test(installReply)
+        && installReply.split('applyStoppedState(').length === 2);
+
+    // The two handlers of the name watch, appeared first.
+    const [, appeared = '', vanished = ''] =
+        between(code, 'const busWatchId = Gio.bus_watch_name(', ' ); ').split('() => {');
+    check('appeared: the count goes up before the proxy is built',
+        inOrder(appeared, 'ownerChanges++;', 'ensureProxy();'));
+    check('appeared: the daemon is noted before the proxy is built',
+        inOrder(appeared, 'daemonOnBus = true;', 'ensureProxy();'));
+    check('vanished: the count goes up before the row says "stopped"',
+        inOrder(vanished, 'ownerChanges++;', 'setStopped();'));
+    check('vanished: the daemon is noted as gone before the row says "stopped"',
+        inOrder(vanished, 'daemonOnBus = false;', 'setStopped();'));
+}
+
 // --- Which interface generation does the object serve? ------------------------
 
 print('# queryInterfaceGeneration');
