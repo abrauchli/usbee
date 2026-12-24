@@ -206,6 +206,9 @@ Consumer spec section 10 steps 1-10 give the dependency order for the plans insi
 | 261209-l9k | Quick batch item task-3 (usbee verdict color/hint/ignore) | 2026-12-09 | d1da512 | .planning/quick/261209-l9k-task-3-per-device-ignore-speed-mismatch-switch-add-a-per-dev |
 | 261209-l9l | Quick batch item task-4 (usbee verdict color/hint/ignore) | 2026-12-09 | 35a745e | .planning/quick/261209-l9l-task-4-forward-compatible-bandwidth-sensitive-fact-a-paralle |
 | fast | Shorten the tile's slow-device hint to '%d slow device(s)' so it is not ellipsized | 2026-12-09 | cf140c5 | — |
+| 261223-lim | Fix the 13 review findings in several folders (.planning/review-findings/01.md) | 2026-12-23 | 3a8e94b | .planning/quick/261223-lim-fix-the-13-verified-review-findings-in-several-folders-liste |
+| 261223-lio | Fix the 8 review findings in verdict-text.js (.planning/review-findings/03.md) | 2026-12-23 | a42aa37 | .planning/quick/261223-lio-fix-the-8-verified-review-findings-in-usbee-bitcreed-us-src |
+| 261223-lin | Fix the 15 review findings in the src modules (.planning/review-findings/02.md) | 2026-12-23 | 37e7e5a | .planning/quick/261223-lin-fix-the-15-verified-review-findings-in-usbee-bitcreed-us-src |
 
 ---
 *State initialized: 2026-05-11 after roadmap creation*
