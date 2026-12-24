@@ -210,6 +210,8 @@ Consumer spec section 10 steps 1-10 give the dependency order for the plans insi
 | 261223-lio | Fix the 8 review findings in verdict-text.js (.planning/review-findings/03.md) | 2026-12-23 | a42aa37 | .planning/quick/261223-lio-fix-the-8-verified-review-findings-in-usbee-bitcreed-us-src |
 | 261223-lin | Fix the 15 review findings in the src modules (.planning/review-findings/02.md) | 2026-12-23 | 37e7e5a | .planning/quick/261223-lin-fix-the-15-verified-review-findings-in-usbee-bitcreed-us-src |
 | 261223-t3h | Fix the 4 follow-up review findings (.planning/review-findings/04.md) | 2026-12-23 | 4b76165 | [261223-t3h-fix-the-4-follow-up-review-findings-in-p](./quick/261223-t3h-fix-the-4-follow-up-review-findings-in-p/) |
+| 261224-h7f | Tile: a powering port without sourcing_mw says "Powering a device" instead of an em-dash | 2026-12-24 | 2230ab1 | .planning/quick/261224-h7f-tile-a-port-that-powers-its-partner-but-has-no-sourcing-mw-f |
+| 261224-h7g | Popover: the PDO list of a powered port is headed "Partner PDOs", without the charger caption | 2026-12-24 | 492fad0 | .planning/quick/261224-h7g-popover-on-a-port-with-power-role-source-the-power-pdos-list |
 
 ---
 *State initialized: 2026-05-11 after roadmap creation*

@@ -1,0 +1,65 @@
+{
+  "schema_version": 2,
+  "batch_id": "261224-h7e",
+  "created_at": "2026-12-24T17:23:16.892Z",
+  "options": {},
+  "base_revision": "8e44863d6b83f3fc89e3907cf2fffaeb49ddf2de",
+  "head_revision": null,
+  "items": [
+    {
+      "quick_id": "261224-h7f",
+      "client_id": null,
+      "description": "Tile: a port that powers its partner but has no sourcing_mw figure (power.role \"source\", power.sourcing_mw absent, e.g. a powered dual-role phone or power bank) must not read \"Powering —\" (usbee@bitcreed.us/src/device-store.js, Tier 1 of tileText, direction \"source\"). Give it a meaningful subtitle without a wattage, keeping the non-PD power-mode label where there is one; add a test, a CHANGELOG Unreleased line, and regenerate the .pot only if user-visible strings change.",
+      "status": "complete",
+      "depends_on": [],
+      "planned_files": [
+        "usbee@bitcreed.us/src/device-store.js",
+        "usbee@bitcreed.us/src/tile-policy.js",
+        "tests/shell-text.test.js",
+        "CHANGELOG.md",
+        "po/usbee@bitcreed.us.pot"
+      ],
+      "directory": null,
+      "worktree": null,
+      "dispatched_worktree": null,
+      "dispatched_branch": null,
+      "dispatched_base": null,
+      "wave": 0,
+      "commit": "2230ab1",
+      "failure_reason": null,
+      "planned": true,
+      "merged": false,
+      "merge_in_flight": null,
+      "verifier_status": null
+    },
+    {
+      "quick_id": "261224-h7g",
+      "client_id": null,
+      "description": "Popover: on a port with power.role \"source\" the power.pdos list states what the partner advertises, not what a charger offers, so it must not be headed \"Charger PDOs\" (usbee@bitcreed.us/src/popover.js buildPdoListBlock). Head it for the partner there, keep \"Charger PDOs\" for every other role; put the decision in a bare-gjs-loadable module so it is tested, add a CHANGELOG Unreleased line and regenerate po/usbee@bitcreed.us.pot per AGENTS.md.",
+      "status": "complete",
+      "depends_on": [
+        "261224-h7f"
+      ],
+      "planned_files": [
+        "usbee@bitcreed.us/src/charging-policy.js",
+        "usbee@bitcreed.us/src/popover.js",
+        "tests/charging-policy.test.js",
+        "tests/forward-compat.test.js",
+        "CHANGELOG.md",
+        "po/usbee@bitcreed.us.pot"
+      ],
+      "directory": null,
+      "worktree": null,
+      "dispatched_worktree": null,
+      "dispatched_branch": null,
+      "dispatched_base": null,
+      "wave": 1,
+      "commit": "492fad0",
+      "failure_reason": null,
+      "planned": true,
+      "merged": false,
+      "merge_in_flight": null,
+      "verifier_status": null
+    }
+  ]
+}
