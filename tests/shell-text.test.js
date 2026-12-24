@@ -495,6 +495,7 @@ print('# deriveTileText — a port that powers its partner');
         ['default, no wattage', sourcing({power_op_mode: 'default'}), 'USB default power'],
         ['typec_1_5a, no wattage', sourcing({power_op_mode: 'typec_1_5a'}), '1.5 A'],
         ['typec_3_0a, no wattage', sourcing({power_op_mode: 'typec_3_0a'}), '3.0 A'],
+        ['USB PD, 0 mW', sourcing(PD, {sourcing_mw: 0}), 'a device'],
         ['USB PD, 15000 mW', sourcing(PD, {sourcing_mw: 15000}), '15 W'],
     ];
     for (const [label, entry, subtitle] of cases) {

@@ -70,7 +70,9 @@ unrelated.
   reads "Powering a device", or shows the port's power mode as before.
 - **A device this computer powers is no longer presented as a charger.** The
   profiles a phone or a power bank advertises are headed "Partner PDOs" and no
-  longer captioned "charger claim".
+  longer captioned "charger claim". This needs the usbeehive release after
+  0.14.0: up to 0.14.0 the daemon reports such a phone or power bank as
+  charging the computer, and USBee shows it that way.
 
 ## [3.1.0] — 2026-12-09
 
