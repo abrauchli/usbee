@@ -908,8 +908,20 @@ print('# popover.js captions the dedicated rows (SRC-01, D-07)');
             .test(menu));
     check('buildPdoListBlock takes ctx',
         src.includes('function buildPdoListBlock(detailBox, device, ctx)'));
-    check("the Charger PDOs header is captioned from ['power.pdos']",
+    check("the charger's PDO list is captioned from ['power.pdos']",
         pdo.includes("sourceCaptionFor(device, ctx, ['power.pdos'])"));
+    // Quick task 261224-h7g: on a port that powers its partner the list is
+    // the partner's, so neither the heading nor the caption names a charger.
+    const pdoFlat = pdo.replace(/\s+/g, ' ');
+    check('the PDO list asks pdoListOwner whose it is, once',
+        pdoFlat.includes("pdoListOwner(device.sections?.power) === 'partner'")
+        && pdoFlat.split('pdoListOwner(').length - 1 === 1);
+    check("the partner's list is headed 'Partner PDOs', any other 'Charger PDOs'",
+        /isPartner (?:\/\/ .*?)?\? _\('Partner PDOs'\) : _\('Charger PDOs'\)/
+            .test(pdoFlat));
+    check("the partner's list has no caption, any other the source caption",
+        pdoFlat.includes(
+            "isPartner ? null : sourceCaptionFor(device, ctx, ['power.pdos'])"));
     check('the individual PDO rows stay uncaptioned',
         pdo.split('sourceCaptionFor(').length - 1 === 1);
     check("the Link row's caption comes from ['link.speed_mbps']",

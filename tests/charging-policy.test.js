@@ -3,8 +3,9 @@
 //
 // Unit tests for src/charging-policy.js, the token and number decisions
 // behind the popover's battery block (Phase 6, CHG-01), the charging code
-// sets, contract trust and non-PD detection (CHG-02 to CHG-05), plus structural
-// guards over its gettext consumers. charging-policy.js has zero imports and
+// sets, contract trust and non-PD detection (CHG-02 to CHG-05), whose PDOs a
+// port lists, plus structural guards over its gettext consumers.
+// charging-policy.js has zero imports and
 // property-policy.js likewise, so both load under bare gjs. popover.js,
 // label-table.js and device-store.js import gnome-shell's extension resource
 // for gettext and cannot load here; their wiring is checked on the source.
@@ -24,8 +25,8 @@ import System from 'system';
 import GLib from 'gi://GLib';
 
 import {CALM_BATTERY_CODES, KNOWN_CHARGING_CODES, NON_PD_POWER_MODES,
-    batteryPortIds, batteryRowParts, chargeThresholds, nonPdPowerMode, token,
-    trustedPower}
+    batteryPortIds, batteryRowParts, chargeThresholds, nonPdPowerMode,
+    pdoListOwner, token, trustedPower}
     from '../usbee@bitcreed.us/src/charging-policy.js';
 import {DEDICATED_KEYS, propertyTier} from '../usbee@bitcreed.us/src/property-policy.js';
 
@@ -303,6 +304,30 @@ print('# trustedPower');
         check(`${label} gives an empty object`,
             r !== null && typeof r === 'object' && !Array.isArray(r)
             && Object.keys(r).length === 0);
+    }
+}
+
+// --- pdoListOwner (quick task 261224-h7g) -----------------------------------
+
+print('# pdoListOwner');
+{
+    check("role source gives 'partner'", pdoListOwner({role: 'source'}) === 'partner');
+    check("role source with pdos and sourcing_mw gives 'partner'",
+        pdoListOwner({role: 'source', sourcing_mw: 7500,
+            pdos: [{index: 1, kind: 'fixed', voltage_mv: 5000}]}) === 'partner');
+
+    for (const role of ['sink', 'dual_role', 'unknown', 'Source', 'future_role', ''])
+        check(`role '${role}' gives 'charger'`, pdoListOwner({role}) === 'charger');
+    check("an absent role gives 'charger'",
+        pdoListOwner({pdos: [{index: 1}]}) === 'charger');
+
+    for (const [label, value] of [['null', null], ['undefined', undefined],
+        ['a number', 42], ['a string', 'source'], ['an array', ['source']],
+        ['a role that is an array', {role: ['source']}]]) {
+        let owner;
+        check(`${label} does not throw`,
+            doesNotThrow(() => { owner = pdoListOwner(value); }));
+        check(`${label} gives 'charger'`, owner === 'charger');
     }
 }
 

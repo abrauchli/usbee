@@ -3,8 +3,9 @@
 //
 // The token and number decisions behind the popover's battery block (Phase 6,
 // CHG-01), the charging code sets the tile and the verdict text share
-// (CHG-02, CHG-03), contract trust (CHG-04) and non-PD detection (CHG-05),
-// over Devices6 entries as src/wire-unpack.js leaves them.
+// (CHG-02, CHG-03), contract trust (CHG-04), non-PD detection (CHG-05) and
+// whose PDOs a port lists, over Devices6 entries as src/wire-unpack.js leaves
+// them.
 //
 // Why a separate module: popover.js, label-table.js and device-store.js
 // import gnome-shell's extension resource for gettext, so they cannot load
@@ -206,6 +207,22 @@ export function nonPdPowerMode(device) {
     if (device.category !== 'typec_port') return null;
     const mode = device.sections?.typec?.power_op_mode;
     return typeof mode === 'string' && NON_PD_POWER_MODES.has(mode) ? mode : null;
+}
+
+/**
+ * Whose capabilities `power.pdos` lists. On a port that takes power
+ * (`role` `sink`) they are what the charger advertises. On a port that
+ * supplies it (`role` `source`) they are what the powered partner, such as a
+ * phone or a power bank, advertises.
+ *
+ * Only the exact token `source` means the partner. An unknown or absent role
+ * keeps the charger reading.
+ *
+ * @param {*} power  The entry's `power` section.
+ * @returns {string}  `'partner'` or `'charger'`. Never throws.
+ */
+export function pdoListOwner(power) {
+    return power?.role === 'source' ? 'partner' : 'charger';
 }
 
 /**

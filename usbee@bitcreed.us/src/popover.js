@@ -28,7 +28,8 @@ import {buildEmptyStateItem, buildEmptyStateDetailsItem,
     buildDaemonTooNewItem, buildServiceNotSetUpItem} from './empty-state.js';
 import {hasIssue, formatVolts, formatAmps, formatWatts, rowAccessibleName}
     from './device-store.js';
-import {batteryRowParts, nonPdPowerMode, trustedPower} from './charging-policy.js';
+import {batteryRowParts, nonPdPowerMode, pdoListOwner, trustedPower}
+    from './charging-policy.js';
 import {iconForDevice} from './device-icon.js';
 import {countsAsUsbDevice, displayRowParts, gateEntries, groupInsertIndex, groupOrder,
     groupsContiguous, kindFlags, networkRowParts, thunderboltRowParts} from './entry-kinds.js';
@@ -1217,8 +1218,9 @@ function populateDeviceRowMenu(row, device, ctx) {
             sourceCaptionFor(device, ctx, ['power.contract_mv', 'power.requested_ma'])));
     }
 
-    // Structured charger PDOs (CONTEXT 260526-dmj §D). Always visible when
-    // `power.pdos` is non-empty — charging capability is glance priority.
+    // Structured PDOs of the charger, or of the partner this port powers
+    // (CONTEXT 260526-dmj §D). Always visible when `power.pdos` is non-empty —
+    // charging capability is glance priority.
     buildPdoListBlock(detailBox, device, ctx);
 
     // Hub occupancy + bus-power budget (quick task 260905-b0s). No-op for
@@ -2116,16 +2118,18 @@ function buildTransportPillStrip(device) {
 }
 
 /**
- * Render the structured Charger PDOs block (CONTEXT 260526-dmj §D), from
- * `power.pdos`.
+ * Render the structured PDO block (CONTEXT 260526-dmj §D), from
+ * `power.pdos`: the charger's profiles, or the partner's on a port that
+ * powers it (pdoListOwner in charging-policy.js).
  *
  * No-op when the list is absent or empty. When non-empty, renders a header
  * row followed by one row per advertised PDO. The active PDO (`active ===
  * true`, the daemon's only marker) gets a leading ◀ and a bolder key label.
  *
- * The CEILING PDO — the highest power this charger and cable advertise — is
- * marked too (quick task 260915-ikd), because "what it is using versus the
- * most it could use" is the direct answer to why a laptop charges slowly.
+ * The CEILING PDO — the highest power the list's owner advertises — is
+ * marked too (quick task 260915-ikd), because on a charger's list "what it is
+ * using versus the most it could use" is the direct answer to why a laptop
+ * charges slowly.
  * The two markers compose across COLUMNS rather than competing in one: the
  * active marker owns the key (◀ plus bold), the ceiling appends "(max)" to
  * the key and bolds the VALUE, whose numbers are what the reader came for.
@@ -2137,7 +2141,9 @@ function buildTransportPillStrip(device) {
  * straight to formatVolts / formatAmps.
  *
  * The "Charger PDOs" header row carries the list's source caption
- * ("charger claim", SRC-01); the individual PDO rows carry none.
+ * ("charger claim", SRC-01). The "Partner PDOs" one carries none: the daemon
+ * labels `power.pdos` as `charger_claim` for every role, which is wrong for a
+ * partner's list. The individual PDO rows never carry a caption.
  *
  * @param {St.BoxLayout} detailBox  Parent vertical box.
  * @param {object} device           Unpacked store entry.
@@ -2149,9 +2155,16 @@ function buildPdoListBlock(detailBox, device, ctx) {
         ? list.filter(p => p !== null && typeof p === 'object') : [];
     if (pdos.length === 0) return;
 
+    const isPartner = pdoListOwner(device.sections?.power) === 'partner';
     detailBox.add_child(buildPropertyRow(
-        _('Charger PDOs'), '',
-        sourceCaptionFor(device, ctx, ['power.pdos'])));
+        isPartner
+            // Translators: heads the list of USB Power Delivery profiles
+            // (PDOs) that the device powered by this port advertises.
+            // "Partner" is the USB-C term for the other end.
+            ? _('Partner PDOs')
+            : _('Charger PDOs'),
+        '',
+        isPartner ? null : sourceCaptionFor(device, ctx, ['power.pdos'])));
 
     // Derived client-side from `power.pdos[].power_mw`. null when the list
     // has one entry (the ceiling would be itself), when the maximum is tied,
@@ -2186,9 +2199,10 @@ function buildPdoListBlock(detailBox, device, ctx) {
         if (isMax) {
             // Translators: %s is the PDO's number, already carrying the ◀
             // active marker when this is also the one in use. "max" means
-            // the highest power this charger and cable ADVERTISE — not the
-            // power being drawn. Keep it an annotation; the parentheses are
-            // what let it sit beside a number in any locale.
+            // the highest power the list's owner (the charger, or the partner
+            // this port powers) ADVERTISES — not the power being drawn. Keep
+            // it an annotation; the parentheses are what let it sit beside a
+            // number in any locale.
             keyText = _('%s (max)').format(keyText);
         }
 
