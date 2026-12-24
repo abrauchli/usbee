@@ -68,6 +68,9 @@ unrelated.
 - **The tile no longer reads "Powering —"** when the wattage is not known,
   which is the usual case for a phone or power bank the laptop powers. It
   reads "Powering a device", or shows the port's power mode as before.
+- **A device this computer powers is no longer presented as a charger.** The
+  profiles a phone or a power bank advertises are headed "Partner PDOs" and no
+  longer captioned "charger claim".
 
 ## [3.1.0] — 2026-12-09
 
