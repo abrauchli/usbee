@@ -65,6 +65,9 @@ unrelated.
 - **Preferences no longer show the state of a daemon that has already left.**
   When usbeehived stopped or restarted while the window was open, the row
   could keep an outdated answer.
+- **The tile no longer reads "Powering —"** when the wattage is not known,
+  which is the usual case for a phone or power bank the laptop powers. It
+  reads "Powering a device", or shows the port's power mode as before.
 
 ## [3.1.0] — 2026-12-09
 

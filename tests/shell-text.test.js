@@ -23,6 +23,8 @@
 //     capability (quick task 261209-l9j);
 //   - that hint's place among the tile tiers, its plural, the popover-only
 //     case and the ignore marker;
+//   - the tile over a port that powers its partner, with and without a
+//     wattage (quick task 261224-h7f);
 //   - the per-device ignore list (quick task 261209-l9k): an ignored
 //     device's data rate is nominal for the tile, end to end through
 //     DeviceStore.setRateIgnores.
@@ -474,6 +476,32 @@ print('# deriveTileText — below-capability hint precedence and plural');
     check('the plural is an ngettext call',
         /ngettext\('%d slow device',\s*'%d slow devices'/
             .test(store));
+}
+
+// --- deriveTileText: a port that powers its partner (261224-h7f) ----------
+
+print('# deriveTileText — a port that powers its partner');
+{
+    const sourcing = (typec, power = {}) => ({
+        id: 'typec:port0', category: 'typec_port', status: 'sourcing',
+        headline: 'USB-C Port 0', subtitle: '', icon: '',
+        sections: {typec: {port_number: 0, ...typec},
+            power: {role: 'source', ...power}},
+    });
+    const PD = {power_op_mode: 'usb_power_delivery'};
+    const cases = [
+        ['USB PD, no wattage', sourcing(PD), 'a device'],
+        ['no power mode, no wattage', sourcing({}), 'a device'],
+        ['default, no wattage', sourcing({power_op_mode: 'default'}), 'USB default power'],
+        ['typec_1_5a, no wattage', sourcing({power_op_mode: 'typec_1_5a'}), '1.5 A'],
+        ['typec_3_0a, no wattage', sourcing({power_op_mode: 'typec_3_0a'}), '3.0 A'],
+        ['USB PD, 15000 mW', sourcing(PD, {sourcing_mw: 15000}), '15 W'],
+    ];
+    for (const [label, entry, subtitle] of cases) {
+        const txt = deriveTileText([entry]);
+        check(`${label}: title Powering`, txt.title === 'Powering');
+        check(`${label}: subtitle "${subtitle}"`, txt.subtitle === subtitle);
+    }
 }
 
 // --- bandwidth_sensitive keeps a device out of the hint (261209-l9l) -------

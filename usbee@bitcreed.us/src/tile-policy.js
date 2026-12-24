@@ -16,8 +16,9 @@
 //
 // Absence means unknown (consumer spec section 2 item 11). Every numeric
 // read goes through num(), which keeps only finite numbers of 0 or more; a
-// missing or invalid power figure becomes a null wattage, which formatWatts
-// renders as the em-dash, never as 0 W.
+// missing or invalid power figure becomes a null wattage. The tile never
+// shows that as 0 W; which text it shows instead is device-store.js's
+// decision.
 // Power figures are read through trustedPower (CHG-04): a figure the daemon
 // distrusts is unknown, so it becomes a null wattage too.
 // An entry the user ignores (the dataRateIgnored marker DeviceStore.tileText

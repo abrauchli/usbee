@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: USBee\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 21:15-0500\n"
+"POT-Creation-Date: 2026-12-24 12:26-0500\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -261,155 +261,159 @@ msgstr ""
 msgid "3.0 A"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:212
+#: usbee@bitcreed.us/src/device-store.js:215
 msgid "On battery"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:214
+#: usbee@bitcreed.us/src/device-store.js:217
 msgid "charger connected"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:220
-#: usbee@bitcreed.us/src/device-store.js:256
+#: usbee@bitcreed.us/src/device-store.js:223
+#: usbee@bitcreed.us/src/device-store.js:259
 #: usbee@bitcreed.us/src/verdict-text.js:86
 #: usbee@bitcreed.us/src/verdict-text.js:234
 msgid "Charging"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:224
+#: usbee@bitcreed.us/src/device-store.js:227
 #, javascript-format
 msgid "%s — limited"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:226
-#: usbee@bitcreed.us/src/device-store.js:282
-#: usbee@bitcreed.us/src/device-store.js:347
-#: usbee@bitcreed.us/src/device-store.js:355
-#: usbee@bitcreed.us/src/device-store.js:602
-#: usbee@bitcreed.us/src/device-store.js:611
-#: usbee@bitcreed.us/src/device-store.js:616
-#: usbee@bitcreed.us/src/device-store.js:620
+#: usbee@bitcreed.us/src/device-store.js:229
+#: usbee@bitcreed.us/src/device-store.js:295
+#: usbee@bitcreed.us/src/device-store.js:360
+#: usbee@bitcreed.us/src/device-store.js:368
+#: usbee@bitcreed.us/src/device-store.js:615
+#: usbee@bitcreed.us/src/device-store.js:624
+#: usbee@bitcreed.us/src/device-store.js:629
+#: usbee@bitcreed.us/src/device-store.js:633
 #: usbee@bitcreed.us/src/label-table.js:393
 msgid "USB"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:226
+#: usbee@bitcreed.us/src/device-store.js:229
 #: usbee@bitcreed.us/src/verdict-text.js:86
 msgid "Charging issue"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:230
+#: usbee@bitcreed.us/src/device-store.js:233
 #: usbee@bitcreed.us/src/verdict-text.js:769
 msgid "Slow USB link"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:238
+#: usbee@bitcreed.us/src/device-store.js:241
 #: usbee@bitcreed.us/src/label-table.js:94 usbee@bitcreed.us/src/popover.js:75
 msgid "Battery"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:253
+#: usbee@bitcreed.us/src/device-store.js:256
 #, javascript-format
 msgid "up to %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:259
+#: usbee@bitcreed.us/src/device-store.js:270
+msgid "a device"
+msgstr ""
+
+#: usbee@bitcreed.us/src/device-store.js:271
 #: usbee@bitcreed.us/src/popover.js:1193
 msgid "Powering"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:265
+#: usbee@bitcreed.us/src/device-store.js:278
 #: usbee@bitcreed.us/src/label-table.js:329
 msgid "charging"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:266
+#: usbee@bitcreed.us/src/device-store.js:279
 msgid "USB-C"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:288
+#: usbee@bitcreed.us/src/device-store.js:301
 #, javascript-format
 msgid "%d slow device"
 msgid_plural "%d slow devices"
 msgstr[0] ""
 msgstr[1] ""
 
-#: usbee@bitcreed.us/src/device-store.js:312
+#: usbee@bitcreed.us/src/device-store.js:325
 msgid "full capability"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:316
+#: usbee@bitcreed.us/src/device-store.js:329
 msgid "not linked"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:326
+#: usbee@bitcreed.us/src/device-store.js:339
 #, javascript-format
 msgid "linked at %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:332
+#: usbee@bitcreed.us/src/device-store.js:345
 #, javascript-format
 msgid "USB %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:349
+#: usbee@bitcreed.us/src/device-store.js:362
 msgid "1 device"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:350
+#: usbee@bitcreed.us/src/device-store.js:363
 #, javascript-format
 msgid "%d devices"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:355
+#: usbee@bitcreed.us/src/device-store.js:368
 msgid "Nothing connected"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:375 usbee@bitcreed.us/src/tile.js:55
+#: usbee@bitcreed.us/src/device-store.js:388 usbee@bitcreed.us/src/tile.js:55
 msgid "USB devices"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:379
+#: usbee@bitcreed.us/src/device-store.js:392
 #, javascript-format
 msgid "%d USB device"
 msgid_plural "%d USB devices"
 msgstr[0] ""
 msgstr[1] ""
 
-#: usbee@bitcreed.us/src/device-store.js:383
+#: usbee@bitcreed.us/src/device-store.js:396
 #, javascript-format
 msgid "%d device"
 msgid_plural "%d devices"
 msgstr[0] ""
 msgstr[1] ""
 
-#: usbee@bitcreed.us/src/device-store.js:389
+#: usbee@bitcreed.us/src/device-store.js:402
 msgid "1 issue"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:389
+#: usbee@bitcreed.us/src/device-store.js:402
 #, javascript-format
 msgid "%d issues"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:408
+#: usbee@bitcreed.us/src/device-store.js:421
 msgid "has an issue"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:602
+#: usbee@bitcreed.us/src/device-store.js:615
 #: usbee@bitcreed.us/src/popover.js:737
 msgid "Loading…"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:611
+#: usbee@bitcreed.us/src/device-store.js:624
 msgid "Daemon out of date"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:616
+#: usbee@bitcreed.us/src/device-store.js:629
 msgid "Extension out of date"
 msgstr ""
 
-#: usbee@bitcreed.us/src/device-store.js:620
+#: usbee@bitcreed.us/src/device-store.js:633
 msgid "Daemon not running"
 msgstr ""
 

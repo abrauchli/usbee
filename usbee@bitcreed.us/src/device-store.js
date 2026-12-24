@@ -202,8 +202,11 @@ export function deriveTileText(devices) {
     // status tokens, the power role, which power key to read, the ranking)
     // lives in tile-policy.js, which loads under bare gjs and is unit-tested
     // in tests/device-readers.test.js. This block only maps its result to
-    // gettext strings. A null wattage means the daemon published no figure;
-    // formatWatts renders it as the em-dash placeholder, never as 0 W.
+    // gettext strings. A null wattage means there is no usable figure, and it
+    // never reads as 0 W. A charging port shows formatWatts's em-dash for it.
+    // A port that powers its partner says "a device" instead, because there
+    // it is the usual case: usbeehive seldom gets an outbound figure from
+    // UCSI.
     const tier = deriveChargingTier(devices);
     if (tier?.tier === 'on_battery') {
         return {
@@ -255,8 +258,18 @@ export function deriveTileText(devices) {
                 subtitle = formatWatts(tier.watts);
             return {title: _('Charging'), subtitle};
         }
-        if (tier.direction === 'source')
-            return {title: _('Powering'), subtitle: nonPd ?? formatWatts(tier.watts)};
+        if (tier.direction === 'source') {
+            let subtitle;
+            if (nonPd !== null)
+                subtitle = nonPd;
+            else
+                // Translators: Tile subtitle under "Powering", when the port
+                // powers the device on it but the wattage is not known. Keep
+                // it short: the tile cuts off anything wider than about
+                // 110 px.
+                subtitle = tier.watts > 0 ? formatWatts(tier.watts) : _('a device');
+            return {title: _('Powering'), subtitle};
+        }
         // Unknown direction — still Tier 1 (charging port is user's focus)
         let subtitle;
         if (nonPd !== null)
