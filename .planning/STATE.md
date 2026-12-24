@@ -6,10 +6,10 @@ current_phase: 5
 current_phase_name: Migration core
 status: verifying
 stopped_at: Phase 8 complete, ready to verify Phase 5
-last_updated: "2026-12-24T02:31:51.617Z"
-last_activity: 2026-12-09
+last_updated: "2026-12-24T20:18:32.139Z"
+last_activity: 2026-12-23
 last_activity_desc: Phase 8 complete, transitioned to Phase 5
-state_head: 4b7616599db17f0cb92bc0e97bdd5e2cac61c15f
+state_head: b15d58719dfef3c7b04dcd2c8113df1d34a5d66c
 progress:
   total_phases: 4
   completed_phases: 1
@@ -212,6 +212,7 @@ Consumer spec section 10 steps 1-10 give the dependency order for the plans insi
 | 261223-t3h | Fix the 4 follow-up review findings (.planning/review-findings/04.md) | 2026-12-23 | 4b76165 | [261223-t3h-fix-the-4-follow-up-review-findings-in-p](./quick/261223-t3h-fix-the-4-follow-up-review-findings-in-p/) |
 | 261224-h7f | Tile: a powering port without sourcing_mw says "Powering a device" instead of an em-dash | 2026-12-24 | 2230ab1 | .planning/quick/261224-h7f-tile-a-port-that-powers-its-partner-but-has-no-sourcing-mw-f |
 | 261224-h7g | Popover: the PDO list of a powered port is headed "Partner PDOs", without the charger caption | 2026-12-24 | 492fad0 | .planning/quick/261224-h7g-popover-on-a-port-with-power-role-source-the-power-pdos-list |
+| 53 | Review follow-up: pin the 0 mW tile subtitle; changelog names the daemon release the Partner PDOs heading needs | 2026-12-24 | b15d587 | — |
 
 ---
 *State initialized: 2026-05-11 after roadmap creation*
