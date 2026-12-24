@@ -8,6 +8,11 @@ unrelated.
 
 ## [Unreleased]
 
+## [3.2.0] — 2026-12-24
+
+USBee needs usbeehive 0.13.0 or later, as before. The "Partner PDOs" heading
+below needs usbeehive 0.15.0.
+
 ### Added
 
 - **A port that powers a device shows how much.** Its details have a
@@ -70,8 +75,8 @@ unrelated.
   reads "Powering a device", or shows the port's power mode as before.
 - **A device this computer powers is no longer presented as a charger.** The
   profiles a phone or a power bank advertises are headed "Partner PDOs" and no
-  longer captioned "charger claim". This needs the usbeehive release after
-  0.14.0: up to 0.14.0 the daemon reports such a phone or power bank as
+  longer captioned "charger claim". This needs usbeehive 0.15.0:
+  up to 0.14.0 the daemon reports such a phone or power bank as
   charging the computer, and USBee shows it that way.
 
 ## [3.1.0] — 2026-12-09
@@ -1005,6 +1010,7 @@ Initial public release.
   fallback (keyboard, mouse, storage, audio, phone, etc.).
 - GNOME Shell 46, 47, 48, 49, and 50 support.
 
+[3.2.0]: https://github.com/abrauchli/usbee/releases/tag/v3.2.0
 [3.1.0]: https://github.com/abrauchli/usbee/releases/tag/v3.1.0
 [3.0.0]: https://github.com/abrauchli/usbee/releases/tag/v3.0.0
 [2.11.0]: https://github.com/abrauchli/usbee/releases/tag/v2.11.0
