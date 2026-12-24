@@ -1656,11 +1656,46 @@ function constructingClient() {
     check('a second appearance during the construction builds no second proxy',
         t.pending.length === 1);
     t.pending[0](null, new Error('construction failed'));
-    t.client._onAppeared();
-    check('after an error the next appearance builds again', t.pending.length === 2);
-    t.pending[1](makeProxy(':1.2', '0.13.0'), null);
+    check('after an error the skipped appearance is made up for', t.pending.length === 2);
+    t.pending[1]?.(makeProxy(':1.2', '0.13.0'), null);
     await flush();
     check('and that one runs', t.store.daemonState === DaemonState.RUNNING);
+}
+{
+    const t = constructingClient();
+    t.client._onAppeared();
+    t.client._onVanished();
+    t.client._onAppeared();
+    t.pending[0](null, new Error('construction failed'));
+    t.pending[1]?.(null, new Error('construction failed again'));
+    check('the second construction fails too: no third one', t.pending.length === 2);
+}
+{
+    const t = constructingClient();
+    t.client._onAppeared();
+    t.client._onVanished();
+    t.client._onAppeared();
+    t.client._onVanished();
+    t.pending[0](null, new Error('construction failed'));
+    check('the daemon left again before the error: no second construction',
+        t.pending.length === 1);
+}
+{
+    const t = constructingClient();
+    t.client._onAppeared();
+    t.client._onVanished();
+    t.client._onAppeared();
+    t.client.stop();
+    t.pending[0](null, new Error('construction failed'));
+    check('stop() before the error: no second construction', t.pending.length === 1);
+}
+{
+    const t = constructingClient();
+    t.client._onAppeared();
+    t.pending[0](null, new Error('construction failed'));
+    check('an error with no skipped appearance builds nothing', t.pending.length === 1);
+    t.client._onAppeared();
+    check('until the next appearance', t.pending.length === 2);
 }
 {
     const t = constructingClient();

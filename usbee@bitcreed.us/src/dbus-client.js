@@ -159,6 +159,10 @@ export const DBusClient = GObject.registerClass({
         // Set while a proxy is being built, so a daemon that comes and goes
         // meanwhile does not start a second one.
         this._constructing = false;
+        // Whether the daemon appeared again during that construction and is
+        // still there. Such an appearance builds nothing itself; if the
+        // construction fails, it is made up for.
+        this._appearedAgain = false;
         // Set by stop(): a construction still under way must not wire up a
         // client the extension has already let go of.
         this._stopped = false;
@@ -278,16 +282,24 @@ export const DBusClient = GObject.registerClass({
             if (this._proxy.gNameOwner !== null) this._onProxyOwnerAcquired();
             return;
         }
-        if (this._constructing) return;
+        if (this._constructing) {
+            this._appearedAgain = true;
+            return;
+        }
         this._constructing = true;
         this._constructProxy(
             (proxy, error) => {
+                const appearedAgain = this._appearedAgain;
+                this._appearedAgain = false;
                 this._constructing = false;
                 if (this._stopped) return;
                 if (error) {
                     // Per PITFALLS §6: one logError, then the empty state
-                    // remains. name-vanished/appeared will retry naturally.
+                    // remains. A later appearance retries by itself; one
+                    // skipped during this construction is made up for here,
+                    // once.
                     logError(error, 'USBee: proxy construction failed');
+                    if (appearedAgain) this._onAppeared();
                     return;
                 }
                 this._proxy = proxy;
@@ -587,6 +599,9 @@ export const DBusClient = GObject.registerClass({
     }
 
     _onVanished() {
+        // Ahead of the STOPPED check: the store is STOPPED during the first
+        // construction, so below it this would never run.
+        this._appearedAgain = false;
         // Idempotency guard — both bus_watch_name and notify::g-name-owner
         // fire on daemon disconnect. Without this guard, setDevices([])
         // and 'lost' would emit twice per vanish event.
