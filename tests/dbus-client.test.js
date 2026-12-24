@@ -619,7 +619,7 @@ const LAN_ID = 'usb:5-2';
 
 // The Realtek adapter as ListDevices sends it; no data_rate verdict when
 // `verdict` is null.
-function lanTuple(verdict = {code: 'degraded', severity: 'warning'}) {
+function lanTuple(verdict = {code: 'degraded', severity: 'warning'}, id = LAN_ID) {
     const sections = {
         identity: v('a{sv}', {vendor_id: v('q', 0x0bda), product_id: v('q', 0x8153),
             serial: v('s', 'ABC123')}),
@@ -632,10 +632,10 @@ function lanTuple(verdict = {code: 'degraded', severity: 'warning'}) {
             culprit:  v('s', 'link'),
         }]);
     }
-    return [LAN_ID, 'usb_device', 'connected', 'USB LAN', '', '', sections];
+    return [id, 'usb_device', 'connected', 'USB LAN', '', '', sections];
 }
 
-const lanVerdict = (change, family = 'data_rate') => [LAN_ID, family, change, {
+const lanVerdict = (change, family = 'data_rate', id = LAN_ID) => [id, family, change, {
     family: v('s', family), code: v('s', 'degraded'), severity: v('s', 'warning')}];
 
 const lanChanged = (generation, kind) => devicesChanged(generation, kind, LAN_ID,
@@ -771,6 +771,72 @@ for (const ends of ['cleared', 'removed']) {
     check('no ListDevices in flight and an unknown id: called at once',
         t.notifier.verdictCalls.length === 1
         && t.notifier.verdictCalls[0][4].headline === LAN_ID);
+}
+
+print('# a waiting verdict follows a reconnected event');
+// The dock with the adapter comes back on another bus before ListDevices is
+// answered. The daemon does not raise an equal verdict again for the new id.
+const LAN_NEW_ID = 'usb:6-2';
+const lanMoved = generation => devicesChanged(generation, 'reconnected', LAN_NEW_ID,
+    [[LAN_NEW_ID, 'LAN after the move']],
+    {notable: ['b', false], previous_ids: ['as', [LAN_ID]]});
+async function movedClient() {
+    const t = await deferredClient();
+    t.proxy._emit('DevicesChanged', lanChanged(2, 'added'));
+    t.proxy._emit('VerdictChanged', lanVerdict('raised'));
+    t.proxy._emit('DevicesChanged', lanMoved(3));
+    await flush();
+    return t;
+}
+{
+    const t = await movedClient();
+    await t.reply([lanTuple()]);
+    check('no call before the newest reply', t.notifier.verdictCalls.length === 0);
+    await t.reply([lanTuple(undefined, LAN_NEW_ID)]);
+    check('exactly one call after it', t.notifier.verdictCalls.length === 1);
+    const [id, family, change, , ctx] = t.notifier.verdictCalls[0] ?? [];
+    check('for the new id', id === LAN_NEW_ID && family === 'data_rate' && change === 'raised');
+    check('with the identity key', ctx?.rateIgnoreKey === '0bda:8153:ABC123');
+}
+{
+    const t = await movedClient();
+    await t.reply([lanTuple()]);
+    await t.fail();
+    check('the newest ListDevices fails: one call for the new id',
+        t.notifier.verdictCalls.length === 1 && t.notifier.verdictCalls[0][0] === LAN_NEW_ID);
+    check('with the headline from the reconnected event',
+        t.notifier.verdictCalls[0]?.[4].headline === 'LAN after the move');
+}
+for (const ends of ['cleared', 'removed']) {
+    // eslint-disable-next-line no-await-in-loop
+    const t = await movedClient();
+    if (ends === 'cleared') {
+        t.proxy._emit('VerdictChanged', lanVerdict('cleared', 'data_rate', LAN_NEW_ID));
+    } else {
+        // The same generation, so the ListDevices of the move stays the newest.
+        t.proxy._emit('DevicesChanged', devicesChanged(3, 'removed', LAN_NEW_ID,
+            [[LAN_NEW_ID, 'LAN after the move']], {notable: ['b', false]}));
+    }
+    // eslint-disable-next-line no-await-in-loop
+    await t.reply([lanTuple()]);
+    // eslint-disable-next-line no-await-in-loop
+    await t.reply([lanTuple(undefined, LAN_NEW_ID)]);
+    check(`${ends} for the new id before the reply: no raise`,
+        !t.notifier.verdictCalls.some(c => c[2] === 'raised'));
+}
+{
+    const t = await deferredClient();
+    t.proxy._emit('DevicesChanged', lanChanged(2, 'added'));
+    t.proxy._emit('VerdictChanged', lanVerdict('raised'));
+    t.proxy._emit('VerdictChanged', lanVerdict('raised', 'data_rate', LAN_NEW_ID));
+    t.proxy._emit('DevicesChanged', devicesChanged(3, 'reconnected', LAN_NEW_ID,
+        [[LAN_NEW_ID, 'First'], [LAN_ID, 'Second']],
+        {notable: ['b', false], previous_ids: ['as', [LAN_ID, LAN_NEW_ID]]}));
+    await t.reply([]);
+    await t.reply([lanTuple(), lanTuple(undefined, LAN_NEW_ID)]);
+    check('two ids that swap: one call for each',
+        JSON.stringify(t.notifier.verdictCalls.map(c => c[0]).sort())
+            === JSON.stringify([LAN_ID, LAN_NEW_ID]));
 }
 
 print('# recent headlines are capped');

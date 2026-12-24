@@ -39,8 +39,10 @@ import {resolveHeadline} from './link-verdict.js';
 // The single unpack boundary; zero imports, so bare-gjs loading still holds.
 import {featureSet, unpackDict, verdictOf} from './wire-unpack.js';
 // KIND-02: the hold window, the coalescible categories, the identity key and
-// the hold-and-pair state machine. Both zero-import.
-import {RENUMBER_CATEGORIES, RENUMBER_HOLD_MS, identityKey} from './notify-policy.js';
+// the hold-and-pair state machine; also the id moves of a reconnected event,
+// which the waiting verdicts follow. Both zero-import.
+import {RENUMBER_CATEGORIES, RENUMBER_HOLD_MS, idMoves, identityKey}
+    from './notify-policy.js';
 // Quick task 261209-l9k: the identity key the notifier checks against
 // data-rate-ignores. Zero-import.
 import {rateIgnoreKey} from './rate-ignores.js';
@@ -175,8 +177,9 @@ export const DBusClient = GObject.registerClass({
         this._pendingSnapshot = null;
         // Whether the newest ListDevices has not been answered yet.
         this._snapshotInFlight = false;
-        // (id, family) key -> the verdict that waits for that answer. A
-        // `cleared`, a `removed` or a vanish takes it out again.
+        // (id, family) key -> the {id, family, change, verdict} record that
+        // waits for that answer. A `reconnected` renames it; a `cleared`, a
+        // `removed` or a vanish takes it out again.
         this._waitingVerdicts = new Map();
         // id -> headline from recent DevicesChanged members: the headline of
         // a VerdictChanged for an entry the store does not hold yet
@@ -662,8 +665,9 @@ export const DBusClient = GObject.registerClass({
             if (this._storedEntry(id) !== null) {
                 this._refreshEntry(id);
             } else if (this._snapshotInFlight) {
-                this._waitingVerdicts.set(key, verdict);
-                this._notifyAfterSnapshot(id, family, change, verdict)
+                const waiting = {id, family, change, verdict};
+                this._waitingVerdicts.set(key, waiting);
+                this._notifyAfterSnapshot(waiting)
                     .catch(e => logError(e, 'USBee: waiting verdict failed'));
                 return;
             }
@@ -677,21 +681,50 @@ export const DBusClient = GObject.registerClass({
      * verdict of that family, there is nothing left to say. When the snapshot
      * failed, the verdict from the event is all there is.
      *
-     * @param {string} id
-     * @param {string} family
-     * @param {string} change  'raised' | 'updated'.
-     * @param {object} verdict  As recorded in _waitingVerdicts.
+     * @param {{id: string, family: string, change: string, verdict: object}}
+     *   waiting  The record in _waitingVerdicts; change is 'raised' or
+     *   'updated'. Its id may change during the wait (_moveWaitingVerdicts).
      */
-    async _notifyAfterSnapshot(id, family, change, verdict) {
+    async _notifyAfterSnapshot(waiting) {
         const outcome = await this._newestSnapshot();
+        const {id, family, change, verdict} = waiting;
         const key = waitingKey(id, family);
-        // The daemon left, or a later event replaced this verdict.
-        if (outcome === null || this._waitingVerdicts.get(key) !== verdict) return;
+        // The daemon left, or a later event took this record out.
+        if (outcome === null || this._waitingVerdicts.get(key) !== waiting) return;
         this._waitingVerdicts.delete(key);
         const current = outcome === false
             ? verdict : verdictOf(this._storedEntry(id), family);
         if (current)
             this._notifyVerdict(id, family, change, current);
+    }
+
+    /**
+     * Let the waiting verdicts follow a `reconnected` event to the new ids.
+     * The daemon does not raise an equal verdict again for a renamed entry,
+     * so one left under the old id would never be shown.
+     *
+     * The map is rebuilt in one pass, so a chain or swap of ids cannot
+     * overwrite a record that is itself about to move. A record that lands on
+     * a pair already waiting is dropped, as Notifier.onDevicesReconnected
+     * keeps the notification already shown.
+     *
+     * @param {Array<string>} previousIds  Parallel to ids.
+     * @param {Array<string>} ids
+     */
+    _moveWaitingVerdicts(previousIds, ids) {
+        const moves = idMoves(previousIds, ids);
+        const records = [...this._waitingVerdicts.values()];
+        const moving = records.filter(r => moves.has(r.id));
+        if (moving.length === 0) return;
+        this._waitingVerdicts = new Map(records
+            .filter(r => !moves.has(r.id))
+            .map(r => [waitingKey(r.id, r.family), r]));
+        for (const record of moving) {
+            record.id = moves.get(record.id);
+            const key = waitingKey(record.id, record.family);
+            if (!this._waitingVerdicts.has(key))
+                this._waitingVerdicts.set(key, record);
+        }
     }
 
     /**
@@ -885,6 +918,7 @@ export const DBusClient = GObject.registerClass({
             const previousIds = detail.previous_ids;
             const ids = list.map(m => (Array.isArray(m) ? m[0] : undefined));
             this._store.moveIds(previousIds, ids);
+            this._moveWaitingVerdicts(previousIds, ids);
             this._notifier?.onDevicesReconnected(previousIds, ids);
         }
 
