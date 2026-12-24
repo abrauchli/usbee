@@ -32,15 +32,17 @@
 //   - buildDaemonTooNewItem()        — daemon reachable but speaks a NEWER
 //                                      interface generation than this build
 //                                      (quick task 260905-b0s). The only one
-//                                      with no command: the fix is to install
-//                                      the latest USBee release, so it shows
-//                                      the address of that instead.
+//                                      with no shell command: the fix is to
+//                                      install the latest USBee release, so
+//                                      it shows the address of that, with a
+//                                      copy button, instead.
 //
 // Each state item is a PopupMenuItem containing a title label, a hint label,
-// and usually a command row (buildCommandRow): a selectable, WRAPPING
-// St.Label carrying the command plus a copy-to-clipboard button. The stopped
-// state is the exception — its command row sits in the separate disclosure
-// item instead, which is a PopupSubMenuMenuItem rather than a PopupMenuItem.
+// and usually a copy row (buildCopyRow): a selectable, WRAPPING St.Label
+// carrying the command or the address, plus a copy-to-clipboard button. The
+// stopped state is the exception — its command row sits in the separate
+// disclosure item instead, which is a PopupSubMenuMenuItem rather than a
+// PopupMenuItem.
 //
 // Which of the first three applies is decided by src/service-probe.js
 // probeInstallState(), not by this file — see tile.js _rebuildPopover().
@@ -95,8 +97,8 @@ const COPY_FEEDBACK_MS = 1500;
 const START_WATCHDOG_MS = 8000;
 
 /**
- * Build one command line: a selectable, wrapping St.Label carrying the
- * command, plus a copy-to-clipboard button.
+ * Build one copy row: a selectable, wrapping St.Label carrying a shell
+ * command or a web address, plus a copy-to-clipboard button.
  *
  * A reactive child inside a `reactive: false` PopupMenuItem works — the
  * focusable copy button proves it.
@@ -109,15 +111,17 @@ const START_WATCHDOG_MS = 8000;
  * whether to run a command they cannot read. An St.Label with line_wrap and
  * ellipsize NONE is the wrapping mechanism this file already proved works
  * (quick task 260910-ggy); St.Entry's multi-line mode is not, so the label
- * is what ships. Selectability is preserved on the ClutterText, so
- * click-drag + Ctrl+C still works alongside the button.
+ * is what ships. Its text can be selected, but not copied from the keyboard:
+ * in St only StEntry handles that key, so the button is the only way to copy.
  *
- * @param {string} command  Literal shell command. Always a module constant,
- *   never daemon- or user-supplied — nothing interpolates into the
- *   clipboard write (T-ke2-02).
+ * @param {string} text  What the row shows and the button copies: a command
+ *   constant, or the address built from the `url` in the extension's own
+ *   metadata.json. Never bus data, since the user pastes it into a terminal
+ *   or a browser (T-ke2-02).
+ * @param {string} copyLabel  Already-translated accessible name of the button.
  * @returns {St.BoxLayout}
  */
-function buildCommandRow(command) {
+function buildCopyRow(text, copyLabel) {
     const row = new St.BoxLayout({
         x_expand: true,
         style_class: 'usbee-empty-state-command',
@@ -127,15 +131,15 @@ function buildCommandRow(command) {
         can_focus: false,
         reactive: true,
         x_expand: true,
-        text: command,
+        text,
         style_class: 'usbee-empty-state-entry',
     });
     entry.clutter_text.selectable = true;
     entry.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
     entry.clutter_text.line_wrap = true;
-    // WORD_CHAR, not WORD: shell commands contain long unbreakable tokens
-    // (`--features=dbus`, an absolute path) that WORD alone would push past
-    // the popover edge rather than break.
+    // WORD_CHAR, not WORD: a web address is one long unbreakable token, and
+    // shell commands contain some (`--features=dbus`, an absolute path). WORD
+    // alone would push them past the popover edge rather than break.
     entry.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
 
     const icon = new St.Icon({
@@ -146,11 +150,11 @@ function buildCommandRow(command) {
         style_class: 'usbee-copy-button',
         can_focus: true,
         reactive: true,
-        // START, not CENTER: the command label wraps now, so centring the
+        // START, not CENTER: the label wraps now, so centering the
         // button against a three-line block would drift it away from the
         // first line it belongs to.
         y_align: Clutter.ActorAlign.START,
-        accessible_name: _('Copy command'),
+        accessible_name: copyLabel,
         child: icon,
     });
 
@@ -164,7 +168,7 @@ function buildCommandRow(command) {
         // St.Clipboard is the Shell-process clipboard API. prefs.js cannot
         // use it (and this file cannot use Gdk) — the two processes each
         // talk to their own toolkit.
-        St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, command);
+        St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, text);
         icon.icon_name = 'object-select-symbolic';
         // A second click starts the feedback over; the first click's timer
         // would end it early.
@@ -187,6 +191,16 @@ function buildCommandRow(command) {
     row.add_child(entry);
     row.add_child(button);
     return row;
+}
+
+/**
+ * Build one command line: the copy row of a shell command.
+ *
+ * @param {string} command  Literal shell command, always a module constant.
+ * @returns {St.BoxLayout}
+ */
+function buildCommandRow(command) {
+    return buildCopyRow(command, _('Copy command'));
 }
 
 /**
@@ -399,7 +413,7 @@ function buildStartRow() {
         status.visible = true;
     };
 
-    // Same teardown contract as buildCommandRow (T-ke2-04): the popover
+    // Same teardown contract as buildCopyRow (T-ke2-04): the popover
     // section is destroyed on every rebuild, and a surviving timer would
     // raise GLib-CRITICAL on the lock/unlock cycle.
     const pending = new Set();
@@ -716,25 +730,20 @@ export function buildDaemonOutOfDateItem(detectedVersion = '') {
  * *daemon* was out of date and offered a `cargo install` that would have
  * changed nothing.
  *
- * Deliberately carries NO command row. USBee is distributed as a GitHub
- * release and nothing updates it automatically, so the item names the page
- * with the latest one, as text to select and copy. A new version loads at the
+ * Deliberately carries NO shell command. USBee is distributed as a GitHub
+ * release and nothing updates it automatically, so the item shows the address
+ * of the latest one, with a button that copies it. A new version loads at the
  * next login.
  *
  * @param {string} projectUrl  The `url` of the extension's own metadata.json,
  *   never bus data.
  */
 export function buildDaemonTooNewItem(projectUrl) {
-    const link = buildWrappedLabel(`${projectUrl}/releases/latest`);
-    link.reactive = true;
-    link.clutter_text.selectable = true;
-    // WORD_CHAR for the same reason as the command text: an address is one
-    // long word.
-    link.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
-
     return buildStateItem(
         _('usbeehive is newer than USBee'),
         buildWrappedLabel(
             _('Install the latest release from USBee’s GitHub page, then log out and back in:')),
-        link);
+        // Translators: a screen reader speaks this for the button that copies
+        // the web address of the latest release.
+        buildCopyRow(`${projectUrl}/releases/latest`, _('Copy address')));
 }

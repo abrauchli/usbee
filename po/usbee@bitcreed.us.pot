@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: USBee\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 17:27-0500\n"
+"POT-Creation-Date: 2026-12-23 21:15-0500\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -153,7 +153,7 @@ msgstr ""
 msgid "Start"
 msgstr ""
 
-#: usbee@bitcreed.us/prefs.js:405 usbee@bitcreed.us/src/empty-state.js:153
+#: usbee@bitcreed.us/prefs.js:405 usbee@bitcreed.us/src/empty-state.js:203
 msgid "Copy command"
 msgstr ""
 
@@ -195,7 +195,7 @@ msgstr ""
 msgid "Not installed"
 msgstr ""
 
-#: usbee@bitcreed.us/prefs.js:537 usbee@bitcreed.us/src/empty-state.js:415
+#: usbee@bitcreed.us/prefs.js:537 usbee@bitcreed.us/src/empty-state.js:429
 msgid "Starting…"
 msgstr ""
 
@@ -413,106 +413,110 @@ msgstr ""
 msgid "Daemon not running"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:229
+#: usbee@bitcreed.us/src/empty-state.js:243
 #, javascript-format
 msgid "Could not enable the daemon at login: %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:233
+#: usbee@bitcreed.us/src/empty-state.js:247
 msgid ""
 "The usbeehived unit has no [Install] section, so systemd cannot start it at "
 "login. Use “Start once” instead."
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:240
+#: usbee@bitcreed.us/src/empty-state.js:254
 #, javascript-format
 msgid "Enabled at login, but could not start the daemon: %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:378
-#: usbee@bitcreed.us/src/empty-state.js:422
+#: usbee@bitcreed.us/src/empty-state.js:392
+#: usbee@bitcreed.us/src/empty-state.js:436
 msgid "Start once"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:389
-#: usbee@bitcreed.us/src/empty-state.js:423
+#: usbee@bitcreed.us/src/empty-state.js:403
+#: usbee@bitcreed.us/src/empty-state.js:437
 msgid "Start and enable at login"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:433
+#: usbee@bitcreed.us/src/empty-state.js:447
 msgid ""
 "systemd started usbeehived, but it did not appear on the bus. Check: "
 "journalctl --user -u usbeehived -e"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:447
+#: usbee@bitcreed.us/src/empty-state.js:461
 #, javascript-format
 msgid "Could not start the daemon: %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:532
+#: usbee@bitcreed.us/src/empty-state.js:546
 msgid "usbeehive daemon not running"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:534
+#: usbee@bitcreed.us/src/empty-state.js:548
 msgid ""
 "usbeehive is installed. Start it and this list will populate automatically."
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:576
+#: usbee@bitcreed.us/src/empty-state.js:590
 msgid "Show details"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:600
+#: usbee@bitcreed.us/src/empty-state.js:614
 msgid "From a terminal, the same as “Start and enable at login”:"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:624
+#: usbee@bitcreed.us/src/empty-state.js:638
 msgid "usbeehive service not set up"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:626
+#: usbee@bitcreed.us/src/empty-state.js:640
 msgid ""
 "usbeehive is installed but has no systemd service yet. Run this once, and "
 "this list will populate automatically:"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:650
+#: usbee@bitcreed.us/src/empty-state.js:664
 msgid "usbeehive not installed"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:654
+#: usbee@bitcreed.us/src/empty-state.js:668
 msgid ""
 "Install usbeehive, then start it. This list will populate automatically:"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:694
+#: usbee@bitcreed.us/src/empty-state.js:708
 msgid "unknown"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:697
+#: usbee@bitcreed.us/src/empty-state.js:711
 msgid "usbeehive daemon out of date"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:699
+#: usbee@bitcreed.us/src/empty-state.js:713
 #, javascript-format
 msgid "Requires usbeehive %s or newer — detected %s"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:702
+#: usbee@bitcreed.us/src/empty-state.js:716
 msgid ""
 "Update usbeehive, then restart the daemon. This list will populate "
 "automatically:"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:736
+#: usbee@bitcreed.us/src/empty-state.js:743
 msgid "usbeehive is newer than USBee"
 msgstr ""
 
-#: usbee@bitcreed.us/src/empty-state.js:738
+#: usbee@bitcreed.us/src/empty-state.js:745
 msgid ""
 "Install the latest release from USBee’s GitHub page, then log out and back "
 "in:"
+msgstr ""
+
+#: usbee@bitcreed.us/src/empty-state.js:748
+msgid "Copy address"
 msgstr ""
 
 #: usbee@bitcreed.us/src/label-table.js:43

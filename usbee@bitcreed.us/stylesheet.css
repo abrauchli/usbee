@@ -30,8 +30,8 @@
     background-color: rgba(0, 0, 0, 0.25);
 }
 
-/* Command line = command label + copy button (src/empty-state.js
- * buildCommandRow). The label wraps, so the button is pinned to the top
+/* Copy row = command or address label + copy button (src/empty-state.js
+ * buildCopyRow). The label wraps, so the button is pinned to the top
  * rather than floating beside a multi-line block's centre. */
 .usbee-empty-state-command {
     spacing: 6px;

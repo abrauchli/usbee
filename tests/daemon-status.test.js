@@ -226,6 +226,11 @@ print('# the TOO_NEW state reaches every surface');
     const tooNewBody = empty.slice(tooNewStart);
     check('the too-new state offers no shell command',
         !tooNewBody.includes('buildCommandRow('));
+    // St copies a label's text on no key, so the address needs a button.
+    check('the too-new state offers the address with a copy button',
+        tooNewBody.includes('buildCopyRow('));
+    check('which has an accessible name of its own',
+        tooNewBody.includes("_('Copy address')"));
 }
 
 // --- Cross-process contract: this module imports NOTHING --------------------
@@ -405,13 +410,19 @@ print('# empty-state.js command rows are copyable');
     const src = readSource('usbee@bitcreed.us/src/empty-state.js');
     // A timer left over from the first click would take the checkmark of the
     // second one away early.
-    const copyClick = functionBody(src, 'function buildCommandRow(')
+    const copyClick = functionBody(src, 'function buildCopyRow(')
         .split("button.connect('clicked'")[1]?.split("button.connect('destroy'")[0] ?? '';
     check('a second copy click drops the pending feedback timer first',
         copyClick.includes('GLib.Source.remove(')
         && copyClick.indexOf('GLib.Source.remove(') < copyClick.indexOf('GLib.timeout_add('));
     check('empty-state.js defines the shared buildCommandRow helper',
         src.includes('function buildCommandRow('));
+    check('buildCommandRow names its button "Copy command"',
+        /buildCopyRow\([^;]*_\('Copy command'\)\)/
+            .test(functionBody(src, 'function buildCommandRow(')));
+    check('the copy button is named by the caller of buildCopyRow',
+        functionBody(src, 'function buildCopyRow(')
+            .includes('accessible_name: copyLabel,'));
     // 1 definition + one use per command-bearing state: stopped,
     // service-not-set-up, not-installed, out-of-date. The too-new state
     // deliberately has none.

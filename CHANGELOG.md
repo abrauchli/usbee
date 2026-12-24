@@ -43,7 +43,7 @@ unrelated.
   "Through: …" and notifications could name it differently from its own row.
 - **When USBee is the outdated side, the popover says how to update it.** It
   named the Extensions app, which cannot update USBee; it now shows the address
-  of the latest release.
+  of the latest release, with a button that copies it.
 - **Locking the screen no longer leaves a hidden copy of the popover in the
   Shell's memory** each time.
 - **An installed but stopped usbeehive is no longer reported as missing** when
