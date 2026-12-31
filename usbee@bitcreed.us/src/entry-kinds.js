@@ -1,38 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// src/entry-kinds.js
-//
-// The decisions behind the entry kinds Phase 7 adds (KIND-01): which
-// Features name each new kind, section, key and verdict family needs, the
-// one gate that drops whatever the running daemon does not list, and the
-// parts of the rows each new kind renders: a USB network adapter's link
-// (NET-01), a monitor's connector and modes (DSP-01) and a Thunderbolt
-// router's generation and class (TB-01), over Devices6 entries as
-// src/wire-unpack.js leaves them.
-//
-// It also decides how the list groups those kinds under the USB-C port or
-// Thunderbolt dock they hang off (DSP-02, TB-02): anchorOf() and
-// groupOrder() below.
-//
-// Why a separate module: popover.js, label-table.js and device-store.js
-// import gnome-shell's extension resource for gettext, so they cannot load
-// under bare gjs and could only be guarded at source level. This module
-// imports only charging-policy.js and link-verdict.js, which load under
-// bare gjs themselves (link-verdict.js imports only the zero-import
-// wire-unpack.js), so tests/entry-kinds.test.js really runs it. It returns
-// tokens, numbers and filtered entries only; the gettext modules map them
-// to strings and must not re-derive any of them.
-//
-// One gate point (D-01, D-02): gateEntries() returns a copy-on-write view of
-// the store entries. The popover (list, byId map, rows) and the tile both
-// read that view, so every downstream reader is gated without a flag check
-// of its own. The notifier holds single entries and verdicts rather than the
-// list, so it asks entryAllowed() and verdictAllowed() (through the store),
-// which use the same tables (WR-03). Gate on Features only, never on
-// Version (D-01).
-//
-// Absence means unknown (consumer spec section 2 item 11). A key that is
-// missing, of the wrong type or out of range becomes null and is omitted
-// from the display, never shown as 0 (D-06).
+// Devices6 `Features` gating and grouping for network, display and Thunderbolt entries; gate on
+// Features, never on `Version`.
+// A missing or invalid key is null, never 0.
 
 import {token} from './charging-policy.js';
 import {deriveTopologyInfo, MAX_TREE_WALK} from './link-verdict.js';
@@ -50,14 +19,14 @@ const FEATURE_NAMES = new Map([
     ['verdictFault', 'verdict:fault'],
 ]);
 
-// Categories not listed, unknown ones included, are never gated.
+// Unlisted categories are never gated.
 const CATEGORY_FLAG = new Map([
     ['display', 'display'],
     ['thunderbolt_device', 'thunderbolt'],
     ['thunderbolt_peer', 'thunderbolt'],
 ]);
 
-// Families not listed are never gated.
+// Unlisted families are never gated.
 const FAMILY_FLAG = new Map([
     ['network', 'verdictNetwork'],
     ['display', 'verdictDisplay'],
@@ -68,8 +37,7 @@ const FAMILY_FLAG = new Map([
 
 const ETHTOOL_NETWORK_KEYS = ['adapter_max_mbps'];
 
-// `live_mode_status` stays without `drm`: the daemon reports `feature_disabled`, which reads
-// neutrally.
+// `live_mode_status` stays without `drm`: `feature_disabled` reads neutrally.
 const DRM_DISPLAY_KEYS = ['live_width_px', 'live_height_px', 'live_refresh_hz'];
 
 // The adapter maximum is an ethtool reading.
@@ -79,22 +47,18 @@ function isDict(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-// A non-empty string, else null.
 function text(value) {
     return typeof value === 'string' && value !== '' ? value : null;
 }
 
-// A non-negative integer, else null.
 function count(value) {
     return Number.isInteger(value) && value >= 0 ? value : null;
 }
 
-// A positive integer, else null (a pixel count of 0 is no reading).
 function positiveInt(value) {
     return Number.isInteger(value) && value > 0 ? value : null;
 }
 
-// A finite number above 0, else null.
 function positive(value) {
     return typeof value === 'number' && Number.isFinite(value) && value > 0
         ? value : null;
@@ -116,7 +80,6 @@ export function kindFlags(hasFeature) {
     return flags;
 }
 
-// A copy of `dict` without `keys`, or `dict` itself when it holds none.
 function withoutKeys(dict, keys) {
     if (!keys.some(k => k in dict)) return dict;
     const copy = {...dict};
@@ -135,11 +98,9 @@ function keepVerdict(verdict, flags) {
     return true;
 }
 
-// A sentinel rather than null, so a null element of a malformed list is kept as is.
+// Not null, so a null element of a malformed list is kept.
 const DROPPED = Symbol('dropped');
 
-// One entry through the gate: DROPPED, the same object when nothing
-// changed, else a shallow copy with a new `sections` object.
 function gateEntry(entry, flags) {
     if (!isDict(entry)) return entry;
     const flag = CATEGORY_FLAG.get(entry.category);
@@ -186,10 +147,7 @@ function gateEntry(entry, flags) {
     return changed ? {...entry, sections: next} : entry;
 }
 
-/**
- * The entries as the daemon's Features allow them. Copy-on-write: unchanged entries are the
- * same object, the input is never mutated, and a non-object entry is kept.
- */
+/** Copy-on-write: the input is never mutated. */
 export function gateEntries(devices, flags) {
     if (!Array.isArray(devices)) return [];
     const f = isDict(flags) ? flags : {};
@@ -202,29 +160,22 @@ export function gateEntries(devices, flags) {
     return out;
 }
 
-// Listed but not USB devices: a monitor may sit on the laptop's own HDMI port, and devices behind a
-// dock are entries of their own.
+// A monitor may be on the laptop's own HDMI port; devices behind a dock have their own entries.
 const NON_USB_CATEGORIES = new Set(['display', 'thunderbolt_device', 'thunderbolt_peer']);
 
-/** Counts toward "N USB devices" in the tile and popover header; unknown categories count. */
 export function countsAsUsbDevice(entry) {
     return isDict(entry) && !NON_USB_CATEGORIES.has(entry.category);
 }
 
-/** The single-entry form of gateEntries(), so a toast never names an entry the popover hides. */
 export function entryAllowed(entry, flags) {
     return gateEntry(entry, isDict(flags) ? flags : {}) !== DROPPED;
 }
 
-/** Same rules as gateEntries(), for verdict toasts. */
 export function verdictAllowed(family, code, flags) {
     return keepVerdict({family, code}, isDict(flags) ? flags : {});
 }
 
-/**
- * Null without the `network` flag or section, or when nothing is known. `linkDown`: no carrier,
- * or a known operstate other than `up`. Never throws.
- */
+/** `linkDown`: no carrier, or a known operstate other than `up`. */
 export function networkRowParts(device, flags) {
     if (!isDict(flags) || flags.network !== true) return null;
     if (!isDict(device)) return null;
@@ -249,16 +200,12 @@ export function networkRowParts(device, flags) {
     return {...fields, linkDown};
 }
 
-/** At most two decimals, trailing zeros dropped (59.951 -> "59.95"); the caller adds "Hz". */
 export function formatRefresh(hz) {
     if (positive(hz) === null) return null;
     return hz.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
 }
 
-/**
- * Null without the `display` flag or section. The live values need `drm`; the gate strips them
- * too, this is a second defense. Never throws.
- */
+/** `drm` stripping repeats the gate, as a second defense. */
 export function displayRowParts(device, flags) {
     if (!isDict(flags) || flags.display !== true) return null;
     if (!isDict(device)) return null;
@@ -282,10 +229,7 @@ export function displayRowParts(device, flags) {
 
 const THUNDERBOLT_CATEGORIES = ['thunderbolt_device', 'thunderbolt_peer'];
 
-/**
- * `generation` is never 0 (the daemon omits the kernel's 0); `hostMaxMbps` only on the router
- * attached to a Type-C port. Never throws.
- */
+/** `generation` is never 0; `hostMaxMbps` only on the router at a Type-C port. */
 export function thunderboltRowParts(device, flags) {
     if (!isDict(flags) || flags.thunderbolt !== true) return null;
     if (!isDict(device) || !THUNDERBOLT_CATEGORIES.includes(device.category))
@@ -311,8 +255,6 @@ function lookup(byId, id) {
         ? byId.get(id) : undefined;
 }
 
-// The anchor of a Thunderbolt router or peer: the Type-C port whose
-// `topology.via` names the top of its chain, else that top, else null.
 function thunderboltAnchor(device, byId) {
     const ownId = text(device.id);
     if (ownId === null) return null;
@@ -342,10 +284,8 @@ function thunderboltAnchor(device, byId) {
 }
 
 /**
- * The id this entry is listed under, or null. `topology.via` points a different way per
- * category: a port's is downstream, so a port is never a member; Thunderbolt entries have none
- * and walk parent_id to the chain top. No anchor is guessed, ids are never parsed, never
- * throws.
+ * `topology.via` differs per category: a port's is downstream. No anchor is guessed, ids are
+ * never parsed.
  */
 export function anchorOf(device, byId) {
     if (!isDict(device)) return null;
@@ -369,16 +309,10 @@ export function anchorOf(device, byId) {
         return via;
     }
     default:
-        // typec_port included: its `via` is downstream.
         return null;
     }
 }
 
-/**
- * Keeps each port or dock group together, one indent level deep; an anchor a filter hid leaves
- * its members ungrouped. Groups with an issue in any row come first (stable sort). Returns a
- * permutation of the input.
- */
 export function groupOrder(devices, byId, isIssue) {
     if (!Array.isArray(devices)) return {devices: [], anchors: new Map()};
 
@@ -459,10 +393,7 @@ export function groupOrder(devices, byId, isIssue) {
     return {devices: out, anchors};
 }
 
-/**
- * The refresh never re-sorts rows, so a new member goes right after its root's group rather
- * than at groupOrder()'s index, and any other row never splits a group.
- */
+/** The refresh never re-sorts, so a new member goes right after its root's group. */
 export function groupInsertIndex(ids, id, index, anchors) {
     const list = Array.isArray(ids) ? ids : [];
     const map = anchors instanceof Map ? anchors : new Map();
@@ -480,10 +411,6 @@ export function groupInsertIndex(ids, id, index, anchors) {
     return pos;
 }
 
-/**
- * An indented row claims the group above as its parent; if a member sits elsewhere the popover
- * rebuilds the list.
- */
 export function groupsContiguous(ids, anchors) {
     if (!Array.isArray(ids)) return true;
     const map = anchors instanceof Map ? anchors : new Map();

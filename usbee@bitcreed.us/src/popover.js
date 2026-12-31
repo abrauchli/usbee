@@ -1,19 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// src/popover.js
-//
-// Stateless popover render functions called from src/tile.js on the
-// menu's 'open-state-changed' signal (D-11 lazy populate, Pattern 2).
-//
-// v1.1.0 rewrite: replaced the Plan-01/02 stacked-bullets pattern with a
-// per-device PopupSubMenuMenuItem accordion layout. Each row carries a
-// class/driver-derived symbolic icon, a headline, and a chevron. Clicking
-// a row expands its Adwaita-coherent labelled-property detail panel; clicking
-// another row collapses the previous one (single-row accordion, UI-02).
-//
-// SECURITY INVARIANTS (preserved from v1.0):
-//   - All daemon strings are rendered verbatim via .text = ... — NEVER via
-//     markup APIs (untrusted session D-Bus data, T-01-02 / T-02-01 mitigation).
-//   - section.removeAll() is the FIRST call (Pitfall C: never mutate while iterating).
+// Daemon strings are untrusted: set them via `.text`, never markup.
 
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
@@ -48,8 +34,7 @@ import {cableTrustVerdictText, chargingRowText, dataLinkRowText,
     from './verdict-text.js';
 import {flattenSections, verdictOf} from './wire-unpack.js';
 
-// The order the trust row names its flags: zero VID first, reserved current last (design spec table
-// 4.30). A flag code not listed here is omitted.
+// Design spec table 4.30 order; unlisted codes are omitted.
 const TRUST_FLAG_ORDER = [
     'zero_vid',
     'vid_unknown',
@@ -62,8 +47,7 @@ const TRUST_FLAG_ORDER = [
     'reserved_current',
 ];
 
-// A closed map (design spec table 4.6), so no raw token is printed beside the numbers.
-// Concatenated, not a template literal: xgettext skips a msgid inside `${}`.
+// xgettext skips a msgid inside `${}`.
 function pdoKindSuffix(kind) {
     switch (kind) {
     case 'pps':
@@ -77,13 +61,9 @@ function pdoKindSuffix(kind) {
     }
 }
 
-/**
- * Every removeAll() of a section goes through here: it destroys the rows, so _usbeeRows and
- * _usbeeOwnedItems must drop with them or a later in-place update calls into destroyed objects.
- */
+/** Every removeAll() of a section goes through here, or in-place updates call destroyed rows. */
 function clearSection(section) {
-    // Detach accordion handlers and forget the shim's _openedSubMenu before teardown: a stale one
-    // would call into a finalized PopupSubMenu ("instance is invalid").
+    // A stale _openedSubMenu would call into a finalized PopupSubMenu.
     for (const item of section._getMenuItems()) {
         detachAccordionHandler(item);
         section._usbeeForgetSubMenu?.(item.menu);
@@ -93,10 +73,6 @@ function clearSection(section) {
     section._usbeeOwnedItems = null;
 }
 
-/**
- * Shared by the rebuild and in-place paths so they agree on the current filters. Read live on
- * every call.
- */
 function readFilterFlags(settings) {
     return {
         hideEmpty:   settings.get_boolean('hide-empty-ports'),
@@ -106,29 +82,20 @@ function readFilterFlags(settings) {
     };
 }
 
-/**
- * Shared by both render paths. The order is groupOrder()'s: a dock, its devices and monitors
- * follow their port, and an issue in any member lifts the whole group.
- */
 function visibleDevices(gated, flags, byId) {
     let devices = gated;
     if (flags.hideEmpty)
         devices = devices.filter(d => !(d.category === 'typec_port' && d.status === 'empty'));
-    // A hub with an issue shows even when hubs are hidden, or the header would count an issue with
-    // no row to open.
+    // A hub with an issue shows even when hidden, or the header counts a row that is not there.
     if (!flags.showHubs)
         devices = devices.filter(d => d.category !== 'hub' || hasIssue(d));
-    // Soldered-in hardware is hidden unless it has an issue, as for hubs above.
     if (flags.hideBuiltin)
         devices = devices.filter(d => !isBuiltInDevice(d) || hasIssue(d));
 
     return groupOrder(devices, byId, hasIssue);
 }
 
-/**
- * `byId` covers every gated entry, hidden rows included, so a hidden hub's headline still
- * resolves. `settings` and `scrollTo` are not part of the row fingerprint.
- */
+/** `byId` includes hidden rows, so a hidden hub's headline resolves. */
 function buildRenderContext(store, flags, snapshot, anchors, settings, scrollTo) {
     return {
         showTech: flags.showTech,
@@ -143,14 +110,9 @@ function buildRenderContext(store, flags, snapshot, anchors, settings, scrollTo)
     };
 }
 
-/**
- * The one Features-gated read per render pass: filters, rows and header count all use it, so no
- * row builder needs its own flag check.
- */
 function gatedSnapshot(store) {
     const kinds = kindFlags(name => store.hasFeature(name));
-    // Marked on this per-pass view so filters, rows, header and fingerprint agree; store.devices
-    // stays wire data.
+    // store.devices stays wire data.
     const devices = markDataRateIgnored(gateEntries(store.devices, kinds), store.rateIgnoreKeys);
     const byId = new Map();
     for (const device of devices) {
@@ -167,17 +129,12 @@ function headlineResolver(ctx) {
     };
 }
 
-/**
- * Iterates the live `section._usbeeRows`, not a captured array, which would keep rows the
- * in-place update has destroyed. The signal id is stashed so it can be disconnected before the
- * row's menu is destroyed.
- */
+/** Iterate the live `_usbeeRows`: a captured array keeps destroyed rows. */
 function attachAccordionHandler(section, row) {
     const sigId = row.menu.connect('open-state-changed', (_menu, open) => {
         if (!open) return;
         for (const other of (section._usbeeRows || [])) {
-            // Defensive: other.menu may have been destroyed by a
-            // concurrent rebuild before this handler ran.
+            // other.menu may be destroyed by a concurrent rebuild.
             if (other !== row && other.menu && other.menu.isOpen)
                 other.menu.close(/* animate */ true);
         }
@@ -185,7 +142,6 @@ function attachAccordionHandler(section, row) {
     row._usbeeAccordionSigId = sigId;
 }
 
-/** Safe on any menu item, with or without a handler. */
 function detachAccordionHandler(row) {
     if (row._usbeeAccordionSigId && row.menu) {
         row.menu.disconnect(row._usbeeAccordionSigId);
@@ -193,12 +149,8 @@ function detachAccordionHandler(row) {
     }
 }
 
-/**
- * Full rebuild on popover open; returns the row count, whether all are USB devices, and the
- * issue count. Pass tile.js's `settings`: getSettings() reads the schema from disk.
- */
+/** Pass tile.js's `settings`: getSettings() reads the schema from disk. */
 export function populateDeviceRows(section, store, settings) {
-    // Must be first: never mutate while iterating.
     clearSection(section);
 
     const flags = readFilterFlags(settings);
@@ -206,7 +158,6 @@ export function populateDeviceRows(section, store, settings) {
     const {devices, anchors} = visibleDevices(snapshot.devices, flags, snapshot.byId);
 
     if (devices.length === 0) {
-        // An empty list after filtering is not an empty bus: name the filters as the cause.
         const emptiedByFilters = snapshot.devices.length > 0;
         const placeholder = new PopupMenu.PopupMenuItem(
             emptiedByFilters
@@ -215,8 +166,7 @@ export function populateDeviceRows(section, store, settings) {
             {reactive: false, can_focus: false},
         );
         section.addMenuItem(placeholder);
-        // The placeholder is recorded as ours, so the in-place update may replace it with rows but
-        // never touches other single-item states such as Loading….
+        // The placeholder counts as ours, so rows may replace it, never Loading….
         section._usbeeRows = [];
         section._usbeeOwnedItems = [placeholder];
         return {count: 0, usbOnly: true, issues: 0};
@@ -234,30 +184,21 @@ export function populateDeviceRows(section, store, settings) {
     for (const row of rows)
         attachAccordionHandler(section, row);
 
-    // _usbeeRows and _usbeeOwnedItems are deliberately the same array, so in-place splices keep the
-    // ownership check accurate.
+    // Deliberately the same array, so splices keep the ownership check accurate.
     section._usbeeRows = rows;
     section._usbeeOwnedItems = rows;
     return {
-        // `usbOnly` lets the header say "USB devices" only when no monitor or Thunderbolt entry is
-        // listed.
         count: devices.length,
         usbOnly: devices.every(countsAsUsbDevice),
         issues: devices.filter(hasIssue).length,
     };
 }
 
-/**
- * Updates the list without destroying rows, so open panels and the scroll position survive a
- * filter or store change. null: the section is not showing device rows, so leave the header
- * alone.
- */
+/** Keeps open panels and scroll position. null: no device rows shown, leave the header. */
 export function updateDeviceRowsInPlace(section, store, settings) {
     const flags = readFilterFlags(settings);
 
-    // Ownership check first: the live items must be identical, in order, to the recorded ones. A
-    // length check would pass for other, destroyed objects. This also leaves the Loading… row
-    // alone.
+    // A length check would pass for other, destroyed objects.
     const owned = section._usbeeOwnedItems;
     const live = section._getMenuItems();
     if (!Array.isArray(owned) || owned.length !== live.length)
@@ -269,15 +210,12 @@ export function updateDeviceRowsInPlace(section, store, settings) {
 
     const rows = section._usbeeRows || [];
     if (rows.length === 0) {
-        // Safe only after the check above, which proves our own placeholder is on screen and not
-        // the Loading… row.
         return populateDeviceRows(section, store, settings);
     }
 
     const snapshot = gatedSnapshot(store);
     const {devices, anchors} = visibleDevices(snapshot.devices, flags, snapshot.byId);
     if (devices.length === 0) {
-        // Delegated so the "hidden by the current filters" wording lives in one place.
         return populateDeviceRows(section, store, settings);
     }
 
@@ -285,8 +223,7 @@ export function updateDeviceRowsInPlace(section, store, settings) {
         section._usbeeScrollTo);
     const wanted = new Map(devices.map(d => [d.id, d]));
 
-    // Order matters: detach the handler, forget _openedSubMenu, then close and destroy, so nothing
-    // fires mid-teardown and no reference to a destroyed submenu stays.
+    // Detach, forget _openedSubMenu, then close and destroy, in this order.
     for (let i = rows.length - 1; i >= 0; i--) {
         const row = rows[i];
         if (wanted.has(row._usbeeDeviceId)) continue;
@@ -298,8 +235,7 @@ export function updateDeviceRowsInPlace(section, store, settings) {
         row.destroy();
     }
 
-    // Survivors are not re-sorted, so groupInsertIndex places new rows. _getMenuItems() leaves
-    // submenus out, so the array index is the section position.
+    // _getMenuItems() leaves submenus out, so the array index is the section position.
     const present = new Set(rows.map(r => r._usbeeDeviceId));
     for (let index = 0; index < devices.length; index++) {
         const device = devices[index];
@@ -312,12 +248,10 @@ export function updateDeviceRowsInPlace(section, store, settings) {
         attachAccordionHandler(section, row);
     }
 
-    // moveMenuItem moves the row actor but not its submenu's, so a member row away from its group
-    // forces a rebuild.
+    // moveMenuItem leaves the row's submenu behind, so a stray member forces a rebuild.
     if (!groupsContiguous(rows.map(r => r._usbeeDeviceId), ctx.anchors))
         return populateDeviceRows(section, store, settings);
 
-    // Repaint only rows whose fingerprint changed, keeping each actor so an open panel stays open.
     // Survivors are not re-sorted: that would move the row being read.
     for (const row of rows) {
         const device = wanted.get(row._usbeeDeviceId);
@@ -339,9 +273,8 @@ export function updateDeviceRowsInPlace(section, store, settings) {
 }
 
 /**
- * PopupSwitchMenuItem.activate() chains to super for anything but the space key, which closes
- * all of Quick Settings. This override only toggles; 'toggled' does the write, so add no second
- * write path.
+ * PopupSwitchMenuItem.activate() closes all of Quick Settings on non-space keys. 'toggled' does
+ * the write.
  */
 const USBeeSwitchMenuItem = GObject.registerClass(
 class USBeeSwitchMenuItem extends PopupMenu.PopupSwitchMenuItem {
@@ -350,16 +283,12 @@ class USBeeSwitchMenuItem extends PopupMenu.PopupSwitchMenuItem {
     }
 });
 
-/**
- * Two-way bound to the preferences' keys. `syncing` stops a loop: on Shell 50 setToggleState()
- * emits 'toggled', which would write every external change straight back.
- */
+/** `syncing` stops a loop: on Shell 50 setToggleState() emits 'toggled'. */
 export function buildOptionsSection(settings, registry) {
     const item = new PopupMenu.PopupSubMenuMenuItem(_('Options'), true);
     item.icon.icon_name = 'view-list-symbolic';
 
-    // `hide-*` keys keep their polarity, so each switch reads word for word like its preferences
-    // twin.
+    // `hide-*` keys keep their polarity, matching the preferences twins.
     const toggles = [
         ['hide-empty-ports',       _('Hide empty USB-C ports')],
         ['hide-builtin-devices',   _('Hide built-in devices')],
@@ -394,20 +323,14 @@ export function buildOptionsSection(settings, registry) {
     return item;
 }
 
-/**
- * Two items: the state item with Start buttons, then the "Show details" disclosure as its
- * sibling, since a submenu item belongs in a section.
- */
+/** A submenu item belongs in a section, so the disclosure is a sibling. */
 export function populateEmptyState(section) {
     clearSection(section);
     section.addMenuItem(buildEmptyStateItem());
     section.addMenuItem(buildEmptyStateDetailsItem());
 }
 
-/**
- * Without this row the list would claim "No USB devices attached" before anything is counted.
- * No command or button, and the same msgid as the tile.
- */
+/** Else the list claims "No USB devices attached" before counting. */
 export function populateLoadingState(section) {
     clearSection(section);
     section.addMenuItem(new PopupMenu.PopupMenuItem(
@@ -436,7 +359,6 @@ export function populateTooNewState(section, projectUrl) {
     section.addMenuItem(buildDaemonTooNewItem(projectUrl));
 }
 
-/** All device data reaches labels through `.text`, never markup. */
 function buildDeviceRow(device, ctx) {
     const row = new PopupMenu.PopupSubMenuMenuItem('', true);
     row.add_style_class_name('usbee-device-row');
@@ -451,11 +373,11 @@ function buildDeviceRow(device, ctx) {
 }
 
 /**
- * The Shell moves key focus to an off-screen item without scrolling. Hovering also gives focus,
- * so a hovered item is left alone, or scrolling would fight the wheel.
+ * The Shell focuses off-screen items without scrolling. Hovered items are skipped, or scrolling
+ * fights the wheel.
  */
 function scrollToOnKeyFocus(item, ctx) {
-    // Taken out of ctx first, or the long-lived handler would keep an old device snapshot alive.
+    // Or the long-lived handler keeps an old snapshot alive.
     const {scrollTo} = ctx;
     if (scrollTo === null) return;
     item.connect('key-focus-in', () => {
@@ -464,10 +386,7 @@ function scrollToOnKeyFocus(item, ctx) {
     });
 }
 
-/**
- * Everything a row renders from, including what it reads from other entries. null never
- * compares equal, so an unserializable row is always repainted.
- */
+/** null never compares equal, so an unserializable row is always repainted. */
 function rowFingerprint(device, ctx) {
     try {
         const limitingHubId = deriveLinkInfo(device).limitingHubId;
@@ -490,7 +409,6 @@ function rowFingerprint(device, ctx) {
     }
 }
 
-/** Idempotent: the in-place refresh calls it again on a surviving row. */
 function applyRowHeader(row, device) {
     const headline = resolveHeadline(device);
     row.label.text = headline;
@@ -510,8 +428,7 @@ function applyRowHeader(row, device) {
     row._usbeeIssueIcon?.destroy();
     row._usbeeIssueIcon = null;
     if (issue) {
-        // No color of its own: the row's text color is readable on a light
-        // and on a dark style, amber on the light one is not.
+        // No color: amber is unreadable on the light style.
         row._usbeeIssueIcon = new St.Icon({
             icon_name:   'dialog-warning-symbolic',
             style_class: 'popup-menu-icon',
@@ -523,7 +440,7 @@ function applyRowHeader(row, device) {
     row._usbeeRateLabel = null;
 
     const link = deriveLinkInfo(device);
-    // null hands the name back to the Shell, which reads the title.
+    // null hands the name back to the Shell.
     row.accessible_name = rowAccessibleName(headline, link.rateText, issue);
     if (link.rateText === '') return;
 
@@ -532,8 +449,7 @@ function applyRowHeader(row, device) {
         y_align:     Clutter.ActorAlign.CENTER,
         style_class: 'usbee-row-rate',
     });
-    // One color class per label avoids a specificity race. Amber is the fallback for a `warning` on
-    // a data_rate code this build does not know; an ignored or unneeded rate is uncolored.
+    // One color class per label avoids a specificity race.
     const ignored = isDataRateIgnored(device);
     const verdictClass = rateCaptionStyleClass(link, ignored);
     if (!ignored) {
@@ -546,7 +462,6 @@ function applyRowHeader(row, device) {
     row._usbeeRateLabel = rateLabel;
 }
 
-/** Before PopupSubMenuMenuItem's `_triangleBin`, or appended when there is none. */
 function insertBeforeChevron(row, actor) {
     const index = row.get_children().indexOf(row._triangleBin);
     if (index >= 0)
@@ -555,10 +470,7 @@ function insertBeforeChevron(row, actor) {
         row.add_child(actor);
 }
 
-/**
- * Grouping is list order plus this style class: a submenu inside a PopupSubMenu is not a
- * supported Shell pattern. Idempotent.
- */
+/** A submenu inside a PopupSubMenu is unsupported, so grouping is only a style class. */
 function applyRowGrouping(row, isMember) {
     if (isMember)
         row.add_style_class_name('usbee-device-row-child');
@@ -566,10 +478,7 @@ function applyRowGrouping(row, isMember) {
         row.remove_style_class_name('usbee-device-row-child');
 }
 
-/**
- * removeAll() leaves the submenu open, so a surviving row is refilled in place. It destroys the
- * ignore switch, so keyboard focus is moved to the new switch or the row.
- */
+/** removeAll() leaves the submenu open. It destroys the ignore switch, so move keyboard focus. */
 function populateDeviceRowMenu(row, device, ctx) {
     const focus = global.stage.get_key_focus();
     const hadFocus = focus !== null && row.menu.actor.contains(focus);
@@ -580,7 +489,6 @@ function populateDeviceRowMenu(row, device, ctx) {
 
     const sections = device.sections ?? {};
     const identity = sections.identity ?? {};
-    // Distrusted figures are stripped, so no "Powering" or contract row renders from them.
     const power = trustedPower(sections.power);
     const nonPdMode = nonPdPowerMode(device);
     const link = deriveLinkInfo(device);
@@ -608,8 +516,6 @@ function populateDeviceRowMenu(row, device, ctx) {
 
     buildTopologyCaptions(detailBox, device, ctx);
 
-    // Always rendered, not just as a name fallback: a named device would otherwise show its part
-    // number nowhere.
     const usbIdText = usbIdRowText(device);
     if (usbIdText !== '') {
         // Translators: label for a device's USB vendor:product identifier,
@@ -627,8 +533,6 @@ function populateDeviceRowMenu(row, device, ctx) {
 
     buildThunderboltBlock(detailBox, device, ctx);
 
-    // Before the property loop, so the most actionable rows are at the top; only the verdict's
-    // severity decides the amber.
     const charging = chargingRowText(verdictOf(device, 'charging'));
     if (charging !== null) {
         const chargingRow = buildPropertyRow(
@@ -645,8 +549,7 @@ function populateDeviceRowMenu(row, device, ctx) {
         }
     }
 
-    // A fault makes the collapsed row amber, so the panel names it near the top; buildPropertyLoop
-    // then skips kernel.over_current_count.
+    // buildPropertyLoop then skips kernel.over_current_count.
     const fault = faultRowText(verdictOf(device, 'fault'),
         sections.kernel?.over_current_count);
     if (fault !== null) {
@@ -659,8 +562,7 @@ function populateDeviceRowMenu(row, device, ctx) {
 
     buildBatteryBlock(detailBox, device, ctx);
 
-    // A Type-C port reads the attached entry's or dock router's `data_link` verdict. Never amber:
-    // no code of the family is a warning.
+    // Never amber: no data_link code is a warning.
     const dataLink = device.category === 'typec_port'
         ? dataLinkRowText(dataLinkForPort(device, ctx.byId))
         : dataLinkRowText(verdictOf(device, 'data_link'));
@@ -669,12 +571,9 @@ function populateDeviceRowMenu(row, device, ctx) {
             dataLink.key, dataLink.value));
     }
 
-    // Cable trust row: shown whenever there is something to say, even without
-    // show-technical-details, because cable safety is glance priority.
+    // Shown even without show-technical-details: cable safety.
     buildTrustRow(detailBox, device);
 
-    // What the port supplies to the device on it. The daemon publishes the key
-    // only while the port sources power.
     if (typeof power.sourcing_mw === 'number' && power.sourcing_mw > 0) {
         detailBox.add_child(buildPropertyRow(
             _('Powering'), formatWatts(power.sourcing_mw / 1000),
@@ -682,8 +581,7 @@ function populateDeviceRowMenu(row, device, ctx) {
     }
 
     if (nonPdMode !== null) {
-        // A port without USB PD has no contract, so "Power mode" takes that row's place;
-        // buildPropertyLoop skips the key and typec.pd_revision.
+        // Without USB PD, "Power mode" replaces the contract row.
         detailBox.add_child(buildPropertyRow(
             labelForKey('typec.power_op_mode'),
             formatValueForKey('typec.power_op_mode', nonPdMode)));
@@ -698,15 +596,13 @@ function populateDeviceRowMenu(row, device, ctx) {
             sourceCaptionFor(device, ctx, ['power.contract_mv', 'power.requested_ma'])));
     }
 
-    // Always visible when present: charging capability is glance priority.
     buildPdoListBlock(detailBox, device, ctx);
 
     buildHubBlock(detailBox, device);
 
     buildAltModeBlock(detailBox, device);
 
-    // An unbound driver is an absent `identity.driver`. Only USB devices and hubs can have one, so
-    // testing other categories would flag them all.
+    // Only USB devices and hubs can have a driver.
     if ((device.category === 'usb_device' || device.category === 'hub')
         && device.status !== 'empty'
         && identity.driver === undefined) {
@@ -716,7 +612,6 @@ function populateDeviceRowMenu(row, device, ctx) {
         detailBox.add_child(driverRow);
     }
 
-    // Detail panel only: the row title deliberately stays unchanged.
     if (typeof identity.device_subclass === 'string'
         && identity.device_subclass !== '') {
         detailBox.add_child(buildPropertyRow(
@@ -727,7 +622,6 @@ function populateDeviceRowMenu(row, device, ctx) {
 
     row.menu.addMenuItem(detailItem);
 
-    // Last item of the expanded panel (quick task 261209-l9k D-05).
     buildRateIgnoreSwitch(row, device, ctx);
 
     if (hadFocus) {
@@ -736,10 +630,7 @@ function populateDeviceRowMenu(row, device, ctx) {
     }
 }
 
-/**
- * No settings listener, which would outlive the row: extension.js applies the key to the store,
- * whose 'changed' repaints. Without a serial the key covers every identical device.
- */
+/** No settings listener, which would outlive the row. */
 function buildRateIgnoreSwitch(row, device, ctx) {
     const identity = rateIgnoreIdentity(device);
     if (identity === null || !showsRateIgnoreSwitch(device) || !ctx?.settings)
@@ -787,10 +678,6 @@ function buildRateIgnoreSwitch(row, device, ctx) {
     row.menu.addMenuItem(subtitleItem);
 }
 
-/**
- * The adapter's own link, then errors only when a counter is above zero. Missing or invalid
- * keys are omitted, never shown as 0.
- */
 function buildNetworkBlock(detailBox, device, ctx) {
     const parts = networkRowParts(device, ctx.kinds);
     if (parts === null) return;
@@ -818,7 +705,7 @@ function buildNetworkBlock(detailBox, device, ctx) {
                     formatValueForKey('network.duplex', parts.duplex));
         }
     }
-    // Both known `network` codes are notices: neutral rows, never amber.
+    // Network codes are notices, never amber.
     let detail = null;
     let caption = null;
     if (value !== null && !parts.linkDown) {
@@ -827,8 +714,7 @@ function buildNetworkBlock(detailBox, device, ctx) {
             headlineResolver(ctx));
         value = text.value;
         detail = text.detail;
-        // The plain link text is the negotiated speed; a verdict clause adds another figure, so it
-        // takes no caption. "No link" never has one.
+        // A verdict clause adds another figure, so no caption then.
         if (value === linkText) {
             caption = sourceCaptionFor(device, ctx, parts.duplex === null
                 ? ['network.speed_mbps'] : ['network.speed_mbps', 'network.duplex']);
@@ -872,15 +758,11 @@ function buildNetworkBlock(detailBox, device, ctx) {
     }
 }
 
-/**
- * Missing or invalid keys are omitted, never shown as 0. Live mode shows the figures when read,
- * else the status. Display verdicts are never amber.
- */
+/** Never amber. */
 function buildDisplayBlock(detailBox, device, ctx) {
     const parts = displayRowParts(device, ctx.kinds);
     if (parts === null) return;
 
-    // `keys` names the display keys behind a row, for its source caption.
     const addRow = (key, value, keys = null) => {
         if (typeof value === 'string' && value !== '') {
             detailBox.add_child(buildPropertyRow(key, value,
@@ -928,10 +810,7 @@ function buildDisplayBlock(detailBox, device, ctx) {
     }
 }
 
-/**
- * The kernel's generation number and speed class, never a Thunderbolt marketing name. A peer
- * has no generation and shows the class alone.
- */
+/** Never a Thunderbolt marketing name. */
 function buildThunderboltBlock(detailBox, device, ctx) {
     const parts = thunderboltRowParts(device, ctx.kinds);
     if (parts === null) return;
@@ -958,10 +837,7 @@ function buildThunderboltBlock(detailBox, device, ctx) {
     }
 }
 
-/**
- * Display only: no tier, verdict or notification derives from it. Missing or invalid keys are
- * omitted, never shown as 0.
- */
+/** Display only. */
 function buildBatteryBlock(detailBox, device, ctx) {
     const parts = batteryRowParts(device, ctx.battery);
     if (parts === null) return;
@@ -986,7 +862,6 @@ function buildBatteryBlock(detailBox, device, ctx) {
         summary = phrase === null ? parts.name : _('%s (%s)').format(phrase, parts.name);
     }
     if (summary !== null) {
-        // A status-only summary shows no capacity, so it gets no caption.
         detailBox.add_child(buildPropertyRow(
             labelForKey('battery.capacity_pct'), summary,
             parts.capacityPct === null
@@ -1008,7 +883,6 @@ function buildBatteryBlock(detailBox, device, ctx) {
         thresholds = _('starts at %d%%').format(parts.startPct);
     }
     if (thresholds !== null) {
-        // Only the thresholds the row shows count toward its caption.
         const thresholdKeys = [];
         if (parts.endPct !== null)
             thresholdKeys.push('battery.charge_end_threshold_pct');
@@ -1039,10 +913,7 @@ function buildBatteryBlock(detailBox, device, ctx) {
     }
 }
 
-/**
- * The hub count never falls back to the raw depth, which counts built-in hubs. A Thunderbolt
- * entry has no `via` and names the row it is listed under; a port gets no "Through:".
- */
+/** Never fall back to the raw depth, which counts built-in hubs. */
 function buildTopologyCaptions(detailBox, device, ctx) {
     const topo = deriveTopologyInfo(device, ctx.byId);
 
@@ -1072,18 +943,10 @@ function buildTopologyCaptions(detailBox, device, ctx) {
     }
 }
 
-/**
- * null unless the daemon lists `sources` and the present keys share one known token. Display
- * only: never on the collapsed row, tile, notification or sort.
- */
 function sourceCaptionFor(device, ctx, keys) {
     return sourceCaption(sourceTokenOf(device?.sections?.sources, keys, ctx?.sources));
 }
 
-/**
- * Every `section.key` no dedicated block shows: default tier first, then technical ones. Some
- * are skipped only when a block above already shows them.
- */
 function buildPropertyLoop(detailBox, device, ctx) {
     const pdos = device.sections?.power?.pdos;
     const hasPdos = Array.isArray(pdos) && pdos.length > 0;
@@ -1121,10 +984,7 @@ function buildPropertyLoop(detailBox, device, ctx) {
     }
 }
 
-/**
- * An `epr_contradiction` verdict replaces the state sentence. Amber only for that, state
- * `warned` or a `warning` flag; a `note` flag never reads as a fault.
- */
+/** A `note` flag never reads as a fault. */
 function buildTrustRow(detailBox, device) {
     const trust = device.sections?.trust;
     const flags = Array.isArray(trust?.flags) ? trust.flags : [];
@@ -1162,9 +1022,7 @@ function buildTrustRow(detailBox, device) {
 }
 
 /**
- * One fact per row and no instruction; prose comes from code and facts, never the daemon's
- * English summary.
- * below_capability must never look like a fault; only degraded is amber. Color is never the
+ * Facts from code, never the daemon's summary. Only degraded is amber, and color is never the
  * only cue.
  */
 function buildLinkBlock(detailBox, device, link, ctx) {
@@ -1172,13 +1030,9 @@ function buildLinkBlock(detailBox, device, link, ctx) {
 
     const ignored = isDataRateIgnored(device);
 
-    // The measured rate alone. `link.usb_version` is deliberately left out: its commonest value,
-    // "2.1", names no real USB specification.
     const base = link.rateText;
 
     let valueText = base;
-    // The "below the %s this device needs" sentence adds a descriptor figure, so that value takes
-    // no caption.
     let linkCaptioned = true;
     if (link.verdict === 'at_capability') {
         // Translators: %s is a link rate ("10 Gb/s"). The device is running as fast as it is able
@@ -1199,8 +1053,7 @@ function buildLinkBlock(detailBox, device, link, ctx) {
         linkCaptioned ? sourceCaptionFor(device, ctx, ['link.speed_mbps']) : null);
     if (link.isWarning && !ignored)
         linkRow.get_children()[0].add_style_class_name('usbee-detail-warning');
-    // The value column takes the verdict color, the key keeps the warning amber. Index 1 is the
-    // value; on an unexpected child list skip the styling rather than throw in the compositor.
+    // Index 1 is the value; skip styling rather than throw in the compositor.
     const linkVerdictClass = rateCaptionStyleClass(link, ignored);
     const linkCells = linkRow.get_children();
     if (linkVerdictClass !== '' && linkCells.length >= 2)
@@ -1216,8 +1069,6 @@ function buildLinkBlock(detailBox, device, link, ctx) {
             sourceCaptionFor(device, ctx, ['link.capable_speed_mbps'])));
     }
 
-    // Names the limiting hub even when its row is hidden. No verdict earns an instruction, not even
-    // degraded.
     if (link.verdict === 'below_capability' || link.verdict === 'degraded') {
         const culprit = dataRateCulpritText(link.dataRate, headlineResolver(ctx));
         if (culprit) {
@@ -1230,15 +1081,10 @@ function buildLinkBlock(detailBox, device, link, ctx) {
     }
 }
 
-/**
- * The committed figure sums declared maxima, not a measured draw: never say "draws" or "using".
- * A self-powered hub publishes no budget.
- */
+/** The committed figure sums declared maxima: never say "draws" or "using". */
 function buildHubBlock(detailBox, device) {
     const hub = deriveHubInfo(device);
 
-    // `0` is a real answer ("this hub has ports and none are occupied"),
-    // which is why deriveHubInfo distinguishes it from null.
     if (hub.portsUsed !== null && hub.portsTotal !== null) {
         detailBox.add_child(buildPropertyRow(
             _('Ports'),
@@ -1268,10 +1114,7 @@ function altModeKeyText(svids) {
     return _('Alt mode');
 }
 
-/**
- * Only `unsuccessful` with `no_usb_pd` gets a row, as the daemon names the cause. It gives no
- * instruction: a machine without a PD controller could not follow one.
- */
+/** No instruction: without a PD controller the user could not follow it. */
 function buildAltModeBlock(detailBox, device) {
     const alt = deriveAltMode(device);
     if (!alt.actionable) return;
@@ -1286,10 +1129,6 @@ function buildAltModeBlock(detailBox, device) {
     detailBox.add_child(altRow);
 }
 
-/**
- * Only Type-C ports carry these flags (absent is unknown), and no link speed, so there is no
- * USB 2 or 3 pill.
- */
 function buildTransportPillStrip(device) {
     const typec = device.sections?.typec ?? {};
     const usb4 = typec.usb4_active === true;
@@ -1323,10 +1162,7 @@ function buildTransportPillStrip(device) {
     return item;
 }
 
-/**
- * The partner list has no source caption: the daemon labels `power.pdos` `charger_claim` for
- * every role. The active marker owns the key column, the ceiling bolds the value.
- */
+/** The daemon labels `power.pdos` `charger_claim` for every role, so no source caption. */
 function buildPdoListBlock(detailBox, device, ctx) {
     const list = device.sections?.power?.pdos;
     const pdos = Array.isArray(list)
@@ -1350,7 +1186,6 @@ function buildPdoListBlock(detailBox, device, ctx) {
         const isActive = pdo.active === true;
         const isMax = maxIdx !== null && pdo.index === maxIdx;
 
-        // A maximum equal to the minimum prints flat, not "5–5 V".
         const hasMax = typeof pdo.max_voltage_mv === 'number';
         const isRange = hasMax
             && (pdo.kind === 'pps' || pdo.max_voltage_mv !== pdo.voltage_mv);
@@ -1382,8 +1217,8 @@ function buildPdoListBlock(detailBox, device, ctx) {
 }
 
 /**
- * St.Label ellipsizes by default, which cuts a wrapped value to one line: both labels must set
- * ellipsize NONE. The caption is third, so index 1 stays the value.
+ * St.Label ellipsizes a wrapped value to one line unless both labels set NONE. Index 1 stays
+ * the value.
  */
 function buildPropertyRow(key, value, caption = null) {
     const row = new St.BoxLayout({
@@ -1395,7 +1230,6 @@ function buildPropertyRow(key, value, caption = null) {
     const keyLbl = new St.Label({
         text:        key,
         x_expand:    false,
-        // Sit on the first line of a value that wrapped to several.
         y_align:     Clutter.ActorAlign.START,
         style_class: 'usbee-detail-key',
     });

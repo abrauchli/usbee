@@ -1,13 +1,7 @@
-/*
- * stylesheet.css with every white overlay made black; tests/stylesheet.test.js checks that and
- * 4.5:1 text contrast.
- */
+/* stylesheet.css with white overlays made black; tests check that and 4.5:1 contrast. */
 @import url("stylesheet.css");
 
-/*
- * A color, not actor opacity: non-reactive rows already inherit the insensitive dim, and
- * dimming again is too faint.
- */
+/* A color, not opacity: non-reactive rows are already dimmed. */
 .usbee-detail-key {
     color: rgba(0, 0, 0, 0.6);
 }
@@ -32,10 +26,7 @@
     background-color: rgba(0, 0, 0, 0.1);
 }
 
-/*
- * Restated last on purpose: at equal specificity the dim color above would otherwise win over
- * the warning color.
- */
+/* Last on purpose: else the dim color above beats the warning color. */
 .usbee-detail-warning {
     color: #e5a50a;
 }

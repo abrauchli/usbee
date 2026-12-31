@@ -43,20 +43,17 @@ function factsOf(verdict) {
     return facts !== null && typeof facts === 'object' ? facts : {};
 }
 
-// A non-negative finite number fact, else null (absent means unknown).
 function numberFact(facts, key) {
     const value = facts[key];
     return typeof value === 'number' && Number.isFinite(value) && value >= 0
         ? value : null;
 }
 
-// An integer percent fact from 0 to 100, else null (absent means unknown).
 function percentFact(facts, key) {
     const value = facts[key];
     return Number.isInteger(value) && value >= 0 && value <= 100 ? value : null;
 }
 
-// A non-empty string from the daemon, else null.
 function daemonText(value) {
     return typeof value === 'string' && value !== '' ? value : null;
 }
@@ -68,7 +65,6 @@ function chargerSentence(facts) {
     return _('The charger can supply %s.').format(formatWatts(chargerMw / 1000));
 }
 
-/** Also the source of the charging notification text. */
 export function chargingRowText(verdict) {
     if (verdict === null || typeof verdict !== 'object') return null;
     const facts = factsOf(verdict);
@@ -88,8 +84,7 @@ export function chargingRowText(verdict) {
         break;
     }
     case 'cable_no_emarker': {
-        // requested_ma is what the device settled for; contract_ma is the higher current it could
-        // have had. "Visible": some firmware exposes no cable data.
+        // "Visible": some firmware exposes no cable data.
         const requestedMa = numberFact(facts, 'requested_ma');
         value = requestedMa !== null
             // Translators: %s is a current, e.g. "3 A".
@@ -116,12 +111,12 @@ export function chargingRowText(verdict) {
             ? _('Device requests %s of a %s contract').format(
                 formatWatts(requestedMw / 1000), formatWatts(contractMw / 1000))
             : _('Device requests less than the contract allows');
-        // No hedge about a charge limit: usbeehive reports battery states as their own codes.
+        // No charge limit hedge: battery states have their own codes.
         break;
     }
     case 'fine': {
         const contractMw = numberFact(facts, 'contract_mw');
-        // "Up to": the daemon also sends `fine` when the request is unknown.
+        // "Up to": `fine` also comes with an unknown request.
         value = contractMw !== null
             // Translators: %s is a power, e.g. "Charging at up to 65 W".
             ? _('Charging at up to %s').format(formatWatts(contractMw / 1000))
@@ -175,8 +170,6 @@ export function chargingRowText(verdict) {
         detail = _('Likely a battery-saver limit set by firmware.');
         break;
     case 'charging_on_hold': {
-        // `unknown` (design spec 4.27, "Unmappable") is no setting to name;
-        // token() drops it, as the battery block does.
         const behaviour = token(facts.charge_behaviour);
         value = _('Charging on hold');
         detail = behaviour !== null
@@ -193,10 +186,10 @@ export function chargingRowText(verdict) {
         break;
     case 'on_battery_with_charger':
         value = _('Charger connected but running on battery');
-        // The requested figure is not a measurement, so only the charger's capability is stated.
+        // The requested figure is not a measurement.
         detail = chargerSentence(facts);
         break;
-    // Not produced by usbeehive 0.13.0; rendered from the design spec.
+    // Not produced by usbeehive 0.13.0.
     case 'charger_held_back': {
         const maxMw = numberFact(facts, 'charger_max_mw');
         const ratedMw = numberFact(facts, 'charger_rated_mw');
@@ -211,7 +204,6 @@ export function chargingRowText(verdict) {
         break;
     }
     default:
-        // An unknown code shows the daemon's advisory text verbatim.
         value = daemonText(verdict.summary) ?? _('Charging');
         detail = daemonText(verdict.detail);
         break;
@@ -230,7 +222,6 @@ function limitingHubText(facts, headlineOf) {
         : _('Limited by a slower hub on the path');
 }
 
-/** Shared by the popover's link block and the data-rate notification body. */
 export function dataRateCulpritText(verdict, headlineOf) {
     if (verdict === null || typeof verdict !== 'object') return null;
     if (verdict.code === 'at_capability') return null;
@@ -239,21 +230,15 @@ export function dataRateCulpritText(verdict, headlineOf) {
         const facts = factsOf(verdict);
         if (verdict.culprit === 'hub')
             return limitingHubText(facts, headlineOf);
-        // A finding, not a remedy: USBee states facts, never instructions.
         if (facts.companion_missing === true)
             return _('The SuperSpeed half of the hub above did not connect; only its USB 2 half is linked');
-        // USBee can see THAT the link fell short, not WHERE — so this stays a
-        // list of candidates and never tells the user to change ports.
+        // USBee cannot see where the link fell short: list candidates, never say to change ports.
         return _('The cause could be the cable, the port, or a hub in between');
     }
 
     return daemonText(verdict.summary);
 }
 
-/**
- * `base` is the composed facts text; a known code appends a sentence built from code and facts,
- * never from the daemon's summary. Unknown codes show that summary verbatim.
- */
 export function networkLinkRowText(base, verdict, headlineOf) {
     if (verdict === null || typeof verdict !== 'object')
         return {value: base, detail: null};
@@ -295,7 +280,6 @@ export function networkLinkRowText(base, verdict, headlineOf) {
     }
 }
 
-/** '' unless width and height are positive integers; an unknown refresh rate is left out. */
 export function formatMode(width, height, hz) {
     if (!Number.isInteger(width) || width <= 0
         || !Number.isInteger(height) || height <= 0)
@@ -316,10 +300,7 @@ function modeFact(facts, prefix) {
         numberFact(facts, `${prefix}_refresh_hz`));
 }
 
-/**
- * Built from code and facts, with the daemon's summary only for unknown codes. All known codes
- * are neutral, never amber.
- */
+/** All known codes are neutral. */
 export function displayVerdictText(verdict) {
     if (verdict === null || typeof verdict !== 'object') return null;
     const facts = factsOf(verdict);
@@ -387,10 +368,6 @@ function rateFact(facts, key) {
     return mbps === null ? '' : formatRate(mbps);
 }
 
-/**
- * Built from code and facts; a missing rate picks the shorter sentence. No code is a warning.
- * Unknown codes show the daemon's summary, or no row.
- */
 export function dataLinkRowText(verdict) {
     if (verdict === null || typeof verdict !== 'object') return null;
     const facts = factsOf(verdict);
@@ -500,10 +477,7 @@ export function dataLinkRowText(verdict) {
     return {key, value};
 }
 
-/**
- * Covers all nine codes of design spec table 4.30; others, `unknown` included, give null and
- * are omitted.
- */
+/** Other codes, `unknown` included, are omitted. */
 export function trustFlagText(code) {
     switch (code) {
     case 'zero_vid':
@@ -530,10 +504,7 @@ export function trustFlagText(code) {
     }
 }
 
-/**
- * `proven` means the link confirmed the rating, never that power was delivered. An unknown
- * token shows verbatim; `epr_contradiction` is a verdict code, not a state.
- */
+/** `proven` means the link confirmed the rating, never that power was delivered. */
 export function trustStateText(state) {
     switch (state) {
     case 'proven':
@@ -554,10 +525,6 @@ export function trustStateText(state) {
     }
 }
 
-/**
- * `epr_contradiction`: a cable claiming Extended Power Range with a 20 V maximum. Other codes
- * are covered by the state row.
- */
 export function cableTrustVerdictText(verdict) {
     if (verdict === null || typeof verdict !== 'object') return null;
     if (verdict.code !== 'epr_contradiction') return null;
@@ -570,10 +537,7 @@ export function cableTrustVerdictText(verdict) {
         : _('Claims Extended Power Range, which its maximum voltage contradicts');
 }
 
-/**
- * The count comes from the kernel key (so it can carry a caption), else the verdict's fact,
- * else a fixed sentence; never the daemon's summary.
- */
+/** The kernel key comes first so the count can carry a caption. */
 export function faultRowText(verdict, kernelCount) {
     if (verdict?.code !== 'over_current' || verdict.severity !== 'warning')
         return null;
@@ -597,7 +561,6 @@ export function faultRowText(verdict, kernelCount) {
     };
 }
 
-/** Title and body are plain text. */
 export function verdictNotificationText(family, verdict, context) {
     const headline = daemonText(context?.headline) ?? '';
     const portNumber = typeof context?.portNumber === 'number' ? context.portNumber : null;
@@ -629,7 +592,7 @@ export function verdictNotificationText(family, verdict, context) {
         };
     }
 
-    // No cause or remedy: the daemon cannot tell which device on the port drew the current.
+    // No cause or remedy: the daemon cannot tell which device drew the current.
     if (family === 'fault' && verdict?.code === 'over_current') {
         // Translators: the finding in a notification title about a hub port.
         const finding = _('Over-current fault');

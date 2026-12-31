@@ -1,6 +1,6 @@
 /*
- * Loaded through stylesheet-dark.css and stylesheet-light.css. The white overlays here suit
- * dark only; each needs a black twin in the light file.
+ * Loaded via the -dark and -light sheets; each white overlay needs a black twin in the light
+ * file.
  */
 
 .usbee-device-row .body {
@@ -16,10 +16,7 @@
     margin-bottom: 2px;
 }
 
-/*
- * The label is an St.Label because St.Entry is single-line and truncates long commands, so the
- * code-block look is set here.
- */
+/* St.Entry would truncate commands, so this St.Label gets the code-block look. */
 .usbee-empty-state-entry {
     margin-top: 4px;
     font-family: monospace;
@@ -29,7 +26,6 @@
     background-color: rgba(0, 0, 0, 0.25);
 }
 
-/* The label wraps, so the button is pinned to the top of a multi-line block. */
 .usbee-empty-state-command {
     spacing: 6px;
 }
@@ -41,14 +37,12 @@
 }
 
 /*
- * Deliberately no color, background or :insensitive here: the theme's `.button` classes own
- * them. Without an explicit color the label inherits the insensitive dim, and white overlays
- * vanish on the light theme.
+ * No color or background: `.button` theme classes own them, or the label is dimmed or vanishes
+ * on light.
  */
 
 
 
-/* Amber because every message here is a failure; success destroys the whole empty state. */
 .usbee-empty-state-status {
     color: #e5a50a;
     font-size: 0.9em;
@@ -60,29 +54,23 @@
     border-radius: 6px;
 }
 
-/* An St button in a non-reactive PopupMenuItem gets no hover styling from the theme. */
+/* The theme gives no hover styling to a button in a non-reactive item. */
 .usbee-copy-button:hover {
     background-color: rgba(255, 255, 255, 0.1);
 }
 
-/*
- * Keeps a long list from pushing Preferences off screen: 50ex is about 14 rows, the rest
- * scrolls.
- */
+/* 50ex is about 14 rows. */
 .usbee-popover-scroll {
     max-height: 50ex;
 }
 
-/*
- * Lane for the overlay scrollbar. On the section, as St.ScrollView padding does not constrain
- * the child's width.
- */
+/* Scrollbar lane; St.ScrollView padding does not constrain the child's width. */
 .usbee-device-section {
     padding-right: 16px;
 }
 
 .usbee-detail-panel {
-    padding: 6px 12px 6px 32px;   /* left indent aligns under the row icon */
+    padding: 6px 12px 6px 32px;
     spacing: 4px;
 }
 
@@ -100,13 +88,12 @@
     color: inherit;
 }
 
-/* Not the key or rate class: their min-width and max-width would misplace a short caption. */
+/* The key or rate class widths would misplace a short caption. */
 .usbee-detail-source {
     color: rgba(255, 255, 255, 0.55);
     font-size: 0.9em;
 }
 
-/* Must stay above the link-verdict block, which ends the file. */
 .usbee-switch-subtitle {
     color: rgba(255, 255, 255, 0.55);
     font-size: 0.9em;
@@ -121,10 +108,7 @@
     font-style: italic;
 }
 
-/*
- * The amber edge leaves the text color readable on both styles; the warning icon says the same
- * without color.
- */
+/* The amber edge keeps text readable on both styles. */
 .usbee-row-warning {
     border-left: 3px solid #e5a50a;
     padding-left: 4px;
@@ -134,7 +118,6 @@
     padding-left: 28px;
 }
 
-/* The 3px border plus 25px padding lines the icon up with other member rows. */
 .usbee-device-row-child.usbee-row-warning {
     padding-left: 25px;
 }
@@ -143,7 +126,6 @@
     color: #e5a50a;
 }
 
-/* Left padding matches .usbee-detail-panel so pills align under the row icon. */
 .usbee-pill-strip {
     spacing: 6px;
     padding: 6px 12px 0 32px;
@@ -159,15 +141,10 @@
     font-weight: bold;
 }
 
-/*
- * The active PDO marks the key column and the highest one the value column, so one row can
- * carry both.
- */
 .usbee-pdo-max .usbee-detail-value {
     font-weight: bold;
 }
 
-/* Width-capped so the headline ellipsizes, never the rate. */
 .usbee-row-rate {
     color: rgba(255, 255, 255, 0.55);
     font-size: 0.9em;
@@ -185,11 +162,8 @@
 }
 
 /*
- * THESE RULES MUST STAY LAST: at equal specificity an earlier one silently loses to
- * .usbee-detail-value or .usbee-row-rate (pinned by tests/link-verdict.test.js);
- * stylesheet-light.css restates them.
- * Separate from .usbee-detail-warning, which means a charging warning. Contrast is below WCAG
- * AA, so color is never the sole cue.
+ * MUST STAY LAST: at equal specificity an earlier rule loses (tests/link-verdict.test.js).
+ * Below WCAG AA, so color is never the sole cue.
  */
 .usbee-link-below-capability {
     color: #e5a50a;

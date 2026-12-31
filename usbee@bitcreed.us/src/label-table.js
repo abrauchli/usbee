@@ -1,20 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// src/label-table.js
-//
-// Devices6 `section.key` → gettext-wrapped display label, plus the typed
-// value formatter, for the popover's generic property loop over a device
-// entry's flattened sections (consumer spec section 8). The tiers that
-// decide whether a key renders at all live in src/property-policy.js.
-//
-// The daemon publishes stable `section.key` strings and typed values
-// (strings, numbers, booleans, arrays, dicts). USBee maps each key 1:1 to a
-// translated label and each value to a display string here, so no caller
-// ever parses a string or hands a non-string to `St.Label.text`.
-//
-// Forward-compat contract (WIRE-04, MIG-04): unknown keys MUST NOT throw and
-// MUST NOT log an error — the label falls through to the raw key string and
-// the value to its verbatim text, so a newer daemon Just Works visually
-// until USBee ships a label update.
+// Unknown keys and values show raw and never throw or log, so a newer daemon keeps working.
 
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 
@@ -22,11 +7,11 @@ import {formatWatts} from './device-store.js';
 import {formatRate} from './link-verdict.js';
 import {formatTypedValue} from './property-policy.js';
 
-// Built on first use: gettext at module load throws "gettext can only be called from extensions".
+// Built on first use: gettext at module load throws.
 let _labelTable = null;
 
-// Keys must match KNOWN_KEYS in src/property-policy.js, or they are tech-gated. A test parses each
-// entry as a quoted key followed by an arrow thunk: keep that shape, and keep it out of comments.
+// Keys must match KNOWN_KEYS in property-policy.js. A test parses each entry: keep its shape, and
+// keep it out of comments.
 const LABEL_SPECS = [
     ['identity.serial',          () => _('Serial')],
     ['identity.mount',           () => _('Mount')],
@@ -56,7 +41,7 @@ const LABEL_SPECS = [
     ['power.charger_max_mw',     () => _('Charger max')],
     ['power.declared_max_ma',    () => _('Max bus power')],
     ['power.source',             () => _('Powered by')],
-    // power.contract_mv and power.requested_ma form one row, so only one key has the label.
+    // contract_mv and requested_ma share one row.
     ['power.contract_mv',        () => _('PD contract')],
 
     // Translators: USB SuperSpeed generation, e.g. "Gen 2x1". The only
@@ -128,20 +113,15 @@ function buildLabelTable() {
     return new Map(LABEL_SPECS.map(([key, label]) => [key, label()]));
 }
 
-/** Unknown keys show raw: the daemon may add keys in any release. */
 export function labelForKey(key) {
     if (_labelTable === null)
         _labelTable = buildLabelTable();
     return _labelTable.get(key) ?? key;
 }
 
-// Built lazily, as the label table is.
 let _sourceTable = null;
 
-/**
- * Display only: the source caption never drives the tile, a notification or sorting. Null for
- * an unknown token.
- */
+/** Display only: never drives the tile, a notification or sorting. */
 export function sourceCaption(token) {
     if (_sourceTable === null) {
         _sourceTable = new Map([
@@ -172,19 +152,16 @@ export function sourceCaption(token) {
     return typeof token === 'string' ? _sourceTable.get(token) ?? null : null;
 }
 
-// Units implied by the key name are appended here, not by the daemon.
 const UNIT_BY_KEY = new Map([
     ['power.declared_max_ma', 'mA'],
 ]);
 
-// Milliwatt keys, rendered through formatWatts(value / 1000).
 const WATT_KEYS = new Set([
     'power.charger_max_mw',
     'cable.max_power_mw',
 ]);
 
-// Mbit/s keys, rendered through formatRate. A zero rate formats as '' and
-// falls through to the generic path, so the row never renders blank.
+// A zero rate formats as '' and falls through, so no row renders blank.
 const RATE_KEYS = new Set([
     'link.functional_floor_mbps',
     'link.capable_speed_mbps',
@@ -195,14 +172,12 @@ const RATE_KEYS = new Set([
     'link.tx_lane_speed_mbps',
 ]);
 
-// Unknown tokens show verbatim, as the daemon may add them without an interface bump.
 // `kernel.quirks` is deliberately unmapped: kernel identifiers.
 let _valueTable = null;
 
 function valueTable() {
     if (_valueTable === null) {
         _valueTable = new Map([
-            // Design spec table 4.12.
             ['topology.connect_type', new Map([
                 // Translators: a user-pluggable USB receptacle.
                 ['hotplug',   _('hot-pluggable')],
@@ -211,51 +186,43 @@ function valueTable() {
                 ['hardwired', _('built-in')],
                 ['not_used',  _('not in use')],
             ])],
-            // Design spec table 4.14.
             ['power.source', new Map([
                 ['bus',  _('USB bus')],
                 ['self', _('own supply')],
             ])],
-            // Design spec table 4.19.
             ['typec.billboard_state', new Map([
                 ['not_attempted',     _('not attempted')],
                 ['successful',        _('active')],
                 ['unsuccessful',      _('failed')],
                 ['unspecified_error', _('error')],
             ])],
-            // Design spec table 4.20.
             ['typec.billboard_failures', new Map([
                 ['no_usb_pd',  _('no USB PD')],
                 ['no_battery', _('not enough battery power')],
             ])],
-            // Design spec table 4.15.
             ['typec.data_role', new Map([
                 // Translators: this computer is the USB host on the port.
                 ['host',   _('host')],
                 // Translators: this computer is the USB device on the port.
                 ['device', _('device')],
             ])],
-            // Design spec table 4.17.
             ['typec.power_op_mode', new Map([
                 ['default',            _('USB default power')],
                 ['typec_1_5a',         _('1.5 A')],
                 ['typec_3_0a',         _('3.0 A')],
                 ['usb_power_delivery', _('USB Power Delivery')],
             ])],
-            // Design spec table 4.18.
             ['typec.orientation', new Map([
                 // Translators: USB-C plug orientation, CC1.
                 ['normal',  _('normal')],
                 // Translators: USB-C plug orientation, CC2 (flipped plug).
                 ['reverse', _('reversed')],
             ])],
-            // Design spec table 4.9.
             ['cable.type', new Map([
                 // Translators: an active cable, with a re-driver or re-timer.
                 ['active',  _('active')],
                 ['passive', _('passive')],
             ])],
-            // Design spec table 4.11.
             ['cable.current', new Map([
                 ['usb_default', _('USB default')],
                 ['three_amp',   _('3 A')],
@@ -280,8 +247,6 @@ function valueTable() {
                 ['gen3x1', _('Gen 3x1')],
                 ['gen3x2', _('Gen 3x2')],
             ])],
-            // Design spec table 4.26. `unknown` stays unmapped: the battery
-            // block omits it (src/charging-policy.js).
             ['battery.status', new Map([
                 ['charging',     _('charging')],
                 ['discharging',  _('discharging')],
@@ -289,7 +254,6 @@ function valueTable() {
                 // Translators: battery status, the battery is fully charged.
                 ['full',         _('full')],
             ])],
-            // Design spec table 4.27.
             ['battery.charge_behaviour', new Map([
                 // Translators: battery charge behavior, the firmware decides.
                 ['auto',                 _('automatic')],
@@ -297,7 +261,6 @@ function valueTable() {
                 ['inhibit_charge_awake', _('charging inhibited while awake')],
                 ['force_discharge',      _('forced discharge')],
             ])],
-            // Design spec table 4.28.
             ['battery.charge_type', new Map([
                 ['trickle',   _('trickle')],
                 ['fast',      _('fast')],
@@ -311,16 +274,12 @@ function valueTable() {
                 // and the laptop runs from the adapter.
                 ['bypass',    _('bypass')],
             ])],
-            // Design spec table 4.33. `unknown` stays unmapped: the
-            // Ethernet block omits it (src/entry-kinds.js).
             ['network.duplex', new Map([
                 // Translators: Ethernet duplex, follows a link rate, e.g.
                 // "1000 Mb/s full duplex".
                 ['full', _('full duplex')],
                 ['half', _('half duplex')],
             ])],
-            // Design spec table 4.34. Linux interface operstates; `unknown`
-            // stays unmapped.
             ['network.operstate', new Map([
                 // Translators: network interface state, it carries traffic.
                 ['up',               _('up')],
@@ -349,8 +308,6 @@ function valueTable() {
                 ['vga',         _('VGA')],
                 ['usb',         _('USB')],
             ])],
-            // Design spec table 4.35. `read` and `unknown` stay unmapped: a
-            // read mode shows as the live figures themselves.
             ['display.live_mode_status', new Map([
                 // Translators: the monitor's current mode could not be read
                 // because usbeehive was built without DRM support.
@@ -365,8 +322,7 @@ function valueTable() {
                 // the live mode was never read.
                 ['not_live',         _('not read from live hardware')],
             ])],
-            // Design spec table 4.37. Say "class", never a marketing generation name; `unknown`
-            // stays unmapped.
+            // Say "class", never a marketing generation name.
             ['link.tb_class', new Map([
                 // Translators: original Thunderbolt and Thunderbolt 2 routers.
                 ['legacy',     _('legacy class')],
@@ -379,7 +335,6 @@ function valueTable() {
     return _valueTable;
 }
 
-// Booleans whose `true` reads as prose. Lazy because of gettext.
 let _flagValueTable = null;
 
 function flagValueTable() {
@@ -395,7 +350,6 @@ function flagValueTable() {
     return _flagValueTable;
 }
 
-/** Always returns a string, whatever type the section carries; unknown tokens show verbatim. */
 export function formatValueForKey(key, value) {
     if (value === true) {
         const prose = flagValueTable().get(key);

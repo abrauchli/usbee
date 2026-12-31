@@ -1,22 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// src/wire-unpack.js
-//
-// The single Devices6 unpack boundary (usbeehive DBUS-V6-CONSUMER-SPEC.md
-// section 5). makeProxyWrapper hands every method reply and signal argument
-// list through GLib.Variant.deepUnpack(), which stops at a `v`: each value
-// of an entry's `sections` dictionary, and each value of a VerdictChanged
-// verdict or a DevicesChanged detail, still arrives as a boxed GLib.Variant.
-// unpackDict() calls recursiveUnpack() once per value, so no module past
-// this boundary ever sees a GLib.Variant.
-//
-// Absence means unknown. A key that is not in its section, or a section the
-// daemon did not publish, stays `undefined` after unpacking. Nothing here
-// (and nothing downstream) defaults a wire value to 0, false or '': that
-// would turn "the daemon does not know" into a claim.
-//
-// This module has no imports. recursiveUnpack is a method on the Variant
-// instances it receives, so it needs no gi:// module and loads under bare
-// gjs, where tests/wire-unpack.test.js drives it with real GLib.Variants.
+// deepUnpack() stops at a `v`; unpack here so no later module sees a GLib.Variant. Absent stays
+// `undefined`. Zero imports.
 
 export function unpackDict(obj) {
     const out = {};
@@ -31,7 +15,6 @@ export function unpackDict(obj) {
     return out;
 }
 
-/** Reads tuple positions 0-6 only and parses no strings. */
 export function unpackDeviceEntry(tuple) {
     const [id, category, status, headline, subtitle, icon, sections] = tuple;
     return {
@@ -53,7 +36,6 @@ export function verdictOf(device, family) {
         && v.family === family);
 }
 
-/** Absent or unreadable Features means no optional UI: any non-array gives an empty set. */
 export function featureSet(raw) {
     const out = new Set();
     if (!Array.isArray(raw))
@@ -65,7 +47,6 @@ export function featureSet(raw) {
     return out;
 }
 
-/** `skipFamily` leaves one verdict family out, such as an ignored device's data_rate. */
 export function hasWarningVerdict(device, skipFamily = null) {
     const verdicts = device?.sections?.verdicts;
     if (!Array.isArray(verdicts))
@@ -75,7 +56,6 @@ export function hasWarningVerdict(device, skipFamily = null) {
         && v.severity === 'warning' && (skip === null || v.family !== skip));
 }
 
-/** Leaves out `verdicts`, `sources` and any section that is not a plain object. */
 export function flattenSections(sections) {
     const pairs = [];
     if (sections === null || typeof sections !== 'object')

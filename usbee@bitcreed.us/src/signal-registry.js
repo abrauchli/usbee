@@ -1,15 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// src/signal-registry.js
-//
-// Tracks every signal connection, name-watch, and timeout source created
-// during enable() so disable() can release them in reverse order.
-//
-// Each `add*` call returns a token (the id) for documentation only — the
-// caller does not need to retain it; dispose() handles cleanup.
-//
-// Per CONTEXT.md D-14: this is the single source of truth for lifecycle
-// hygiene. Every connect/connectSignal/bus_watch_name/timeout_add site
-// MUST register a dispose-fn here.
 
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -44,10 +33,7 @@ export class SignalRegistry {
         return watchId;
     }
 
-    /**
-     * Call the returned handle once the source has fired, or dispose() removes a stale id and
-     * logs a GLib-CRITICAL.
-     */
+    /** Call the handle once the source fired, or dispose() removes a stale id (GLib-CRITICAL). */
     addTimeout(sourceId) {
         if (this._disposed) throw new Error('SignalRegistry.addTimeout after dispose');
         const entry = {
@@ -60,7 +46,6 @@ export class SignalRegistry {
         };
     }
 
-    /** Releases in reverse registration order; safe to call more than once. */
     dispose() {
         if (this._disposed) return;
         this._disposed = true;

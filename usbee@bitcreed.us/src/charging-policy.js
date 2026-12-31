@@ -1,48 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// src/charging-policy.js
-//
-// The token and number decisions behind the popover's battery block (Phase 6,
-// CHG-01), the charging code sets the tile and the verdict text share
-// (CHG-02, CHG-03), contract trust (CHG-04), non-PD detection (CHG-05) and
-// whose PDOs a port lists, over Devices6 entries as src/wire-unpack.js leaves
-// them.
-//
-// Why a separate module: popover.js, label-table.js and device-store.js
-// import gnome-shell's extension resource for gettext, so they cannot load
-// under bare gjs and could only be guarded at source level. This module has
-// zero imports, so tests/charging-policy.test.js really runs it. It returns
-// tokens and numbers only; the gettext modules map them to strings and must
-// not re-derive any of them.
-//
-// Absence means unknown (consumer spec section 2 item 11). A key that is
-// missing, of the wrong type or out of range becomes null and is omitted
-// from the display, never shown as 0. The `battery` section is display-only:
-// nothing here derives a charging state from it (the daemon's `charging`
-// verdict is the source, CONTEXT "Battery row").
+// Zero imports, so bare gjs can test it; returns tokens and numbers only.
+// A missing or invalid key is null, never 0. `battery` is display-only: the daemon's `charging`
+// verdict gives the state.
 
-// A non-empty string, else null.
 function text(value) {
     return typeof value === 'string' && value !== '' ? value : null;
 }
 
-/**
- * `unknown` means the kernel could not tell, so it counts as absent; other tokens, recognized
- * or not, are kept verbatim.
- */
+/** `unknown` means the kernel could not tell, so it counts as absent. */
 export function token(value) {
     const t = text(value);
     return t === 'unknown' ? null : t;
 }
 
-// An integer percent within [min, 100], else null.
 function percent(value, min = 0) {
     return Number.isInteger(value) && value >= min && value <= 100 ? value : null;
 }
 
-/**
- * Shared by the battery block and the charge_paused row. A start of 0 is thinkpad_acpi's
- * firmware default; a start not below the end is dropped.
- */
+/** A start of 0 is thinkpad_acpi's firmware default. */
 export function chargeThresholds(start, end) {
     const endPct = percent(end);
     let startPct = percent(start, 1);
@@ -52,9 +27,8 @@ export function chargeThresholds(start, end) {
 }
 
 /**
- * The battery block of a Type-C port, or null when it does not show. The daemon puts a
- * `battery` section on every port, empty ones included, while a system battery exists. Never
- * throws.
+ * The daemon puts a `battery` section on every port, empty ones included, while a system
+ * battery exists.
  */
 export function batteryRowParts(device, batteryFeature) {
     if (batteryFeature !== true) return null;
@@ -80,10 +54,7 @@ export function batteryRowParts(device, batteryFeature) {
     return Object.values(parts).every(v => v === null) ? null : parts;
 }
 
-/**
- * Ports whose battery figures go stale while the popover is closed: a capacity tick fires no
- * signal, so tile.js calls GetDevice for these on open.
- */
+/** A capacity tick fires no signal, so these ports need GetDevice on popover open. */
 export function batteryPortIds(devices, batteryFeature) {
     if (batteryFeature !== true || !Array.isArray(devices)) return [];
     const ids = [];
@@ -98,10 +69,7 @@ export function batteryPortIds(devices, batteryFeature) {
     return ids;
 }
 
-/**
- * The battery explains why little or no power flows, so the tile names the state instead of a
- * low wattage. `on_battery_with_charger` and `charger_held_back` are not calm.
- */
+/** `on_battery_with_charger` and `charger_held_back` are deliberately not calm. */
 export const CALM_BATTERY_CODES = new Set([
     'battery_full',
     'charge_limit_reached',
@@ -111,10 +79,7 @@ export const CALM_BATTERY_CODES = new Set([
     'not_charging',
 ]);
 
-/**
- * Codes verdict-text.js renders itself; for any other the daemon's `summary` and `detail` show
- * verbatim. verdict-text.js imports this so the list cannot drift.
- */
+/** For any other code the daemon's `summary` and `detail` show verbatim. */
 export const KNOWN_CHARGING_CODES = new Set([
     'cable_limit',
     'cable_no_emarker',
@@ -126,7 +91,6 @@ export const KNOWN_CHARGING_CODES = new Set([
     'charger_held_back',
 ]);
 
-/** `typec.power_op_mode` tokens of a port without USB Power Delivery (design spec table 4.17). */
 export const NON_PD_POWER_MODES = new Set(['default', 'typec_1_5a', 'typec_3_0a']);
 
 export function nonPdPowerMode(device) {
@@ -136,18 +100,12 @@ export function nonPdPowerMode(device) {
     return typeof mode === 'string' && NON_PD_POWER_MODES.has(mode) ? mode : null;
 }
 
-/**
- * Whose capabilities `power.pdos` lists: on `role` `source` the powered partner's; any other
- * role, unknown included, reads as the charger's.
- */
+/** On `role` `source` the PDOs are the powered partner's, else the charger's. */
 export function pdoListOwner(power) {
     return power?.role === 'source' ? 'partner' : 'charger';
 }
 
-/**
- * usbeehive marks an unreliable UCSI reading with `contract_trusted: false`; its
- * operating-point figures are then stripped. An absent flag is unknown, not false.
- */
+/** An absent `contract_trusted` is unknown, not false. */
 export function trustedPower(power) {
     if (power === null || typeof power !== 'object' || Array.isArray(power))
         return {};

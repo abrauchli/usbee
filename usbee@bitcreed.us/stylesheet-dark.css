@@ -1,5 +1,2 @@
-/*
- * Adds nothing but must exist: on a style change a running Shell reloads only -dark / -light
- * stylesheets, so a Shell started dark would never switch.
- */
+/* Must exist: on a style change a running Shell reloads only -dark / -light stylesheets. */
 @import url("stylesheet.css");

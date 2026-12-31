@@ -1,47 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// src/property-policy.js
-//
-// The rendering tier of every Devices6 `section.key` the daemon may publish
-// in a device entry's sections (consumer spec section 8). One table, four
-// tiers, consulted by src/popover.js's generic property loop over the
-// flattened sections and mirrored in the `show-technical-details` schema
-// description. The `verdicts` and `sources` sections are not rows and never
-// reach this table. The tokens of the `sources` section are validated here
-// too (sourceTokenOf, SRC-01/SRC-02); their caption wording is not.
-//
-// THIS MODULE MUST HAVE ZERO IMPORTS — same contract as src/daemon-status.js.
-// It carries no user-visible strings (labels live in src/label-table.js), so
-// it needs no gettext, and staying import-free is what lets bare-gjs CI
-// unit-test the containment policy and the typed value formatter directly
-// (tests/property-policy.test.js).
-//
-// ── The tiers ────────────────────────────────────────────────────────────
-//   hidden     — never a row at any setting. Wire-only keys with no user
-//                meaning; still reachable through the daemon's SnapshotJson.
-//   dedicated  — never a *bare* row: a purpose-built widget or caption owns
-//                the key (device header, Link row, transport pills, PD
-//                contract row, trust row, hub rows, alt-mode row).
-//   tech       — rendered only when `show-technical-details` is on. Both
-//                the curated advanced keys AND every key this build does
-//                not know (see the reversal note below).
-//   default    — always rendered.
-//
-// ── Decision reversal (quick task 260905-b0s §D-2) ───────────────────────
-// Quick task 260526-c6p §"Property split — Balanced" LOCKED an
-// explicit-deny policy: unknown keys always render. That was right while
-// usbeehive added a key or two per release. The BOS + connector waves added
-// 24 keys at once, several opaque to any user (the BOS container id is a
-// bare UUID), so an unmodified extension would print ~12 raw
-// `key: value` rows per device the day the daemon updates.
-// The reversal — authorised by the user on 2026-09-05 — narrows the
-// forward-compat guarantee from "unknown keys are visible by default" to
-// "unknown keys never throw, never log, and stay one toggle away".
-// Rationale in .planning/quick/260905-b0s-bos-trim-consumer-ui/.
+// Rendering tier per `section.key`: hidden, dedicated (own widget), tech (toggle, includes unknown
+// keys) or default.
+// Unknown keys never throw or log. Zero imports, so bare gjs tests it.
 
-/**
- * Never rendered at any tier: opaque ids, facts another row already says, and keys nothing
- * reads.
- */
+/** Never rendered: opaque ids, facts shown elsewhere, unread keys. */
 export const HIDDEN_KEYS = new Set([
     'identity.container_id',
     'link.capable_rx_lanes',
@@ -52,10 +14,7 @@ export const HIDDEN_KEYS = new Set([
     'topology.hub_depth_raw',
 ]);
 
-/** Rendered by a dedicated widget, so the generic loop skips them. */
 export const DEDICATED_KEYS = new Set([
-    // Shown by the header, Link and "Powering" rows; requested_mw, contract_mw and role are read by
-    // the tile only.
     'identity.vendor',
     'identity.product',
     'identity.vendor_id',
@@ -83,12 +42,10 @@ export const DEDICATED_KEYS = new Set([
     'topology.hub_ports_used',
     'topology.hub_power_budget_ma',
     'topology.hub_power_committed_ma',
-    // The alt-mode list is the alt-mode row's label, not a row of its own.
     'typec.billboard_altmodes',
     'topology.via',
     'topology.hub_depth_external',
-    // Battery block keys: unlisted keys count as technical and would print raw, even with the
-    // feature off.
+    // Unlisted keys would print raw, even with the feature off.
     'battery.name',
     'battery.status',
     'battery.capacity_pct',
@@ -97,9 +54,8 @@ export const DEDICATED_KEYS = new Set([
     'battery.charge_behaviour',
     'battery.charge_type',
     'battery.ac_online',
-    // Read only by trustedPower; listed so it never prints raw.
+    // Listed only so it never prints raw.
     'power.contract_trusted',
-    // Network, display and Thunderbolt block keys, listed so they never print raw.
     'network.speed_mbps',
     'network.duplex',
     'network.carrier',
@@ -120,7 +76,6 @@ export const DEDICATED_KEYS = new Set([
     'link.tb_class',
 ]);
 
-/** Known and labeled, but shown only with `show-technical-details`. */
 export const GATED_KEYS = new Set([
     'identity.serial',
     'identity.drivers',
@@ -154,10 +109,7 @@ export const GATED_KEYS = new Set([
     'typec.dp_pin_assignment',
 ]);
 
-/**
- * A key here in none of HIDDEN, DEDICATED or GATED renders by default. Must stay in step with
- * label-table.js (tests/property-policy.test.js).
- */
+/** Must stay in step with label-table.js (tested). */
 export const KNOWN_KEYS = new Set([
     'identity.mount',
     'cable.speed',
@@ -183,10 +135,7 @@ export function propertyTier(key) {
     return 'default';
 }
 
-/**
- * The daemon publishes a zero over-current count for nearly every USB device, so only a
- * non-zero one belongs in the default panel.
- */
+/** Nearly every device reports a zero count. */
 export const ZERO_IS_TECH_KEYS = new Set(['kernel.over_current_count']);
 
 export function propertyTierFor(key, value) {
@@ -203,10 +152,7 @@ export function shouldRenderProperty(key, showTech) {
     return true;
 }
 
-/**
- * Every USB entry carries `link.bos_suppressed`, and a `false` row would read as "no
- * capability".
- */
+/** A `false` row would read as "no capability". */
 export const TRUE_ONLY_KEYS = new Set([
     'link.bos_suppressed',
 ]);
@@ -215,10 +161,6 @@ export function shouldRenderPropertyValue(key, value) {
     return !TRUE_ONLY_KEYS.has(key) || value === true;
 }
 
-/**
- * usbeehive's `Source` tokens (design spec section 4.21). The enum is non-exhaustive: an
- * unlisted token renders no caption.
- */
 export const SOURCE_TOKENS = new Set([
     'emarker_claim',
     'charger_claim',
@@ -229,13 +171,10 @@ export const SOURCE_TOKENS = new Set([
     'kernel',
 ]);
 
-// Never captioned: structure from USBee or the kernel, not a claimed or measured value.
+// USBee or kernel structure, not a claimed or measured value.
 const NO_CAPTION_SECTIONS = new Set(['typec', 'topology', 'trust', 'verdicts']);
 
-/**
- * The one known token the present keys share, else null: a row built from two provenances gets
- * no caption. Never throws or logs.
- */
+/** null for mixed provenance. */
 export function sourceTokenOf(sources, keys, enabled) {
     if (enabled !== true)
         return null;
@@ -268,10 +207,7 @@ export function sourceTokenOf(sources, keys, enabled) {
     return token;
 }
 
-/**
- * Keeps anything but a string from reaching `St.Label.text`. It lives in this import-free
- * module so bare-gjs CI can test it. Never throws.
- */
+/** Keeps anything but a string from `St.Label.text`. */
 export function formatTypedValue(value, unit = null, separator = ', ') {
     if (value === undefined || value === null)
         return '';
@@ -289,7 +225,6 @@ export function formatTypedValue(value, unit = null, separator = ', ') {
             return value.map(v => formatTypedValue(v)).join(separator);
         return safeJson(value);
     default:
-        // symbol, function: not a D-Bus type, but never throw.
         return String(value);
     }
 }

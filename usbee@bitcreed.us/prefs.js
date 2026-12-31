@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//
-// prefs.js — runs in the gnome-shell-extension-prefs process. The ONLY
-// file in this repo that imports gi://Gtk or gi://Adw (AGENTS.md,
-// Constraints). Importing these in any Shell-process file is an EGO
-// rejection.
+// The only file that may import Gtk or Adw: in a Shell process that is an EGO rejection.
 
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -13,8 +9,7 @@ import Adw from 'gi://Adw?version=1';
 import {ExtensionPreferences, gettext as _}
     from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-// Import only src/daemon-status.js, service-probe.js, notify-policy.js and rate-ignores.js: this
-// process cannot resolve gnome-shell resource URIs, and a module that pulls one in leaves the
+// This process cannot resolve gnome-shell resource URIs; a module that pulls one in leaves the
 // window blank.
 import {IFACE_GENERATION, INSTALL_CMD, MIN_USBEEHIVE_VERSION, SETUP_CMD,
     UPDATE_CMD, isVersionAtLeast} from './src/daemon-status.js';
@@ -26,13 +21,11 @@ import {runVerdictMuteMigration, verdictMuteEntries, withoutVerdictMute}
 import {rateIgnoreEntries, rateIgnoreKeyHasSerial, withoutRateIgnore}
     from './src/rate-ignores.js';
 
-// Must match src/dbus-client.js. The generation digit is only in the interface name, not in the bus
-// name or object path.
+// Must match src/dbus-client.js. The generation digit is only in the interface name.
 const USBEEHIVE_BUS_NAME    = 'org.usbeehive.Devices';
 const USBEEHIVE_OBJECT_PATH = '/org/usbeehive/Devices';
 
-// Only Version is consumed; declaring it makes makeProxyWrapper synthesize the cached-property
-// accessor.
+// Declaring Version makes makeProxyWrapper synthesize its accessor.
 const USBEEHIVE_IFACE_XML = `<node>
   <interface name="org.usbeehive.Devices6">
     <property name="Version" type="s" access="read"/>
@@ -45,7 +38,7 @@ export default class USBeePreferences extends ExtensionPreferences {
 
     fillPreferencesWindow(window) {
         const settings = this.getSettings();
-        window._settings = settings; // keep alive across the window's lifetime
+        window._settings = settings;
 
         const page = new Adw.PreferencesPage({
             title: _('General'),
@@ -65,8 +58,7 @@ export default class USBeePreferences extends ExtensionPreferences {
         });
         page.add(notifGroup);
 
-        // The Notifier runs this migration too; whichever process starts first does it. A failure
-        // must not blank the window: the old keys stay and the next start retries.
+        // Whichever process starts first migrates; a failure must not blank the window.
         try {
             runVerdictMuteMigration(settings,
                 list => new GLib.Variant('a(sss)', list),
@@ -77,7 +69,6 @@ export default class USBeePreferences extends ExtensionPreferences {
 
         const readMutes = () =>
             verdictMuteEntries(settings.get_value('verdict-mutes').deepUnpack());
-        // rateIgnoreEntries drops any row that is not two strings with a non-empty key.
         const readIgnores = () =>
             rateIgnoreEntries(settings.get_value('data-rate-ignores').deepUnpack());
 
@@ -96,14 +87,12 @@ export default class USBeePreferences extends ExtensionPreferences {
             }
         };
 
-        // Adw.PreferencesGroup has no bulk clear, so rows are tracked for removal on each rebuild.
+        // Adw.PreferencesGroup has no bulk clear.
         const mutedRows = [];
         const rebuildMutedRows = () => {
             for (const row of mutedRows) notifGroup.remove(row);
             mutedRows.length = 0;
 
-            // verdictMuteEntries drops malformed triples, so a list poisoned with `gsettings`
-            // cannot blank the window.
             const mutes = readMutes();
             const ignores = readIgnores();
 
@@ -122,8 +111,7 @@ export default class USBeePreferences extends ExtensionPreferences {
 
             for (const [id, family, headline] of mutes) {
                 const row = new Adw.ActionRow({
-                    // Adwaita titles parse Pango markup and the headline is bus data: clamp and
-                    // escape.
+                    // Adwaita titles parse Pango markup and the headline is bus data.
                     title: GLib.markup_escape_text(
                         String(headline || id).slice(0, 64), -1),
                     subtitle: subtitleFor(family),
@@ -137,10 +125,8 @@ export default class USBeePreferences extends ExtensionPreferences {
                 button.connect('clicked', () => {
                     settings.set_value('verdict-mutes', new GLib.Variant('a(sss)',
                         withoutVerdictMute(readMutes(), id, family)));
-                    // 'changed::verdict-mutes' fires and rebuildMutedRows re-runs
                 });
-                // Not the row's activatable widget: a click on the row must
-                // not remove anything.
+                // A click on the row must not remove anything.
                 row.add_suffix(button);
                 notifGroup.add(row);
                 mutedRows.push(row);
@@ -148,8 +134,7 @@ export default class USBeePreferences extends ExtensionPreferences {
 
             for (const [key, name] of ignores) {
                 const row = new Adw.ActionRow({
-                    // The stored name is bus data: clamp and escape. The key itself is never
-                    // rendered.
+                    // The name is bus data. Never render the key.
                     title: GLib.markup_escape_text(String(name || key).slice(0, 64), -1),
                     subtitle: rateIgnoreKeyHasSerial(key)
                         // Translators: subtitle of an ignored device in the
@@ -172,9 +157,8 @@ export default class USBeePreferences extends ExtensionPreferences {
                 button.connect('clicked', () => {
                     settings.set_value('data-rate-ignores', new GLib.Variant('a(ss)',
                         withoutRateIgnore(readIgnores(), key)));
-                    // 'changed::data-rate-ignores' fires and rebuildMutedRows re-runs
                 });
-                row.add_suffix(button);   // not activatable, as above
+                row.add_suffix(button);
                 notifGroup.add(row);
                 mutedRows.push(row);
             }
@@ -192,7 +176,6 @@ export default class USBeePreferences extends ExtensionPreferences {
         });
     }
 
-    // Every switch here is also in the popover's Options section, bound to the same keys.
     _buildGeneralGroup(page, settings, window) {
         const generalGroup = new Adw.PreferencesGroup({title: _('General')});
         page.add(generalGroup);
@@ -205,8 +188,7 @@ export default class USBeePreferences extends ExtensionPreferences {
         settings.bind('hide-empty-ports', hideRow, 'active',
                       Gio.SettingsBindFlags.DEFAULT);
 
-        // Filters on `mount == 'fixed'` (soldered in). Separate from "Show USB hubs": a built-in
-        // device is a real device, not topology.
+        // `mount == 'fixed'` means soldered in; not topology, so separate from "Show USB hubs".
         const builtinRow = new Adw.SwitchRow({
             title: _('Hide built-in devices'),
             subtitle: _('Leave out hardware soldered into this machine, like the webcam or fingerprint reader'),
@@ -223,8 +205,7 @@ export default class USBeePreferences extends ExtensionPreferences {
         settings.bind('show-hubs', hubRow, 'active',
                       Gio.SettingsBindFlags.DEFAULT);
 
-        // Off by default to keep the popover glanceable. The subtitle names no keys: the list in
-        // src/property-policy.js grows with daemon releases.
+        // The subtitle names no keys: the list grows with daemon releases.
         const techRow = new Adw.SwitchRow({
             title: _('Show technical details'),
             subtitle: _('Include advanced rows and unrecognized daemon fields in the device popover'),
@@ -233,9 +214,8 @@ export default class USBeePreferences extends ExtensionPreferences {
         settings.bind('show-technical-details', techRow, 'active',
                       Gio.SettingsBindFlags.DEFAULT);
 
-        // GSettings cannot bind ComboRow.selected (an index) to a string, so both directions are
-        // wired by hand. Labels over about 26 characters are ellipsized at the default window
-        // width.
+        // GSettings cannot bind ComboRow.selected to a string. Labels over about 26 characters are
+        // ellipsized.
         const scopeChoices = [
             {value: 'all',   label: _('All device changes')},
             {value: 'power', label: _('Charging-relevant only')},
@@ -251,8 +231,7 @@ export default class USBeePreferences extends ExtensionPreferences {
         });
         generalGroup.add(scopeRow);
 
-        // An unknown value (set with `gsettings`) shows as index 0, matching the Notifier's
-        // default-allow.
+        // An unknown value shows as index 0, matching the Notifier's default-allow.
         const currentScope = settings.get_string('device-change-notify-scope');
         const initialIdx = scopeChoices.findIndex(c => c.value === currentScope);
         scopeRow.selected = initialIdx >= 0 ? initialIdx : 0;
@@ -282,7 +261,7 @@ export default class USBeePreferences extends ExtensionPreferences {
 
         const versionRow = new Adw.ActionRow({
             title: _('Version'),
-            subtitle: this.metadata['version-name'] || '1.0',  // NOT translated — it's a number
+            subtitle: this.metadata['version-name'] || '1.0',
         });
         aboutGroup.add(versionRow);
 
@@ -291,7 +270,6 @@ export default class USBeePreferences extends ExtensionPreferences {
             subtitle: _('Checking…'),
         });
 
-        // Shown only when a usbeehived.service unit exists and nothing owns the bus name.
         const startButton = new Gtk.Button({
             label: _('Start'),
             valign: Gtk.Align.CENTER,
@@ -301,7 +279,6 @@ export default class USBeePreferences extends ExtensionPreferences {
         daemonRow.add_suffix(startButton);
         aboutGroup.add(daemonRow);
 
-        // Pending timeouts, removed on window close so no source outlives its widget.
         const pending = new Set();
         const addTimeout = (ms, fn) => {
             const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
@@ -313,19 +290,15 @@ export default class USBeePreferences extends ExtensionPreferences {
             return id;
         };
 
-        // The window can close while a D-Bus reply is in flight; touching a finalized widget logs
-        // GTK criticals.
+        // A D-Bus reply can land after the window closed; touching a finalized widget logs GTK
+        // criticals.
         let alive = true;
 
-        /**
-         * A copyable command row; only the one matching the daemon's state is visible.
-         * `command` is a literal, never built from bus or user data.
-         */
+        /** `command` is a literal, never built from bus or user data. */
         const buildCommandRow = (title, command) => {
             const row = new Adw.ActionRow({
                 title,
-                // Markup-escaped because Adwaita subtitles parse Pango markup, which rejects a bare
-                // `&&`; the clipboard still gets the raw command.
+                // Subtitles parse Pango markup, which rejects a bare `&&`.
                 subtitle: GLib.markup_escape_text(command, -1),
                 subtitle_selectable: true,
                 visible: false,
@@ -337,7 +310,7 @@ export default class USBeePreferences extends ExtensionPreferences {
                 css_classes: ['flat'],
             });
             copyButton.connect('clicked', () => {
-                // Gdk.Clipboard.set_text is not introspectable under GJS; set() is.
+                // Gdk.Clipboard.set_text is not introspectable under GJS.
                 window.get_display().get_clipboard().set(command);
                 copyButton.icon_name = 'object-select-symbolic';
                 addTimeout(1500, () => {
@@ -350,11 +323,8 @@ export default class USBeePreferences extends ExtensionPreferences {
             return row;
         };
 
-        // Shown only when the daemon fails the version gate.
         const updateRow = buildCommandRow(_('Update command'), UPDATE_CMD);
-        // Binary present, no systemd unit: `cargo install` is already done.
         const setupRow = buildCommandRow(_('Set-up command'), SETUP_CMD);
-        // Neither binary nor unit.
         const installRow = buildCommandRow(_('Install command'), INSTALL_CMD);
 
         const hideCommandRows = () => {
@@ -363,19 +333,14 @@ export default class USBeePreferences extends ExtensionPreferences {
             installRow.visible = false;
         };
 
-        // The name watch re-fires on owner changes and re-reads the cached Version.
         let proxy = null;
-        // Also read by the Start watchdog, to tell a daemon that came up from one that died on
-        // start.
         let daemonOnBus = false;
-        // Counts the daemon's comings and goings. An asynchronous reply that
-        // finds it moved on is about a daemon that is no longer there.
+        // Lets an async reply detect that its daemon has gone.
         let ownerChanges = 0;
 
         const setRunning = () => {
             const v = proxy?.Version;
-            // `v` is bus data (any session process can own the name) and subtitles parse markup,
-            // including <a href>: clamp and escape.
+            // `v` is bus data (any session process can own the name) and subtitles parse markup.
             const escaped = GLib.markup_escape_text(String(v).slice(0, 32), -1);
             startButton.visible = false;
             if (isVersionAtLeast(v, MIN_USBEEHIVE_VERSION)) {
@@ -383,8 +348,7 @@ export default class USBeePreferences extends ExtensionPreferences {
                 hideCommandRows();
                 return;
             }
-            // Keeps "no readable version" apart from "too old", so a false positive is not blamed
-            // on the user's daemon.
+            // "No readable version" is not "too old".
             daemonRow.subtitle = typeof v === 'string' && v
                 ? _('usbeehived %s — out of date, requires %s or newer')
                     .format(escaped, MIN_USBEEHIVE_VERSION)
@@ -394,8 +358,7 @@ export default class USBeePreferences extends ExtensionPreferences {
             updateRow.visible = true;
             if (typeof v === 'string' && v) return;
 
-            // No Version may also mean the daemon moved past this interface; then USBee is outdated
-            // and no cargo command helps.
+            // No Version may also mean USBee is outdated; then no cargo command helps.
             const asked = ownerChanges;
             queryInterfaceGeneration(Gio.DBus.session, USBEEHIVE_BUS_NAME,
                 USBEEHIVE_OBJECT_PATH, generation => {
@@ -409,7 +372,6 @@ export default class USBeePreferences extends ExtensionPreferences {
                 });
         };
 
-        // Why it is not running decides what to say and offer; keep the three answers apart.
         const applyStoppedState = state => {
             if (!alive) return;
             hideCommandRows();
@@ -435,12 +397,10 @@ export default class USBeePreferences extends ExtensionPreferences {
         };
 
         const setStopped = () => {
-            // The synchronous probe answers at once; systemd's reply corrects it if the unit is
-            // outside the probed paths.
+            // systemd's reply corrects the probe if the unit is outside the probed paths.
             applyStoppedState(probeInstallState());
             invalidateInstallCache();
             refreshInstallStateAsync(state => {
-                // A daemon that came up meanwhile owns the row.
                 if (!daemonOnBus) applyStoppedState(state);
             });
         };
@@ -452,13 +412,11 @@ export default class USBeePreferences extends ExtensionPreferences {
                 if (!alive) return;
                 if (error) {
                     startButton.sensitive = true;
-                    // The message is systemd's and subtitles parse markup: escape it.
                     daemonRow.subtitle = _('Could not start usbeehived: %s')
                         .format(GLib.markup_escape_text(String(error), -1));
                     return;
                 }
-                // StartUnit only means the job was accepted; a daemon that came up would have fired
-                // the name watch by now.
+                // StartUnit only means the job was accepted.
                 addTimeout(8000, () => {
                     if (!alive || daemonOnBus) return;
                     startButton.sensitive = true;
@@ -480,10 +438,9 @@ export default class USBeePreferences extends ExtensionPreferences {
                 USBEEHIVE_BUS_NAME,
                 USBEEHIVE_OBJECT_PATH,
                 (p, error) => {
-                    // The daemon left meanwhile; a successor builds its own.
                     if (!alive || !daemonOnBus || started !== ownerChanges) return;
-                    // After an error the name is still owned, so without a
-                    // proxy this says "version unknown", not "not running".
+                    // After an error the name is still owned: show "version unknown", not "not
+                    // running".
                     if (!error) proxy = p;
                     setRunning();
                 },
@@ -502,8 +459,6 @@ export default class USBeePreferences extends ExtensionPreferences {
             () => {
                 ownerChanges++;
                 daemonOnBus = false;
-                // The cached proxy now talks to a dead name; drop it so the next appear builds a
-                // fresh one.
                 proxy = null;
                 setStopped();
             },

@@ -1,31 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// src/dbus-client.js
-//
-// Single connectivity authority for org.usbeehive.Devices.
-//
-// Owns the Gio.bus_watch_name registration. Lazily constructs the proxy
-// inside the "name-appeared" callback (D-05). On vanish, clears the
-// store cache but does NOT recreate the proxy (D-07) — name-appeared
-// will fire again when the daemon comes back, and reuses the existing
-// proxy.
-//
-// Devices6 event layer (Phase 05, Plan 05-02; consumer spec section 2 items
-// 2-6): two subscriptions, VerdictChanged and DevicesChanged. A verdict is
-// applied to the stored entry in place, with no ListDevices; one for an entry
-// whose ListDevices is still in flight reaches the notifier after the reply,
-// which has the identity the ignore list is checked against. A DevicesChanged
-// refetches only when its generation is newer than the one held, so a burst
-// of events from one daemon refresh costs one ListDevices; the daemon settles
-// hot-plug bursts itself, so there is no client debounce. The daemon never
-// replays devices or verdicts on start (D-11), so nothing here toasts at
-// appearance and no suppression window exists.
+// The daemon never replays devices or verdicts on start and settles hot-plug bursts itself: no
+// suppression window, no debounce.
 
 import GObject from 'gi://GObject';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
-// Imports only modules that load under bare gjs: device-store.js pulls in a gnome-shell resource
-// URI and would make tests/dbus-client.test.js unloadable in CI.
+// Only modules that load under bare gjs, so not device-store.js.
 import {DaemonState, IFACE_GENERATION, MIN_USBEEHIVE_VERSION, isVersionAtLeast}
     from './daemon-status.js';
 import {resolveHeadline} from './link-verdict.js';
@@ -36,15 +17,12 @@ import {rateIgnoreKey} from './rate-ignores.js';
 import {RenumberCoalescer} from './renumber-coalescer.js';
 import {queryInterfaceGeneration} from './service-probe.js';
 
-// The generation digit is only in the interface name; bus name and object path are
-// version-agnostic.
 const BUS_NAME       = 'org.usbeehive.Devices';
 const OBJECT_PATH    = '/org/usbeehive/Devices';
 const INTERFACE_NAME = 'org.usbeehive.Devices6';
 
-// Keep byte-equal to dbus-iface.xml minus the doctype (a test enforces it); inlined to avoid a file
-// load at enable().
-// Only what USBee calls, except Refresh: it is kept for a planned manual re-snapshot.
+// Byte-equal to dbus-iface.xml minus the doctype (tested), inlined to avoid a file load. Refresh is
+// unused, kept for a manual re-snapshot.
 const IFACE_XML = `<node>
   <interface name="org.usbeehive.Devices6">
     <method name="ListDevices">
@@ -82,14 +60,13 @@ const IFACE_XML = `<node>
 
 const UsbeehiveProxy = Gio.DBusProxy.makeProxyWrapper(IFACE_XML);
 
-// Bounds the id -> headline memory, so a signal flood cannot grow it without limit.
+// Bounds the map against a signal flood.
 const RECENT_HEADLINES_MAX = 64;
 
-// NUL cannot occur in a D-Bus string, so waitingKey(id, '') is a prefix of that id's keys only.
+// NUL cannot occur in a D-Bus string, so waitingKey(id, '') prefixes only that id's keys.
 const waitingKey = (id, family) => `${id}\u0000${family}`;
 
-// True when a Properties.Get error is an answer: unknown property, or the instance already left the
-// bus. The message match covers an unmapped error.
+// The message match covers an unmapped error.
 function isExpectedReadError(error) {
     if (error?.matches?.(Gio.DBusError, Gio.DBusError.UNKNOWN_PROPERTY)
         || error?.matches?.(Gio.DBusError, Gio.DBusError.NAME_HAS_NO_OWNER))
@@ -111,45 +88,23 @@ export const DBusClient = GObject.registerClass({
         super();
         this._registry = registry;
         this._store = store;
-        // May be null in unit tests, hence the optional chaining.
         this._notifier = notifier;
         this._proxy = null;
-        // Set while a proxy is being built, so a daemon that comes and goes
-        // meanwhile does not start a second one.
         this._constructing = false;
-        // The daemon reappeared during construction and is still there; if construction fails, that
-        // appearance is made up for.
         this._appearedAgain = false;
-        // Set by stop(): a construction still under way must not wire up a
-        // client the extension has already let go of.
         this._stopped = false;
-        // Generation of the last refetch asked for, taken from DevicesChanged arguments only: the
-        // proxy's cached Generation gets no PropertiesChanged. Reset on every daemon appearance.
+        // From DevicesChanged arguments only: the cached Generation gets no PropertiesChanged.
         this._heldGeneration = 0;
-        // Bumped by every snapshot and by a vanish; a reply that comes back after it moved on is
-        // dropped.
         this._snapshotSeq = 0;
-        // The newest snapshot's promise, so an `added` toast or a verdict for an entry not stored
-        // yet can wait for it.
         this._pendingSnapshot = null;
         this._snapshotInFlight = false;
-        // (id, family) -> {id, family, change, verdict} waiting for that answer. `reconnected`
-        // renames a record; `cleared`, `removed` or a vanish drops it.
+        // `reconnected` renames a record; `cleared`, `removed` or a vanish drops it.
         this._waitingVerdicts = new Map();
-        // id -> headline from recent DevicesChanged members, for a VerdictChanged on an entry not
-        // stored yet.
         this._recentHeadlines = new Map();
-        // Bumped on every vanish, so async work begun for one daemon
-        // instance cannot act after it left.
         this._lifecycle = 0;
-        // Owner whose Version and Features reads are in flight, so a coincident watch-appeared and
-        // owner-notify pair reads each once.
         this._versionReadOwner = null;
-        // The Features read failed transiently, so the empty set is not the daemon's answer;
-        // refreshFeatures retries on the next popover open.
+        // A transient Features read failure, retried on the next popover open.
         this._featuresRetry = false;
-        // Holds display and Thunderbolt toasts so a renumbered entry reads as one device moving.
-        // The arrow late-binds _schedule, the test seam.
         this._coalescer = new RenumberCoalescer({
             holdMs: RENUMBER_HOLD_MS,
             schedule: (ms, fn) => this._schedule(ms, fn),
@@ -162,8 +117,8 @@ export const DBusClient = GObject.registerClass({
     }
 
     /**
-     * The only GLib timeout here; registered with the SignalRegistry and unregistered before
-     * `fn` runs, so dispose() never removes a fired source. Returns a cancel function.
+     * Unregistered before `fn` runs, so dispose() never removes a fired source. Returns a
+     * cancel function.
      */
     _schedule(ms, fn) {
         let done = false;
@@ -183,7 +138,6 @@ export const DBusClient = GObject.registerClass({
         };
     }
 
-    /** If the name is already owned, "appeared" fires on the next main-loop tick. */
     start() {
         const watchId = Gio.bus_watch_name(
             Gio.BusType.SESSION,
@@ -196,16 +150,14 @@ export const DBusClient = GObject.registerClass({
     }
 
     stop() {
-        // The SignalRegistry releases everything else; it cannot reach a proxy still being built,
-        // hence the flag.
+        // The SignalRegistry cannot reach a proxy still being built.
         this._stopped = true;
         this._proxy = null;
     }
 
     _onAppeared() {
         if (this._proxy !== null) {
-            // This can run before g-name-owner has propagated; a snapshot then fails with
-            // NameHasNoOwner, and the owner notify drives it instead.
+            // g-name-owner may not have propagated yet; the owner notify then drives the snapshot.
             if (this._proxy.gNameOwner !== null) this._onProxyOwnerAcquired();
             return;
         }
@@ -221,43 +173,32 @@ export const DBusClient = GObject.registerClass({
                 this._constructing = false;
                 if (this._stopped) return;
                 if (error) {
-                    // One log, then the empty state stays; a later appearance retries, and one
-                    // skipped during construction is made up for here, once.
                     logError(error, 'USBee: proxy construction failed');
                     if (appearedAgain) this._onAppeared();
                     return;
                 }
                 this._proxy = proxy;
 
-                // Wired before the version gate: a rejected daemon still gets replaced, and only
-                // this handler re-drives the client onto the new instance. A GObject property
-                // notify, not a D-Bus signal.
+                // Wired before the version gate, so a rejected daemon's replacement is still seen.
                 const ownerId = this._proxy.connect(
                     'notify::g-name-owner',
                     () => this._onProxyOwnerChanged());
                 this._registry.addSignal(this._proxy, ownerId);
 
-                // Inert while the store is not RUNNING: both handlers drop
-                // events from a daemon the gate rejected.
                 this._subscribeSignals();
 
-                // The daemon exited during construction; a missing Version says nothing about it.
-                // Stay STOPPED until the owner notify brings its successor.
+                // The daemon exited during construction; its missing Version says nothing.
                 if (this._proxy.gNameOwner === null) return;
 
-                // The proxy constructor has just loaded Version, so the cache is current; later
-                // owners are gated in _onProxyOwnerAcquired.
                 if (!this._applyVersionGate()) return;
 
-                // Features is const for a daemon's lifetime, and the constructor just loaded it.
                 this._markRunning(this._proxy.Features);
             });
     }
 
     /**
-     * A new instance restarts its Generation at 1, so the first fetch is unconditional.
-     * Features is stored first so that snapshot is already gated. `retry`: the read failed
-     * transiently.
+     * A new instance restarts Generation at 1. Features is stored first so the snapshot is
+     * already gated.
      */
     _markRunning(features, retry = false) {
         this._featuresRetry = retry === true;
@@ -268,18 +209,12 @@ export const DBusClient = GObject.registerClass({
         this.emit('ready');
     }
 
-    /**
-     * Async: a sync constructor would block the Shell's main loop. The unit tests replace this
-     * method.
-     */
+    /** Async: a sync constructor would block the Shell's main loop. */
     _constructProxy(callback) {
         new UsbeehiveProxy(Gio.DBus.session, BUS_NAME, OBJECT_PATH, callback);
     }
 
-    /**
-     * connectSignal, not connect: these are D-Bus signals. Their a{sv} arguments are unpacked
-     * only here, so later handlers never see a GLib.Variant.
-     */
+    /** connectSignal, not connect: D-Bus signals. */
     _subscribeSignals() {
         const verdictId = this._proxy.connectSignal('VerdictChanged',
             (_proxy, _sender, [id, family, change, verdict]) => {
@@ -295,10 +230,6 @@ export const DBusClient = GObject.registerClass({
         this._registry.addProxySignal(this._proxy, devicesId);
     }
 
-    /**
-     * Fail-closed: a missing or unparseable version means out of date. Returns true when the
-     * daemon passed.
-     */
     _applyVersionGate(daemonVersion = this._proxy?.Version) {
         if (isVersionAtLeast(daemonVersion, MIN_USBEEHIVE_VERSION))
             return true;
@@ -306,38 +237,29 @@ export const DBusClient = GObject.registerClass({
             typeof daemonVersion === 'string' ? daemonVersion : '');
         this._store.setDevices([]);
         this.emit('daemon-too-old');
-        // A missing Version means an ancient daemon or one past Devices6; the gate stays closed,
-        // and the probe below only refines the state.
         if (typeof daemonVersion !== 'string' || daemonVersion === '')
             this._probeInterfaceGeneration();
         return false;
     }
 
-    /**
-     * If the object implements a newer Devices<N> than this build, set TOO_NEW so the user is
-     * not told to update the daemon. Async, and only on the failure path.
-     */
+    /** A newer Devices<N> means TOO_NEW: do not tell the user to update the daemon. */
     _probeInterfaceGeneration() {
-        // Unit-test doubles have no get_connection, which keeps this path off the bus in CI.
+        // Unit-test doubles have no get_connection.
         const conn = this._proxy?.get_connection?.();
         if (!conn) return;
         const lifecycle = this._lifecycle;
         queryInterfaceGeneration(conn, BUS_NAME, OBJECT_PATH, generation => {
-            // The daemon this was asked about left while the call was out.
             if (lifecycle !== this._lifecycle
                 || this._store.daemonState !== DaemonState.OUT_OF_DATE)
                 return;
             if (generation === null || generation <= IFACE_GENERATION) return;
             this._store.setDaemonTooNew();
             this._store.setDevices([]);
-            this.emit('daemon-too-old');   // repaint trigger only
+            this.emit('daemon-too-old');
         });
     }
 
-    /**
-     * The only path that re-drives the snapshot after a restart when "appeared" fires before
-     * the new owner propagates. Teardown may null _proxy first.
-     */
+    /** "appeared" can fire before the new owner propagates. Teardown may null _proxy first. */
     _onProxyOwnerChanged() {
         if (!this._proxy) return;
         if (this._proxy.gNameOwner === null)
@@ -346,11 +268,7 @@ export const DBusClient = GObject.registerClass({
             this._onProxyOwnerAcquired();
     }
 
-    /**
-     * Every new owner is a new instance, maybe another version, so it passes the gate again.
-     * Idempotent: reached from both "appeared" and notify::g-name-owner, it acts only from
-     * STOPPED and reads each owner once.
-     */
+    /** Every new owner passes the gate again. Idempotent: two paths reach it. */
     _onProxyOwnerAcquired() {
         if (this._store.daemonState !== DaemonState.STOPPED) return;
         const owner = this._proxy?.gNameOwner ?? null;
@@ -359,7 +277,6 @@ export const DBusClient = GObject.registerClass({
         const release = () => {
             if (this._versionReadOwner === owner) this._versionReadOwner = null;
         };
-        // The owner left or was replaced mid-read; its successor runs its own reads.
         const stale = () => this._proxy?.gNameOwner !== owner
             || this._store.daemonState !== DaemonState.STOPPED;
         this._readDaemonProperty(owner, 'Version', version => {
@@ -367,8 +284,7 @@ export const DBusClient = GObject.registerClass({
                 release();
                 return;
             }
-            // Read from the owner that passed the Version gate, never from a cache that may predate
-            // the owner change.
+            // Never from a cache that may predate the owner change.
             this._readDaemonProperty(owner, 'Features', (features, transient) => {
                 release();
                 if (stale()) return;
@@ -378,9 +294,8 @@ export const DBusClient = GObject.registerClass({
     }
 
     /**
-     * Async Get from one daemon instance, never a cache that may predate the owner change. On
-     * failure the value is undefined (the safe answer); the second argument marks a transient
-     * error worth a later retry.
+     * Async Get from one instance, never the cache. The second argument marks a transient
+     * error.
      */
     _readDaemonProperty(owner, name, callback) {
         const conn = this._proxy?.get_connection?.();
@@ -410,16 +325,15 @@ export const DBusClient = GObject.registerClass({
     }
 
     _onVanished() {
-        // Must precede the STOPPED check: the store is STOPPED during the first construction.
+        // Before the STOPPED check: the store is STOPPED during the first construction.
         this._appearedAgain = false;
-        // bus_watch_name and notify::g-name-owner both fire on disconnect. Keyed on STOPPED, not
-        // !daemonRunning: a gate-rejected daemon that exits must still leave OUT_OF_DATE.
+        // Fires twice per disconnect. Keyed on STOPPED so a gate-rejected daemon can still leave
+        // OUT_OF_DATE.
         if (this._store.daemonState === DaemonState.STOPPED) return;
         this._featuresRetry = false;
         this._store.setFeatures(new Set());
         this._store.setDaemonRunning(false);
         this._store.setDevices([]);
-        // A reply still in flight is now stale, and the next instance restarts its Generation at 1.
         this._lifecycle++;
         this._snapshotSeq++;
         this._heldGeneration = 0;
@@ -427,7 +341,6 @@ export const DBusClient = GObject.registerClass({
         this._snapshotInFlight = false;
         this._waitingVerdicts.clear();
         this._recentHeadlines.clear();
-        // Cancel held renumber toasts without showing them: they are about the instance that left.
         this._coalescer.clear();
         this._notifier?.onDaemonVanished();
         this.emit('lost');
@@ -440,21 +353,14 @@ export const DBusClient = GObject.registerClass({
         return this._recentHeadlines.get(id) ?? null;
     }
 
-    /**
-     * Applied in place with no ListDevices. `added` and `raised` come back to back, so the
-     * entry may still be on its way; the notifier then waits for the reply, which says which
-     * device it is.
-     */
+    /** `added` and `raised` come back to back, so the entry may still be on its way. */
     _onVerdictChanged(id, family, change, verdict) {
-        // A daemon the version gate rejected (or one still being gated) is
-        // not consumed: its events are dropped.
         if (!this._store.daemonRunning) return;
         this._store.applyVerdict(id, family, change, verdict);
-        // Whatever waits for this pair is older than this event.
         const key = waitingKey(id, family);
         this._waitingVerdicts.delete(key);
         if (change === 'raised' || change === 'updated') {
-            // A change of facts alone fires no signal, so refresh the entry's other sections now.
+            // A change of facts alone fires no signal.
             if (this._storedEntry(id) !== null) {
                 this._refreshEntry(id);
             } else if (this._snapshotInFlight) {
@@ -468,15 +374,11 @@ export const DBusClient = GObject.registerClass({
         this._notifyVerdict(id, family, change, verdict);
     }
 
-    /**
-     * The entry decides: without it, or without a verdict of that family, say nothing. If the
-     * snapshot failed, the event's verdict is all there is.
-     */
+    /** If the snapshot failed, the event's verdict is all there is. */
     async _notifyAfterSnapshot(waiting) {
         const outcome = await this._newestSnapshot();
         const {id, family, change, verdict} = waiting;
         const key = waitingKey(id, family);
-        // The daemon left, or a later event took this record out.
         if (outcome === null || this._waitingVerdicts.get(key) !== waiting) return;
         this._waitingVerdicts.delete(key);
         const current = outcome === false
@@ -486,8 +388,8 @@ export const DBusClient = GObject.registerClass({
     }
 
     /**
-     * The daemon does not raise an equal verdict again for a renamed entry. Rebuilt in one pass
-     * so chained or swapped ids cannot overwrite each other.
+     * The daemon does not re-raise an equal verdict for a renamed entry. One pass, so swapped
+     * ids survive.
      */
     _moveWaitingVerdicts(previousIds, ids) {
         const moves = idMoves(previousIds, ids);
@@ -514,8 +416,7 @@ export const DBusClient = GObject.registerClass({
             headlineOf: other => this._headlineOf(other),
             rateIgnoreKey: dev ? rateIgnoreKey(dev) : null,
         };
-        // The Features gate covers notifications too. A `cleared` always passes, so an earlier
-        // notification is never left behind.
+        // `cleared` always passes, so no notification is left behind.
         if (change !== 'cleared'
             && (this._store.verdictAllowed?.(family, verdict?.code) === false
                 || (dev && this._store.entryAllowed?.(dev) === false)))
@@ -523,10 +424,6 @@ export const DBusClient = GObject.registerClass({
         this._notifier?.onVerdictChanged(id, family, change, verdict, context);
     }
 
-    /**
-     * Retries a transiently failed Features read, so one timeout does not hide the optional UI
-     * until the daemon restarts. tile.js calls it on popover open.
-     */
     refreshFeatures(onApplied) {
         if (!this._featuresRetry || !this._store.daemonRunning) return;
         const owner = this._proxy?.gNameOwner ?? null;
@@ -534,7 +431,6 @@ export const DBusClient = GObject.registerClass({
         this._featuresRetry = false;
         const lifecycle = this._lifecycle;
         this._readDaemonProperty(owner, 'Features', (features, transient) => {
-            // The owner left mid-read; its successor reads its own Features.
             if (lifecycle !== this._lifecycle || this._proxy?.gNameOwner !== owner
                 || !this._store.daemonRunning)
                 return;
@@ -549,10 +445,6 @@ export const DBusClient = GObject.registerClass({
         });
     }
 
-    /**
-     * A change of facts alone, such as a capacity tick, fires no signal; GetDevice fetches the
-     * current ones.
-     */
     refreshEntries(ids) {
         if (!this._store.daemonRunning || !Array.isArray(ids)) return;
         for (const id of ids) {
@@ -561,10 +453,7 @@ export const DBusClient = GObject.registerClass({
         }
     }
 
-    /**
-     * NoSuchDevice means the entry is gone and is not news. A reply older than a newer
-     * ListDevices is dropped.
-     */
+    /** NoSuchDevice means the entry is gone, not news. */
     _refreshEntry(id) {
         if (!this._proxy) return;
         const seq = this._snapshotSeq;
@@ -580,10 +469,6 @@ export const DBusClient = GObject.registerClass({
         });
     }
 
-    /**
-     * null when the root is not stored; `?? null` only normalizes a missing token for the
-     * policy.
-     */
     _rootInfo(rootId) {
         const dev = this._store?.devices?.find(d => d.id === rootId);
         if (!dev) return null;
@@ -597,13 +482,8 @@ export const DBusClient = GObject.registerClass({
         return this._store?.devices?.find(d => d.id === id) ?? null;
     }
 
-    /**
-     * The held generation is raised before the refetch, so one refresh costs one ListDevices.
-     * Only notable `added` and `removed` reach the notifier, classified from the snapshot that
-     * holds the root. Nothing runs at daemon appearance, so a restart replays nothing.
-     */
+    /** Raised before the refetch, so one refresh costs one ListDevices. */
     _onDevicesChanged(generation, kind, rootId, members, detail) {
-        // Dropped unless RUNNING; the snapshot taken on becoming RUNNING covers it.
         if (!this._store.daemonRunning) return;
         const list = Array.isArray(members) ? members : [];
         const pairs = list.filter(m => Array.isArray(m)
@@ -614,8 +494,7 @@ export const DBusClient = GObject.registerClass({
         const removedRoot = kind === 'removed' && notable ? this._rootInfo(rootId) : null;
         const rootEntry = kind === 'removed' && notable ? this._storedEntry(rootId) : null;
 
-        // Removed entries take their verdicts with them and no `cleared` fires, so dismiss now,
-        // notable or not.
+        // No `cleared` fires for removed entries.
         if (kind === 'removed') {
             const ids = list
                 .map(m => (Array.isArray(m) ? m[0] : undefined))
@@ -628,8 +507,7 @@ export const DBusClient = GObject.registerClass({
         }
 
         if (kind === 'reconnected' && Array.isArray(detail?.previous_ids)) {
-            // previous_ids is parallel to members, so map every member, malformed ones included, to
-            // keep indexes.
+            // previous_ids is parallel to members, so keep the indexes.
             const previousIds = detail.previous_ids;
             const ids = list.map(m => (Array.isArray(m) ? m[0] : undefined));
             this._store.moveIds(previousIds, ids);
@@ -638,8 +516,7 @@ export const DBusClient = GObject.registerClass({
         }
 
         if (typeof generation === 'number' && generation > this._heldGeneration) {
-            // A failed refetch gives its generation back, so the next event of the same refresh
-            // retries.
+            // A failed refetch gives its generation back, so the next event retries.
             const previous = this._heldGeneration;
             this._heldGeneration = generation;
             this._pendingSnapshot = this._snapshotImmediate().then(ok => {
@@ -649,14 +526,10 @@ export const DBusClient = GObject.registerClass({
             });
         }
 
-        // A toast is titled from members[0]; without one there is nothing
-        // to say.
         if (!notable || pairs.length === 0) return;
         if (kind === 'removed') {
-            // A root the Features gate drops is not on screen, so no toast names it.
             if (!this._rootAllowed(rootEntry)) return;
-            // A display or Thunderbolt root may be renumbering, so hold its toast for a
-            // counterpart; the daemon pairs USB roots itself.
+            // A display or Thunderbolt root may be renumbering; the daemon pairs USB roots itself.
             if (RENUMBER_CATEGORIES.has(rootEntry?.category)) {
                 this._coalescer.offer('removed', identityKey(rootEntry),
                     {rootId, pairs, info: removedRoot});
@@ -668,15 +541,11 @@ export const DBusClient = GObject.registerClass({
         }
     }
 
-    // An unstored root is allowed: toasts fail toward showing.
+    // Unstored roots pass: toasts fail toward showing.
     _rootAllowed(entry) {
         return entry === null || this._store.entryAllowed?.(entry) !== false;
     }
 
-    /**
-     * A newer ListDevices makes an in-flight reply stale, so wait until none replaced the
-     * awaited one. Null when the daemon left meanwhile.
-     */
     async _newestSnapshot() {
         const lifecycle = this._lifecycle;
         let pending;
@@ -714,16 +583,15 @@ export const DBusClient = GObject.registerClass({
     }
 
     /**
-     * A reply that arrives after a newer call or a vanish is dropped, so older state never
-     * overwrites newer. Resolves true (stored), false (failed) or undefined (no proxy, or
-     * stale).
+     * A stale reply is dropped. Resolves true (stored), false (failed) or undefined (no proxy,
+     * or stale).
      */
     async _snapshotImmediate() {
         if (!this._proxy) return undefined;
         const seq = ++this._snapshotSeq;
         this._snapshotInFlight = true;
         try {
-            // GJS 1.80 (GNOME 46): makeProxyWrapper *Remote() is callback-style, not Promise-style.
+            // GJS 1.80 (GNOME 46): *Remote() is callback-style, not Promise-style.
             const [entries] = await new Promise((resolve, reject) => {
                 this._proxy.ListDevicesRemote((result, error) => {
                     if (error) reject(error);
@@ -733,16 +601,14 @@ export const DBusClient = GObject.registerClass({
             if (seq !== this._snapshotSeq) return undefined;
             this._snapshotInFlight = false;
             this._store.setDevices(entries);
-            // A verdict can leave without `cleared` (partner detach, removal); the fresh snapshot
-            // finds its notification stale.
+            // A verdict can leave without `cleared`.
             this._notifier?.onDevicesSnapshot(this._store.devices);
             this.emit('devices-changed');
             return true;
         } catch (e) {
             if (seq !== this._snapshotSeq) return undefined;
             this._snapshotInFlight = false;
-            // Keep prior state and let the next signal retry, but end the loading state so no
-            // surface stays on "Loading…". Optional call for test doubles.
+            // End the loading state so nothing stays on "Loading…".
             this._store.noteSnapshotFailed?.();
             logError(e, 'USBee: ListDevices failed');
             return false;

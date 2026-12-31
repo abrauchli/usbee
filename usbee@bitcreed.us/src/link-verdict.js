@@ -1,44 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// src/link-verdict.js
-//
-// Everything the popover and the tile need to say about a device's data
-// rate, its hub occupancy and power budget, its billboard alt mode, its
-// hardware-database name and its place in the USB tree. Structured in,
-// structured out: NO user-visible strings are produced here; src/popover.js
-// and src/verdict-text.js turn these tokens into translated prose.
-//
-// The only imports are src/wire-unpack.js and src/rate-ignores.js, which
-// themselves import nothing. That keeps this module loadable under bare gjs,
-// so CI unit-tests every decision here, including every "say nothing" case
-// (tests/link-verdict.test.js).
-//
-// Wire contract: ../usbeehive/.planning/specs/DBUS-V6-CONSUMER-SPEC.md and
-// DBUS-V6-DESIGN-SPEC.md. Every function takes an unpacked store entry (the
-// six core strings plus `sections`) and reads typed keys by name: numbers
-// are checked with `typeof value === 'number'`, flags with `=== true`, and
-// an absent key stays unknown. Nothing here defaults a wire value to 0,
-// false or '' (consumer spec section 2 item 11).
-//
-// THE RULE THAT MATTERS (BOS spec section 6, design spec 7.1): a warning
-// comes from the daemon's own verdict severity and from nothing else. USBee
-// never derives one from `link.capable_speed_mbps > link.speed_mbps`: on the
-// daemon's reference machine that comparison fires on every BOS-bearing
-// device, each working exactly as its vendor intends. `below_capability` is
-// informational; `link.bos_suppressed` means capability is UNKNOWN, never
-// "USB 2 only" (BOS spec section 5.2).
-//
-// THE OTHER RULE: USBee states facts, never remedies. The daemon sees the
-// whole path (hubs, companion ports, host and cable ceilings) and names who
-// limits a link through the verdict's `culprit` and its facts
-// (`limiting_hub_id`, `companion_missing`). USBee renders that finding; it
-// never infers a culprit of its own from the kernel's companion-port link
-// (`topology.peer_port_id`), which firmware gets wrong in the field and
-// which is not a fact about any receptacle.
+// Only the daemon's verdict severity makes a warning: capable above negotiated is normal, and
+// `bos_suppressed` means capability unknown.
+// State facts, never remedies; never infer a culprit (`topology.peer_port_id` is often wrong).
 
 import {isDataRateIgnored, rateIgnoreKey} from './rate-ignores.js';
 import {verdictOf} from './wire-unpack.js';
 
-// The daemon may add data_rate codes without an interface bump; unknown ones render neutrally.
+// Unknown codes render neutrally.
 const KNOWN_VERDICTS = new Set(['at_capability', 'below_capability', 'degraded']);
 
 function sectionOf(device, name) {
@@ -48,7 +16,6 @@ function sectionOf(device, name) {
     return section;
 }
 
-/** Keeps absent or mistyped apart from a real 0. */
 function numberOrNull(value) {
     return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
@@ -64,15 +31,12 @@ function factsOf(verdict) {
     return facts;
 }
 
-/**
- * Built in means `identity.mount` is exactly `fixed` (from sysfs `removable`). An absent mount
- * means the kernel did not say, never "built in".
- */
+/** An absent mount means the kernel did not say, never "built in". */
 export function isBuiltInDevice(device) {
     return sectionOf(device, 'identity')?.mount === 'fixed';
 }
 
-/** "5 Gb/s", no trailing ".0"; '' for zero or invalid input, so no row says "0 Mb/s". */
+/** '' for zero or invalid input, so no row says "0 Mb/s". */
 export function formatRate(mbps) {
     if (!Number.isFinite(mbps) || mbps <= 0) return '';
     if (mbps < 1000) return `${mbps} Mb/s`;
@@ -84,9 +48,8 @@ export function formatRate(mbps) {
 }
 
 /**
- * USB-IF brand form ("5Gbps"), deliberately unlike formatRate()'s measured form. Bucket edges
- * mirror link_speed_tier() in usbeehive src/usb.rs, plus an 80 Gbps tier for USB4 v2. '' below
- * 1.
+ * USB-IF brand form; bucket edges mirror link_speed_tier() in usbeehive src/usb.rs, plus 80
+ * Gbps for USB4 v2.
  */
 export function formatCapabilityBrand(mbps) {
     if (!Number.isFinite(mbps)) return '';
@@ -101,39 +64,26 @@ export function formatCapabilityBrand(mbps) {
     return '';
 }
 
-// Code -> class suffix, matched in stylesheet.css. at_capability is deliberately absent: nominal
-// stays uncolored, and orange is information, not a fault.
+// at_capability is deliberately absent: nominal stays uncolored.
 const VERDICT_STYLE_SUFFIXES = new Map([
     ['below_capability', 'below-capability'],
     ['degraded',         'degraded'],
 ]);
 
-/**
- * Translates the daemon's code only; never compare capable and negotiated speeds here. It
- * returns literal class names that stylesheet.css matches, so no wire value reaches the style
- * engine.
- */
+/** Returns only literal class names, so no wire value reaches the style engine. */
 export function verdictStyleClass(code) {
     if (!KNOWN_VERDICTS.has(code)) return '';
     const suffix = VERDICT_STYLE_SUFFIXES.get(code);
     return suffix ? `usbee-link-${suffix}` : '';
 }
 
-/**
- * Uncolored for an ignored device, and for a below_capability the device does not need;
- * degraded stays red. Only literal class names or '' come out.
- */
+/** degraded stays red even when ignored or unneeded. */
 export function rateCaptionStyleClass(link, ignored) {
     if (ignored === true || isBandwidthInsensitive(link))
         return '';
     return verdictStyleClass(link?.verdict);
 }
 
-/**
- * Absence is normal, never a problem to report. culprit, limitingHubId and companionMissing are
- * the daemon's findings, never derived here. bandwidthSensitive is false only for a literal
- * false.
- */
 export function deriveLinkInfo(device) {
     const link = sectionOf(device, 'link') ?? {};
     const dataRate = verdictOf(device, 'data_rate') ?? null;
@@ -148,8 +98,7 @@ export function deriveLinkInfo(device) {
     const info = {
         negotiatedMbps,
         rateText:      negotiatedMbps === null ? '' : formatRate(negotiatedMbps),
-        // bcdUSB, rendered nowhere: "2.1" only declares a BOS descriptor and names no real USB
-        // specification.
+        // Not rendered: bcdUSB "2.1" only declares a BOS descriptor.
         usbVersion:    stringOrNull(link.usb_version),
         verdict:       KNOWN_VERDICTS.has(code) ? code : null,
         severity,
@@ -162,7 +111,6 @@ export function deriveLinkInfo(device) {
         capableGen:    stringOrNull(link.capable_gen),
         floorMbps,
         floorText:     floorMbps === null ? '' : formatRate(floorMbps),
-        // The kernel refuses to read this device's BOS: capability is unknown, never a warning.
         bosSuppressed: link.bos_suppressed === true,
         isWarning:     severity === 'warning',
         showCapability: false,
@@ -172,10 +120,7 @@ export function deriveLinkInfo(device) {
     return info;
 }
 
-/**
- * Only when capability exceeds the negotiated rate, else the row repeats the Link row; with no
- * rate, the daemon's "below" codes decide. The row never suggests a remedy: no port may help.
- */
+/** Else the row repeats the Link row; without a rate the "below" codes decide. */
 function deriveShowCapability(info) {
     if (info.capableMbps === null || info.capableText === '') return false;
     if (info.negotiatedMbps !== null)
@@ -183,10 +128,7 @@ function deriveShowCapability(info) {
     return info.verdict === 'below_capability' || info.verdict === 'degraded';
 }
 
-/**
- * A null figure means absent, not 0. `overBudget` is the daemon's `hub_power` verdict; USBee
- * compares nothing.
- */
+/** `overBudget` is the daemon's `hub_power` verdict. */
 export function deriveHubInfo(device) {
     const topology = sectionOf(device, 'topology') ?? {};
     return {
@@ -198,10 +140,7 @@ export function deriveHubInfo(device) {
     };
 }
 
-/**
- * Facts only, no warning: `not_attempted` is often just a USB-A-to-C cable. `actionable` earns
- * an always-visible row; it does not promise the user a fix.
- */
+/** No warning: `not_attempted` is often just a USB-A-to-C cable. */
 export function deriveAltMode(device) {
     const typec = sectionOf(device, 'typec') ?? {};
     const altmodes = Array.isArray(typec.billboard_altmodes)
@@ -220,10 +159,7 @@ export function deriveAltMode(device) {
     };
 }
 
-/**
- * `identity.product_db` is advisory (wrong for some re-badged PIDs), so it is used only when
- * the device has no product string.
- */
+/** `identity.product_db` is wrong for some re-badged PIDs, so only a fallback. */
 export function resolveHeadline(device) {
     const headline = stringOrNull(device?.headline) ?? '';
     const fallback = headline !== '' ? headline : stringOrNull(device?.id) ?? '';
@@ -241,10 +177,7 @@ export function resolveHeadline(device) {
     return dbName;
 }
 
-/**
- * `vvvv:pppp` as lsusb and the daemon print it; usbIdRowText() compares this with the headline.
- * '' when either id is absent or over 16 bits; a present 0 is real.
- */
+/** The form lsusb prints. A present 0 is real. */
 export function formatUsbId(device) {
     const identity = sectionOf(device, 'identity') ?? {};
     const vid = identity.vendor_id;
@@ -255,19 +188,12 @@ export function formatUsbId(device) {
     return `${hex(vid)}:${hex(pid)}`;
 }
 
-/**
- * Thunderbolt entries reuse the identity and link key names with Thunderbolt values, so
- * USB-worded readers skip them.
- */
+/** Thunderbolt entries reuse the identity and link keys with other values. */
 function isThunderbolt(device) {
     return device?.category === 'thunderbolt_device'
         || device?.category === 'thunderbolt_peer';
 }
 
-/**
- * The row lets a named device's exact part be looked up, so it is dropped only when the
- * headline already contains the ID, or for Thunderbolt entries.
- */
 export function usbIdRowText(device) {
     if (isThunderbolt(device)) return '';
     const id = formatUsbId(device);
@@ -276,10 +202,6 @@ export function usbIdRowText(device) {
     return headline.includes(id) ? '' : id;
 }
 
-/**
- * The ceiling PDO to read the active one against; null with fewer than two PDOs or no unique
- * maximum, where a marker says nothing.
- */
 export function maxPdoIndex(pdoList) {
     if (!Array.isArray(pdoList) || pdoList.length < 2) return null;
 
@@ -302,35 +224,24 @@ export function maxPdoIndex(pdoList) {
     return bestIndex;
 }
 
-// Both are daemon notices: a USB link capping the network rate, and a link below the adapter's
-// maximum.
 function isNetworkLimit(device) {
     const code = verdictOf(device, 'network')?.code;
     return code === 'usb_link_limits' || code === 'below_adapter_maximum';
 }
 
-/**
- * A data_rate warning (ignored devices excepted), hub_power over_budget or a network limit. The
- * notices flag the row only; the tile's top tier and notifications stay warning-only.
- */
+/** The notices flag the row only; top tile tier and notifications stay warning-only. */
 export function hasLinkIssue(device) {
     return (deriveLinkInfo(device).isWarning && !isDataRateIgnored(device))
         || deriveHubInfo(device).overBudget
         || isNetworkLimit(device);
 }
 
-/**
- * A below_capability the device has no use for (audio, HID) is not worth attention. This fact
- * cannot silence a degraded warning.
- */
+/** Cannot silence a degraded warning. */
 export function isBandwidthInsensitive(link) {
     return link?.verdict === 'below_capability' && link.bandwidthSensitive === false;
 }
 
-/**
- * Shown for a below_capability or degraded verdict, and while the ignore is on, so it can
- * always be undone where it was set.
- */
+/** Also shown while the ignore is on, so it can be undone. */
 export function showsRateIgnoreSwitch(device) {
     if (rateIgnoreKey(device) === null)
         return false;
@@ -341,8 +252,7 @@ export function showsRateIgnoreSwitch(device) {
 }
 
 /**
- * A below_capability the user can act on: a 480 Mb/s or slower hub on the path, or
- * `companion_missing` (only the USB 2 half of a SuperSpeed path enumerated). New exclusions go
+ * `companion_missing`: only the USB 2 half of a SuperSpeed path enumerated. New exclusions go
  * before the ignore check.
  */
 export function isActionableBelowCapability(device) {
@@ -366,13 +276,10 @@ export function countActionableBelowCapability(devices) {
     return devices.filter(d => isActionableBelowCapability(d)).length;
 }
 
-/**
- * Ranks by ceiling (capable speed, else negotiated), so a 5Gbps disk behind a USB 2.0 hub still
- * wins. Returns tokens only; the caller words them.
- */
+/** Ranks by ceiling, so a 5Gbps disk behind a USB 2.0 hub still wins. */
 export function deriveCapabilityTile(devices) {
     const ranked = (Array.isArray(devices) ? devices : [])
-        // A Thunderbolt rate is not a USB brand: a dock must never read "USB 40Gbps".
+        // A dock must never read "USB 40Gbps".
         .filter(d => !isThunderbolt(d))
         .map(d => {
             const link = sectionOf(d, 'link') ?? {};
@@ -385,20 +292,16 @@ export function deriveCapabilityTile(devices) {
                 ceiling: capableMbps ?? negotiatedMbps,
             };
         })
-        // This also excludes Type-C ports, which carry no speeds.
         .filter(e => Number.isFinite(e.ceiling) && e.ceiling > 0)
         .sort((a, b) => b.ceiling - a.ceiling
                      || rankNegotiated(b) - rankNegotiated(a)
                      || a.id.localeCompare(b.id));
 
-    // The negotiated tie-break matters: otherwise the id decides and can crown a slow hub over a
-    // disk of equal capability linked at full speed.
+    // Else the id could crown a slow hub over an equal disk at full speed.
     const top = ranked[0];
     if (!top) return null;
 
     const brand = formatCapabilityBrand(top.ceiling);
-    // An unbrandable ceiling (below 1) means nothing further down is brandable; fall through to the
-    // count tier.
     if (brand === '') return null;
 
     let subtitleKind;
@@ -412,13 +315,11 @@ export function deriveCapabilityTile(devices) {
     return {...top, brand, subtitleKind};
 }
 
-/** An unknown rate ranks below every known one; ordering only. */
 function rankNegotiated(entry) {
     return entry.negotiatedMbps === null ? -1 : entry.negotiatedMbps;
 }
 
-// USB allows 5 hub tiers, so a longer chain is a malformed wire; the bound keeps the Shell's main
-// loop from spinning.
+// USB allows 5 hub tiers; the bound keeps a malformed chain from spinning the Shell.
 export const MAX_TREE_WALK = 16;
 
 function lookup(byId, id) {
@@ -426,14 +327,9 @@ function lookup(byId, id) {
         ? byId.get(id) : undefined;
 }
 
-/**
- * `hubDepthExternal` never falls back to `hub_depth_raw`, which counts built-in hubs the user
- * cannot see. `viaId` is the entry's or its tree top's `topology.via`; a port's is downstream,
- * so a port gets none. Ids are opaque; a cycle or missing parent gives null.
- */
+/** `hub_depth_raw` counts built-in hubs the user cannot see, so no fallback to it. */
 export function deriveTopologyInfo(device, byId) {
     const topology = sectionOf(device, 'topology') ?? {};
-    // A port's via is downstream: never an anchor for the port itself.
     const isPort = device?.category === 'typec_port';
     let viaId = isPort ? null : stringOrNull(topology.via);
 
@@ -467,9 +363,8 @@ export function deriveTopologyInfo(device, byId) {
 }
 
 /**
- * data_link is judged per port but lives on the entry attached to it
- * (`topology.usb_device_id`); with a Thunderbolt dock, the router named by `via` carries it
- * instead.
+ * data_link is judged per port but lives on the attached entry, or on the `via` router behind a
+ * Thunderbolt dock.
  */
 export function dataLinkForPort(port, byId) {
     const topology = sectionOf(port, 'topology');

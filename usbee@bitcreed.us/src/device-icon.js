@@ -1,45 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// src/device-icon.js
-//
-// device_class → symbolic icon mapping helper.
-// Keeps the icon switch table out of popover.js (per ROADMAP Phase 3
-// Implementation Scope: "src/device-icon.js — class → symbolic-icon
-// mapping helper; keeps popover.js free of the icon switch").
-//
-// The class token comes from the daemon's `identity.device_class` key
-// (design spec table 4.3), read from the entry's `sections`. There is no
-// keyword or headline scan: daemon-side classification is the source of
-// truth, and forward-compat is owned by Map.get(): an unknown token, or an
-// entry without an identity section, falls through to the generic USB icon
-// (WIRE-04).
-//
-// Resolution chain (04-01-ICON-AUDIT.md, Phase 7 D-14):
-//   1. Daemon-supplied device.icon — trusted only if it passes T-03-01.
-//   2. Type-C port shortcut — a port entry carries no device class.
-//   2b. Category lookup (CATEGORY_ICON) for monitors and Thunderbolt
-//      entries, which carry no device class either.
-//   3. identity.device_class token lookup (DEVICE_CLASS_ICON).
-//   4. Default fallback: drive-removable-media-symbolic.
 
 import Gio from 'gi://Gio';
 
-// Null until enable() calls initIcons() (unit tests only).
 let _iconsPath = null;
 
 export function initIcons(extensionPath) {
     _iconsPath = `${extensionPath}/icons`;
 }
 
-// Icons not in the system Adwaita theme (thunderbolt-symbolic is missing in GNOME 46), shipped in
-// icons/ and loaded as Gio.FileIcon.
+// Not in Adwaita on GNOME 46 (thunderbolt-symbolic), so shipped in icons/.
 const BUNDLED_ICONS = new Set(['network-proxy-symbolic', 'thunderbolt-symbolic']);
 
-// Daemon-supplied names must match the GNOME symbolic pattern. Case-sensitive on purpose: a
-// mixed-case name would render as the missing-icon glyph.
+// Case-sensitive on purpose: a mixed-case name renders as the missing-icon glyph.
 const SYMBOLIC_ICON_RE = /^[a-z0-9][a-z0-9-]*-symbolic$/;
 
-// All device class tokens of usbeehive design spec table 4.3, in table order. Type-C ports have no
-// class and are handled by category.
 const DEVICE_CLASS_ICON = new Map([
     ['keyboard',          'input-keyboard-symbolic'],
     ['mouse',             'input-mouse-symbolic'],
@@ -62,8 +36,7 @@ const DEVICE_CLASS_ICON = new Map([
     ['unknown',           'drive-removable-media-symbolic'],
 ]);
 
-// These kinds carry no device class, and their daemon icons (`video-display`, `thunderbolt`) fail
-// SYMBOLIC_ICON_RE.
+// Their daemon icons (`video-display`, `thunderbolt`) fail SYMBOLIC_ICON_RE.
 const CATEGORY_ICON = new Map([
     ['display',            'video-display-symbolic'],
     ['thunderbolt_device', 'thunderbolt-symbolic'],
