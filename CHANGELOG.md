@@ -8,6 +8,10 @@ unrelated.
 
 ## [Unreleased]
 
+### Fixed
+
+- Device rows and their details now appear in the popover on GNOME Shell 51.
+
 ## [3.2.0] — 2026-12-24
 
 USBee needs usbeehive 0.13.0 or later, as before. The "Partner PDOs" heading
