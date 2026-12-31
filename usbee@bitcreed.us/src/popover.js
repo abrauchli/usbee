@@ -669,10 +669,8 @@ function populateDeviceRowMenu(row, device, ctx) {
             dataLink.key, dataLink.value));
     }
 
-    // Cable trust row (CONTEXT 260526-dmj §B; TB-03), from `trust.state`,
-    // `trust.flags` and the `cable_trust` verdict. Always visible when there
-    // is something to say, independent of show-technical-details because
-    // cable safety is glance priority.
+    // Cable trust row: shown whenever there is something to say, even without
+    // show-technical-details, because cable safety is glance priority.
     buildTrustRow(detailBox, device);
 
     // What the port supplies to the device on it. The daemon publishes the key
