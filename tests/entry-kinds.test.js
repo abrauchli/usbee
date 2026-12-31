@@ -67,7 +67,7 @@ function flagsWithout(...names) {
 // --- Fixtures ----------------------------------------------------------------
 
 // Network adapter behind a USB 2.0 hub (usbeehive
-// tests/dbus_v6_interface.rs:1657-1697, RESEARCH "Code Examples").
+// tests/dbus_v6_interface.rs, RESEARCH "Code Examples").
 function nic() {
     return {id: 'usb:2-1.1', category: 'usb_device', status: 'connected',
         headline: 'USB LAN',

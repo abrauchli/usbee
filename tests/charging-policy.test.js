@@ -70,7 +70,7 @@ function dev(id, category, status, sections = {}) {
     return {id, category, status, headline: id, subtitle: '', icon: '', sections};
 }
 
-// usbeehive tests/battery_scenarios.rs:1824-1836.
+// usbeehive tests/battery_scenarios.rs.
 const BAT0 = Object.freeze({
     name: 'BAT0',
     status: 'not_charging',
