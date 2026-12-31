@@ -13,49 +13,26 @@
 // injected through `schedule`, so tests/renumber-coalescer.test.js runs it
 // under bare gjs with a fake one.
 
-/**
- * @typedef {object} HeldEvent
- * @property {string} rootId
- * @property {Array<[string, string]>} pairs  (id, headline), root first.
- * @property {*} info  The root's classification for the notifier.
- */
+/** A held event: `pairs` are (id, headline), root first; `info` is the root's classification. */
 
 export class RenumberCoalescer {
     /**
-     * @param {object} options
-     * @param {number} options.holdMs  How long an event is held.
-     * @param {function(number, function()): function()} options.schedule
-     *   Runs the callback after the given milliseconds; returns a function
-     *   that cancels it.
-     * @param {function(string, Array, *)} options.onToast  Raises the toast
-     *   for (kind, pairs, info).
-     * @param {function(string, string)} options.onMove  Moves per-id state
-     *   from the removed root id to the added root id.
+     * `schedule(ms, fn)` returns a cancel function; `onMove` moves per-id state from the
+     * removed root id to the added one.
      */
     constructor({holdMs, schedule, onToast, onMove}) {
         this._holdMs = holdMs;
         this._schedule = schedule;
         this._onToast = onToast;
         this._onMove = onMove;
-        // kind + NUL + key -> [{event, cancel}], oldest first. Two identical
-        // monitors share a key (D-16), so one slot can hold several events.
+        // kind + NUL + key -> held events, oldest first: identical monitors share a key.
         this._held = new Map();
     }
 
     /**
-     * Offer one notable `added` or `removed` event.
-     *
-     * A null key toasts at once. An opposite event held under the same key
-     * is a renumber: the oldest such event is taken, its timer is cancelled,
-     * neither toast is raised, and per-id state moves from the removed id to
-     * the added id (unless they are equal). Otherwise the event joins its
-     * slot's queue and is toasted unchanged when its own timer expires, so
-     * two unplugs stay two toasts while two identical monitors renumbered
-     * together pair off one by one (WR-01).
-     *
-     * @param {'added'|'removed'} kind
-     * @param {?string} key  From identityKey().
-     * @param {HeldEvent} event
+     * A null key toasts at once. An opposite event held under the same key is a renumber: the
+     * oldest is cancelled with no toast and per-id state moves. Otherwise it is toasted when
+     * its timer expires.
      */
     offer(kind, key, event) {
         if (key === null || key === undefined) {
@@ -87,7 +64,6 @@ export class RenumberCoalescer {
         else this._held.set(slot, [record]);
     }
 
-    // Remove one record from its slot's queue, and the slot once empty.
     _drop(slot, record) {
         const queue = this._held.get(slot);
         if (!queue) return;
@@ -96,10 +72,7 @@ export class RenumberCoalescer {
         if (queue.length === 0) this._held.delete(slot);
     }
 
-    /**
-     * Cancel every timer and drop every held event without a toast (the
-     * daemon vanished: whatever it was about to say is stale).
-     */
+    /** Drops held events without a toast: the daemon vanished, so they are stale. */
     clear() {
         for (const queue of this._held.values()) {
             for (const record of queue)

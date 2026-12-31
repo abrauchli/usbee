@@ -20,12 +20,6 @@ export class SignalRegistry {
         this._disposed = false;
     }
 
-    /**
-     * Register a GObject signal connection (from .connect() — typically
-     * 'notify::g-name-owner', 'open-state-changed', store 'changed', etc.).
-     * @param {GObject.Object} target  Object the handler was connected on.
-     * @param {number} id              Handler id returned by .connect().
-     */
     addSignal(target, id) {
         if (this._disposed) throw new Error('SignalRegistry.addSignal after dispose');
         this._entries.push({
@@ -34,11 +28,6 @@ export class SignalRegistry {
         return id;
     }
 
-    /**
-     * Register a D-Bus proxy signal connection (from proxy.connectSignal()).
-     * @param {Gio.DBusProxy} proxy
-     * @param {number} id   Handler id returned by .connectSignal().
-     */
     addProxySignal(proxy, id) {
         if (this._disposed) throw new Error('SignalRegistry.addProxySignal after dispose');
         this._entries.push({
@@ -47,10 +36,6 @@ export class SignalRegistry {
         return id;
     }
 
-    /**
-     * Register a Gio.bus_watch_name handle.
-     * @param {number} watchId  Id returned by Gio.bus_watch_name().
-     */
     addBusWatch(watchId) {
         if (this._disposed) throw new Error('SignalRegistry.addBusWatch after dispose');
         this._entries.push({
@@ -60,15 +45,8 @@ export class SignalRegistry {
     }
 
     /**
-     * Register a GLib.timeout_add / idle_add source.
-     *
-     * Returns a dispose handle (function) the caller can invoke to drop the
-     * entry early — e.g. when the timer callback fires naturally and the
-     * source is already gone. Without this, dispose() would call
-     * GLib.Source.remove() on a stale id and emit GLib-CRITICAL.
-     *
-     * @param {number} sourceId  Id returned by GLib.timeout_add/idle_add.
-     * @returns {() => void}     Idempotent handle to remove this entry.
+     * Call the returned handle once the source has fired, or dispose() removes a stale id and
+     * logs a GLib-CRITICAL.
      */
     addTimeout(sourceId) {
         if (this._disposed) throw new Error('SignalRegistry.addTimeout after dispose');
@@ -82,10 +60,7 @@ export class SignalRegistry {
         };
     }
 
-    /**
-     * Release every tracked resource in reverse order of registration.
-     * Idempotent — safe to call from disable() multiple times.
-     */
+    /** Releases in reverse registration order; safe to call more than once. */
     dispose() {
         if (this._disposed) return;
         this._disposed = true;

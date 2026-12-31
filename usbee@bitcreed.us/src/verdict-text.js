@@ -38,7 +38,6 @@ import {formatRefresh} from './entry-kinds.js';
 import {formatValueForKey, labelForKey} from './label-table.js';
 import {formatRate} from './link-verdict.js';
 
-// The verdict's facts dict, or an empty one.
 function factsOf(verdict) {
     const facts = verdict?.facts;
     return facts !== null && typeof facts === 'object' ? facts : {};
@@ -62,8 +61,6 @@ function daemonText(value) {
     return typeof value === 'string' && value !== '' ? value : null;
 }
 
-// "The charger can supply 100 W." — or null when the charger's maximum is
-// unknown.
 function chargerSentence(facts) {
     const chargerMw = numberFact(facts, 'charger_max_mw');
     if (chargerMw === null) return null;
@@ -71,14 +68,7 @@ function chargerSentence(facts) {
     return _('The charger can supply %s.').format(formatWatts(chargerMw / 1000));
 }
 
-/**
- * The popover's charging row, and the source of the charging notification
- * text.
- *
- * @param {?object} verdict  The `charging` verdict, plain JS.
- * @returns {?{key: string, value: string, detail: ?string, isWarning: boolean}}
- *   null when there is no verdict.
- */
+/** Also the source of the charging notification text. */
 export function chargingRowText(verdict) {
     if (verdict === null || typeof verdict !== 'object') return null;
     const facts = factsOf(verdict);
@@ -98,9 +88,8 @@ export function chargingRowText(verdict) {
         break;
     }
     case 'cable_no_emarker': {
-        // The current the device settled for; the contract's own current
-        // (contract_ma) is the higher one it could have had. "Visible": some
-        // firmware exposes no cable data, so the e-marker may still exist.
+        // requested_ma is what the device settled for; contract_ma is the higher current it could
+        // have had. "Visible": some firmware exposes no cable data.
         const requestedMa = numberFact(facts, 'requested_ma');
         value = requestedMa !== null
             // Translators: %s is a current, e.g. "3 A".
@@ -121,14 +110,13 @@ export function chargingRowText(verdict) {
     case 'sink_limit': {
         const requestedMw = numberFact(facts, 'requested_mw');
         const contractMw = numberFact(facts, 'contract_mw');
-        // A request, never a measurement (CHG-04).
+        // A request, never a measurement.
         value = requestedMw !== null && contractMw !== null
             // Translators: both %s are powers, e.g. "Device requests 15 W of a 65 W contract".
             ? _('Device requests %s of a %s contract').format(
                 formatWatts(requestedMw / 1000), formatWatts(contractMw / 1000))
             : _('Device requests less than the contract allows');
-        // No hedge about a charge limit: usbeehive 0.13.0 reports battery
-        // states as their own codes (RESEARCH Pitfall 7).
+        // No hedge about a charge limit: usbeehive reports battery states as their own codes.
         break;
     }
     case 'fine': {
@@ -140,7 +128,6 @@ export function chargingRowText(verdict) {
             : _('Charging normally');
         break;
     }
-    // --- Battery states (Phase 6, CHG-02): calm, info or notice ---
     case 'battery_full': {
         const cap = percentFact(facts, 'capacity_pct');
         value = _('Battery full');
@@ -167,9 +154,6 @@ export function chargingRowText(verdict) {
         break;
     }
     case 'charge_paused': {
-        // The battery block's threshold rule: a start of 0, or one not below
-        // the end, is dropped, never rendered as "resumes below 80% and stops
-        // at 80%".
         const {startPct: start, endPct: end} = chargeThresholds(
             facts.charge_start_threshold_pct, facts.charge_end_threshold_pct);
         value = _('Charging paused');
@@ -207,14 +191,12 @@ export function chargingRowText(verdict) {
         value = _('Not charging');
         detail = _('No charge limit or hold setting explains it; usually firmware or thermal policy.');
         break;
-    // --- The actionable case (CHG-03): a warning, notified ---
     case 'on_battery_with_charger':
         value = _('Charger connected but running on battery');
-        // The requested figure is a request, never a measurement (CHG-04),
-        // so only the charger's capability is stated.
+        // The requested figure is not a measurement, so only the charger's capability is stated.
         detail = chargerSentence(facts);
         break;
-    // --- Not produced by usbeehive 0.13.0; rendered from the spec row ---
+    // Not produced by usbeehive 0.13.0; rendered from the design spec.
     case 'charger_held_back': {
         const maxMw = numberFact(facts, 'charger_max_mw');
         const ratedMw = numberFact(facts, 'charger_rated_mw');
@@ -229,8 +211,7 @@ export function chargingRowText(verdict) {
         break;
     }
     default:
-        // A code this build does not know: the daemon's advisory text,
-        // verbatim and plain (consumer spec section 2 item 7).
+        // An unknown code shows the daemon's advisory text verbatim.
         value = daemonText(verdict.summary) ?? _('Charging');
         detail = daemonText(verdict.detail);
         break;
@@ -239,8 +220,6 @@ export function chargingRowText(verdict) {
     return {key, value, detail, isWarning};
 }
 
-// The sentence about the hub that holds a link back, naming the hub when
-// `headlineOf` (an entry id to its headline, or null) knows it.
 function limitingHubText(facts, headlineOf) {
     const hubId = daemonText(facts.limiting_hub_id);
     const hubName = hubId !== null && typeof headlineOf === 'function'
@@ -251,15 +230,7 @@ function limitingHubText(facts, headlineOf) {
         : _('Limited by a slower hub on the path');
 }
 
-/**
- * Why a USB device linked below its capability, for the popover's link
- * block and the data-rate notification body.
- *
- * @param {?object} verdict  The `data_rate` verdict, plain JS.
- * @param {function(string): ?string} headlineOf  Resolves an entry id to its
- *   headline, or null.
- * @returns {?string}  null when there is nothing to explain.
- */
+/** Shared by the popover's link block and the data-rate notification body. */
 export function dataRateCulpritText(verdict, headlineOf) {
     if (verdict === null || typeof verdict !== 'object') return null;
     if (verdict.code === 'at_capability') return null;
@@ -280,26 +251,8 @@ export function dataRateCulpritText(verdict, headlineOf) {
 }
 
 /**
- * The Ethernet row of a USB network adapter with the daemon's `network`
- * verdict folded in (NET-02, D-05). `base` is the facts text the popover
- * composed ("1000 Mb/s full duplex"); a known code extends it with a
- * sentence built from the code and its facts, never from the daemon's
- * summary. Both known codes are notices, so the caller renders them
- * neutrally, never amber (design 7.1).
- *
- * - `usb_link_limits`: the USB link caps the network rate. With a `hub`
- *   culprit the detail names the hub when the store holds it.
- * - `below_adapter_maximum`: the network negotiated below what the adapter
- *   advertises; the detail lists the candidates the design spec names (7.2),
- *   never an instruction.
- * - any other code: the base text and the daemon summary verbatim, the
- *   plain-text fallback this file allows for codes it does not know.
- *
- * @param {string} base  The Ethernet facts text.
- * @param {?object} verdict  The `network` verdict, plain JS.
- * @param {function(string): ?string} headlineOf  Resolves an entry id to its
- *   headline, or null.
- * @returns {{value: string, detail: ?string}}
+ * `base` is the composed facts text; a known code appends a sentence built from code and facts,
+ * never from the daemon's summary. Unknown codes show that summary verbatim.
  */
 export function networkLinkRowText(base, verdict, headlineOf) {
     if (verdict === null || typeof verdict !== 'object')
@@ -342,15 +295,7 @@ export function networkLinkRowText(base, verdict, headlineOf) {
     }
 }
 
-/**
- * A display mode as "3840x2160 @ 60 Hz" (D-07), or "3840x2160" when the
- * refresh rate is unknown.
- *
- * @param {*} width  Horizontal pixel count.
- * @param {*} height  Vertical pixel count.
- * @param {*} hz  Refresh rate in hertz.
- * @returns {string}  '' unless width and height are positive integers.
- */
+/** '' unless width and height are positive integers; an unknown refresh rate is left out. */
 export function formatMode(width, height, hz) {
     if (!Number.isInteger(width) || width <= 0
         || !Number.isInteger(height) || height <= 0)
@@ -365,8 +310,6 @@ export function formatMode(width, height, hz) {
         : _('%dx%d').format(width, height);
 }
 
-// The mode named by the `<prefix>_width_px`, `<prefix>_height_px` and
-// `<prefix>_refresh_hz` facts, or '' when the size is unknown.
 function modeFact(facts, prefix) {
     return formatMode(numberFact(facts, `${prefix}_width_px`),
         numberFact(facts, `${prefix}_height_px`),
@@ -374,28 +317,8 @@ function modeFact(facts, prefix) {
 }
 
 /**
- * The popover's "Display" row of a monitor, from the daemon's `display`
- * verdict (DSP-01, DSP-03, D-07, D-08). The sentence is built from the code
- * and its facts, never from the daemon's summary. All four known codes are
- * info or notice, so the caller renders them neutrally, never amber.
- *
- * - `fine`: the monitor runs at its top mode.
- * - `below_monitor_maximum`: the live mode has a smaller picture than the
- *   monitor's top mode, or a lower refresh rate at a picture at least as large.
- * - `adapter_limit`: the same shortfall, capped by an adapter; culprit
- *   `adapter` names it, any other culprit stays neutral.
- * - both below-top codes, at a picture at least as large as the top mode's:
- *   one neutral sentence, whatever the culprit.
- * - both below-top codes: the detail names the DisplayPort lane count from
- *   the `dp_lanes` fact.
- * - `unknown_mode`: one of the two modes is unknown. The daemon sends the
- *   live facts only when it is the top mode.
- * - any other code: the daemon summary verbatim, the plain-text fallback
- *   this file allows for codes it does not know (DSP-04).
- *
- * @param {?object} verdict  The `display` verdict, plain JS.
- * @returns {?{value: ?string, detail: ?string}}  null when there is no
- *   verdict; `value` is null only for an unknown code without a summary.
+ * Built from code and facts, with the daemon's summary only for unknown codes. All known codes
+ * are neutral, never amber.
  */
 export function displayVerdictText(verdict) {
     if (verdict === null || typeof verdict !== 'object') return null;
@@ -414,12 +337,10 @@ export function displayVerdictText(verdict) {
             value = _('Running below the top mode the monitor supports');
         } else if (facts.live_width_px * facts.live_height_px
             >= facts.max_width_px * facts.max_height_px) {
-            // Only the refresh rate falls short here; "below" a picture that
-            // is no larger would be false.
-            // Translators: the first %s is the display's current mode, the
-            // second its native one, which has a higher refresh rate but no
-            // larger picture, e.g. "Running at 3840x2160 @ 60 Hz; the
-            // monitor's native picture runs at up to 3440x1440 @ 100 Hz".
+            // Translators: the first %s is the display's current mode, the second its native one,
+            // with a higher refresh rate but no larger picture (so never say "below"), e.g.
+            // "Running at 3840x2160 @ 60 Hz; the monitor's native picture runs at up to 3440x1440 @
+            // 100 Hz".
             value = _("Running at %s; the monitor's native picture runs at up to %s")
                 .format(live, top);
         } else if (verdict.code === 'below_monitor_maximum') {
@@ -461,36 +382,14 @@ export function displayVerdictText(verdict) {
     return {value, detail};
 }
 
-// A rate fact formatted for prose ("10 Gb/s"), or '' when unknown.
 function rateFact(facts, key) {
     const mbps = numberFact(facts, key);
     return mbps === null ? '' : formatRate(mbps);
 }
 
 /**
- * The popover's data-link row, for every code of the `data_link` family
- * (TB-03, D-13). The sentence is built from the code and its facts, never
- * from the daemon's summary; a missing or unreadable rate selects the
- * shorter sentence. No code of the family is a warning (design spec 7.2),
- * so the caller renders the row neutrally.
- *
- * - `cable_limit`: key "Cable data limit", the Phase 5 wording, unchanged.
- * - every other code: key "Data link".
- *   - `host_limit`, `device_limit`, `hub_limit`: who caps the rate, with
- *     `host_max_mbps`, `device_max_mbps` or `hub_max_mbps`. The hub is not
- *     named: the signature takes no headline resolver.
- *   - `degraded`: the companion-missing finding when `companion_missing` is
- *     true, else the active rate below every ceiling.
- *   - `unknown_cable`: no e-marker read, with the active rate.
- *   - `cable_contradicts_active`: running faster than the cable claims.
- *   - `blocked_by_security`: an unauthorized Thunderbolt device.
- *   - `host_to_host`: a Thunderbolt peer link, with rate and lanes.
- *   - any other code: the daemon summary verbatim as plain text, or no row
- *     when it is empty.
- *
- * @param {?object} verdict  The `data_link` verdict, plain JS.
- * @returns {?{key: string, value: string}}  null when there is no verdict,
- *   or for an unknown code without a summary.
+ * Built from code and facts; a missing rate picks the shorter sentence. No code is a warning.
+ * Unknown codes show the daemon's summary, or no row.
  */
 export function dataLinkRowText(verdict) {
     if (verdict === null || typeof verdict !== 'object') return null;
@@ -602,12 +501,8 @@ export function dataLinkRowText(verdict) {
 }
 
 /**
- * One cable trust flag as a reason phrase, or null for a flag this build
- * does not name (it is then omitted). Covers all nine codes of design spec
- * table 4.30; `unknown` is unmappable and returns null.
- *
- * @param {string} code  Trust flag token.
- * @returns {?string}
+ * Covers all nine codes of design spec table 4.30; others, `unknown` included, give null and
+ * are omitted.
  */
 export function trustFlagText(code) {
     switch (code) {
@@ -636,18 +531,8 @@ export function trustFlagText(code) {
 }
 
 /**
- * The cable trust state as a sentence (TB-03, D-13), from `trust.state`.
- *
- * `proven` says the rating was confirmed by the negotiated link, never that
- * power was delivered (CHG-04). `unknown`, an empty or a missing state
- * gives null (no sentence); a token this build does not know is shown
- * verbatim (DSP-04).
- *
- * `epr_contradiction` is a `cable_trust` verdict code, never a state
- * (orchestrator ruling 6): cableTrustVerdictText() reads it.
- *
- * @param {*} state  `trust.state` token.
- * @returns {?string}
+ * `proven` means the link confirmed the rating, never that power was delivered. An unknown
+ * token shows verbatim; `epr_contradiction` is a verdict code, not a state.
  */
 export function trustStateText(state) {
     switch (state) {
@@ -670,14 +555,8 @@ export function trustStateText(state) {
 }
 
 /**
- * The sentence for a `cable_trust` verdict that the trust state does not
- * cover: `epr_contradiction`, a cable claiming Extended Power Range while
- * reporting a 20 V maximum (TB-03, orchestrator ruling 6). The volts come
- * from the `cable_max_vbus_mv` fact.
- *
- * @param {?object} verdict  The `cable_trust` verdict, plain JS.
- * @returns {?string}  null for no verdict or any other code (the state row
- *   covers those).
+ * `epr_contradiction`: a cable claiming Extended Power Range with a 20 V maximum. Other codes
+ * are covered by the state row.
  */
 export function cableTrustVerdictText(verdict) {
     if (verdict === null || typeof verdict !== 'object') return null;
@@ -692,21 +571,8 @@ export function cableTrustVerdictText(verdict) {
 }
 
 /**
- * The dedicated over-current row of an expanded entry (FLT-02, review
- * WR-01), or null. A `fault`/`over_current` verdict of severity `warning`
- * makes the collapsed row amber and counts as an issue, so the panel names
- * it in an amber row near the top, like every other warning family.
- *
- * The value is the entry's `kernel.over_current_count` when that is a
- * positive integer (so the row can carry its source caption), else the
- * verdict's `over_current_count` fact; with neither, a fixed sentence. Never
- * the daemon's summary or detail (the rule for a known code).
- *
- * @param {object|undefined} verdict  The entry's `fault` verdict (verdictOf).
- * @param {*} kernelCount  The entry's `kernel.over_current_count`, as read.
- * @returns {?{key: string, value: string, captionKeys: ?string[]}}  The
- *   row's label and value, and the keys its source caption comes from (null
- *   when the value is not the kernel key's).
+ * The count comes from the kernel key (so it can carry a caption), else the verdict's fact,
+ * else a fixed sentence; never the daemon's summary.
  */
 export function faultRowText(verdict, kernelCount) {
     if (verdict?.code !== 'over_current' || verdict.severity !== 'warning')
@@ -731,15 +597,7 @@ export function faultRowText(verdict, kernelCount) {
     };
 }
 
-/**
- * The title and body of a warning-verdict notification.
- *
- * @param {string} family  Verdict family token.
- * @param {object} verdict  Plain JS verdict.
- * @param {{headline: string, portNumber: ?number,
- *   headlineOf: function(string): ?string}} context  From dbus-client.js.
- * @returns {{title: string, body: string}}  Plain text.
- */
+/** Title and body are plain text. */
 export function verdictNotificationText(family, verdict, context) {
     const headline = daemonText(context?.headline) ?? '';
     const portNumber = typeof context?.portNumber === 'number' ? context.portNumber : null;
@@ -771,11 +629,7 @@ export function verdictNotificationText(family, verdict, context) {
         };
     }
 
-    // A hub port over-current fault (FLT-01, D-02). The body comes from the
-    // over_current_count fact; without a usable count it is a fixed sentence,
-    // never the daemon's summary (the rule for a known code, above). It names
-    // no cause and gives no remedy: the daemon cannot tell which device on
-    // the port drew the current.
+    // No cause or remedy: the daemon cannot tell which device on the port drew the current.
     if (family === 'fault' && verdict?.code === 'over_current') {
         // Translators: the finding in a notification title about a hub port.
         const finding = _('Over-current fault');

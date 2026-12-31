@@ -28,10 +28,8 @@ import {CALM_BATTERY_CODES, nonPdPowerMode, trustedPower} from './charging-polic
 import {isDataRateIgnored} from './rate-ignores.js';
 import {verdictOf} from './wire-unpack.js';
 
-// A finite, non-negative number from the wire, else null: an absent key, a
-// non-number, NaN, an infinity or a negative value is unknown, as in
-// verdict-text.js numberFact. Every power figure and port number arrives in
-// an a{sv}, so the daemon picks the type and a d variant can carry NaN.
+// Unknown unless finite and non-negative: the daemon picks the a{sv} type, and a double can carry
+// NaN.
 function num(value) {
     return typeof value === 'number' && Number.isFinite(value) && value >= 0
         ? value : null;
@@ -55,7 +53,6 @@ function nullsLast(a, b, dir) {
     return dir * (a - b);
 }
 
-// The charging verdict's code, or null when it is absent or not a string.
 function chargingCode(device) {
     const code = verdictOf(device, 'charging')?.code;
     return typeof code === 'string' ? code : null;
@@ -83,9 +80,8 @@ function rankPowerPort(device) {
         device,
         direction,
         watts: mw === null ? null : mw / 1000,
-        // The sink requests less than its PD contract allows (for example a
-        // battery charge limit): the wattage is a self-imposed ceiling, worth
-        // flagging as "up to". Both figures must be known.
+        // The sink requests less than its PD contract (e.g. a charge limit), so the wattage shows
+        // as "up to".
         sinkLimited: direction === 'sink'
             && requested !== null && contract !== null && contract > requested,
         portNumber: num(device.sections?.typec?.port_number),
@@ -94,45 +90,14 @@ function rankPowerPort(device) {
 }
 
 /**
- * The tile's Tier 0 / battery / Tier 1 decision, first match wins.
- *
- *   - `{tier: 'on_battery', device}`: some device carries a charging warning
- *     with code `on_battery_with_charger`, wherever it sits in the list (the
- *     first such device wins). No wattage: the laptop is discharging, and a
- *     requested figure is never presented as charging power (CHG-04).
- *   - `{tier: 'charging_issue', code, watts}`: otherwise, the first device
- *     (list order) with a charging warning. `code` is the verdict's code string or null;
- *     `watts` is the larger present value of power.requested_mw and
- *     power.sourcing_mw in W, read through trustedPower, else null.
- *   - `{tier: 'slow_link', device}`: no charging warning, and some device
- *     carries a data_rate verdict of severity warning. A notice or info
- *     data_rate verdict, and a hub_power over_budget notice, never qualify.
- *     Nor does an entry the user ignores (marker set by DeviceStore.tileText,
- *     src/rate-ignores.js isDataRateIgnored).
- *   - `{tier: 'battery', code, device}`: no warning above, and some
- *     typec_port carries a charging verdict whose code is in
- *     CALM_BATTERY_CODES; the lowest typec.port_number wins (absent last).
- *     Severity stays the daemon's: a warning was already caught above.
- *   - `{tier: 'power', direction, watts, sinkLimited, nonPdMode, device}`:
- *     the best typec_port with status charging or sourcing, ranked by watts
- *     descending (null last), then typec.port_number ascending (absent
- *     last). `direction` is 'sink', 'source' or null for any other role;
- *     `watts` is read through trustedPower; `nonPdMode` is the port's
- *     non-PD typec.power_op_mode token (nonPdPowerMode) or null.
- *   - null: none of the above.
- *
- * Tier 0 uses list order (`find`), as the tile always has, except that the
- * on-battery warning outranks every other charging warning.
- *
- * @param {object[]} devices  Unpacked store entries.
- * @returns {?object}
+ * First match wins: on battery despite a charger, charging warning, data_rate warning (not for
+ * ignored devices), calm battery, best active port. A null `watts` is unknown.
  */
 export function deriveChargingTier(devices) {
     const list = Array.isArray(devices) ? devices : [];
 
-    // The on-battery warning is searched across the whole list first: an
-    // earlier port's cable_limit must not turn a discharging laptop into
-    // "Charging / 27 W — limited" (RESEARCH Pitfall 2).
+    // Searched across the whole list first, so an earlier port's cable_limit cannot turn a
+    // discharging laptop into "Charging — limited".
     const onBattery = list.find(d => hasWarning(d, 'charging')
         && chargingCode(d) === 'on_battery_with_charger');
     if (onBattery)
@@ -150,9 +115,7 @@ export function deriveChargingTier(devices) {
     if (slow)
         return {tier: 'slow_link', device: slow};
 
-    // A calm battery state (CHG-02) outranks the wattage: a paused or full
-    // battery requesting 7 W of a 140 W contract is not "charging at up to
-    // 7 W".
+    // A paused or full battery requesting 7 W of a 140 W contract is not "charging at up to 7 W".
     const calm = list
         .filter(d => d?.category === 'typec_port' && CALM_BATTERY_CODES.has(chargingCode(d)))
         .sort((a, b) => nullsLast(num(a.sections?.typec?.port_number),
@@ -160,7 +123,6 @@ export function deriveChargingTier(devices) {
     if (calm.length > 0)
         return {tier: 'battery', code: chargingCode(calm[0]), device: calm[0]};
 
-    // Category and status tokens (design spec tables 4.1, 4.2).
     const ports = list.filter(d => d?.category === 'typec_port'
         && (d.status === 'charging' || d.status === 'sourcing'));
     if (ports.length === 0)

@@ -22,23 +22,11 @@ import {formatWatts} from './device-store.js';
 import {formatRate} from './link-verdict.js';
 import {formatTypedValue} from './property-policy.js';
 
-// The label map is built lazily on first labelForKey() call. Module-load-time
-// gettext evaluation throws "gettext can only be called from extensions"
-// because GJS's #lookupExtension() walks the call stack and finds no
-// Extension scope until enable() has executed. By the time popover.js
-// reaches buildDeviceRow(), the Extension instance is live and gettext
-// resolves correctly.
+// Built on first use: gettext at module load throws "gettext can only be called from extensions".
 let _labelTable = null;
 
-// Key → label thunk. The thunks defer every gettext call to first use (see
-// the note above). tests/property-policy.test.js compares the keys with
-// KNOWN_KEYS in src/property-policy.js: a key labeled here but missing there
-// would be tech-gated by accident.
-//
-// Each msgid is the v2.11.0 one for the same fact, so translators see no
-// churn from the re-key. That test parses each entry's quoted key followed by
-// an arrow thunk with `[a-z0-9_.]+`, so keep every entry in that pair shape
-// (and keep that shape out of comments).
+// Keys must match KNOWN_KEYS in src/property-policy.js, or they are tech-gated. A test parses each
+// entry as a quoted key followed by an arrow thunk: keep that shape, and keep it out of comments.
 const LABEL_SPECS = [
     ['identity.serial',          () => _('Serial')],
     ['identity.mount',           () => _('Mount')],
@@ -68,9 +56,7 @@ const LABEL_SPECS = [
     ['power.charger_max_mw',     () => _('Charger max')],
     ['power.declared_max_ma',    () => _('Max bus power')],
     ['power.source',             () => _('Powered by')],
-    // The composite PD contract row's label: power.contract_mv and
-    // power.requested_ma make up one row (Plan 05-06), so only one carries
-    // the label.
+    // power.contract_mv and power.requested_ma form one row, so only one key has the label.
     ['power.contract_mv',        () => _('PD contract')],
 
     // Translators: USB SuperSpeed generation, e.g. "Gen 2x1". The only
@@ -86,11 +72,7 @@ const LABEL_SPECS = [
     // device. The values are kernel identifiers and are NOT translated.
     ['kernel.quirks',            () => _('Kernel workaround')],
 
-    // The battery block on a Type-C port (Phase 6, CHG-01). The summary
-    // row composes capacity, status and name, so only one key carries its
-    // label, as power.contract_mv carries the composite PD row's.
-    // Translators: the laptop battery's summary row, e.g. "80%, charging
-    // (BAT0)".
+    // Translators: the laptop battery's summary row, e.g. "80%, charging (BAT0)".
     ['battery.capacity_pct',     () => _('Battery')],
     // Translators: the battery charge window set in firmware, e.g. "starts
     // at 75%, stops at 80%".
@@ -104,7 +86,6 @@ const LABEL_SPECS = [
     // Translators: whether the laptop's mains adapter is connected.
     ['battery.ac_online',        () => _('AC power')],
 
-    // Phase 7 keys (KIND-01, D-04, D-07, D-11).
     // Translators: a network adapter's interface name, e.g. "enp0s20f0u1".
     ['network.ifname',           () => _('Interface')],
     // Translators: the fastest link rate the network adapter supports.
@@ -147,37 +128,19 @@ function buildLabelTable() {
     return new Map(LABEL_SPECS.map(([key, label]) => [key, label()]));
 }
 
-/**
- * Resolve a `section.key` to a translated display label.
- *
- * Unknown keys fall through to the raw key string — intentional
- * forward-compat behavior: the daemon may add keys in any release, and
- * USBee renders them legibly (if a little technically) in the technical
- * tier until a string-table update lands.
- *
- * @param {string} key  A Devices6 `section.key` string.
- * @returns {string}    The translated label, or `key` verbatim on miss.
- */
+/** Unknown keys show raw: the daemon may add keys in any release. */
 export function labelForKey(key) {
     if (_labelTable === null)
         _labelTable = buildLabelTable();
     return _labelTable.get(key) ?? key;
 }
 
-// Source token → caption, built lazily on first sourceCaption() call for the
-// same reason as the label table. Validation (which tokens count, the
-// Features gate, the D-07 exclusions) lives in src/property-policy.js
-// `sourceTokenOf`; only the wording lives here.
+// Built lazily, as the label table is.
 let _sourceTable = null;
 
 /**
- * The small caption shown after a detail value, naming where the value came
- * from (SRC-01, D-06). Display-only: never used for the tile, a notification
- * or sorting (D-07).
- *
- * @param {*} token  A token from src/property-policy.js `sourceTokenOf`.
- * @returns {?string}  The translated caption, or null for a non-string or
- *                     unknown token (SRC-02).
+ * Display only: the source caption never drives the tile, a notification or sorting. Null for
+ * an unknown token.
  */
 export function sourceCaption(token) {
     if (_sourceTable === null) {
@@ -209,8 +172,7 @@ export function sourceCaption(token) {
     return typeof token === 'string' ? _sourceTable.get(token) ?? null : null;
 }
 
-// Number-valued keys whose unit is implicit in the key name. USBee owns
-// user-facing presentation — the unit is appended here, not by the daemon.
+// Units implied by the key name are appended here, not by the daemon.
 const UNIT_BY_KEY = new Map([
     ['power.declared_max_ma', 'mA'],
 ]);
@@ -233,13 +195,8 @@ const RATE_KEYS = new Set([
     'link.tx_lane_speed_mbps',
 ]);
 
-// Token-valued keys: every token comes from the design spec table named in
-// the comment. Unknown tokens fall through verbatim — the interface's
-// standing enum-extensibility convention means new tokens (including
-// `unknown` and `reserved`) may appear without an interface bump.
-//
-// Deliberately NOT mapped: `kernel.quirks`. Those are kernel identifiers —
-// translate the label, never the value.
+// Unknown tokens show verbatim, as the daemon may add them without an interface bump.
+// `kernel.quirks` is deliberately unmapped: kernel identifiers.
 let _valueTable = null;
 
 function valueTable() {
@@ -408,8 +365,8 @@ function valueTable() {
                 // the live mode was never read.
                 ['not_live',         _('not read from live hardware')],
             ])],
-            // Design spec table 4.37. D-11: the word is "class", never a
-            // marketing generation name. `unknown` stays unmapped.
+            // Design spec table 4.37. Say "class", never a marketing generation name; `unknown`
+            // stays unmapped.
             ['link.tb_class', new Map([
                 // Translators: original Thunderbolt and Thunderbolt 2 routers.
                 ['legacy',     _('legacy class')],
@@ -422,20 +379,15 @@ function valueTable() {
     return _valueTable;
 }
 
-// Boolean keys whose `true` should read as prose, not a bare boolean. Lazy
-// for the same gettext reason as the label map. A `false` never reaches
-// this table from the popover: every USB entry carries link.bos_suppressed,
-// so the property loop skips the row unless it is `true`
-// (property-policy.js TRUE_ONLY_KEYS / shouldRenderPropertyValue).
+// Booleans whose `true` reads as prose. Lazy because of gettext.
 let _flagValueTable = null;
 
 function flagValueTable() {
     if (_flagValueTable === null) {
         _flagValueTable = new Map([
-            // Translators: Row value for usb_bos_suppressed=true. The kernel
-            // deliberately never reads this device's capability descriptor,
-            // so what it can do is UNKNOWN — this must never be read as
-            // "the device is slow" (BOS spec §5.2).
+            // Translators: Row value for usb_bos_suppressed=true. The kernel deliberately never
+            // reads this device's capability descriptor, so what it can do is unknown; never word
+            // it as "the device is slow".
             ['link.bos_suppressed',
                 _('unknown — the kernel skips this device\'s capability descriptor')],
         ]);
@@ -443,20 +395,7 @@ function flagValueTable() {
     return _flagValueTable;
 }
 
-/**
- * Format a typed section value for display. Always returns a string, for
- * every value type a section can carry (RESEARCH Pitfall 4), in this order:
- *
- *   1. boolean `true` with flag prose
- *   2. a string through the key's token table (unknown tokens verbatim)
- *   3. an array of strings, each element through the token table, joined
- *   4. a number for a milliwatt key (formatWatts) or Mbit/s key (formatRate)
- *   5. otherwise formatTypedValue, with the key's unit for numbers
- *
- * @param {string} key  A Devices6 `section.key` string.
- * @param {*} value     The typed value from the section.
- * @returns {string}
- */
+/** Always returns a string, whatever type the section carries; unknown tokens show verbatim. */
 export function formatValueForKey(key, value) {
     if (value === true) {
         const prose = flagValueTable().get(key);

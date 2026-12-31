@@ -48,28 +48,18 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
-// systemd's user manager. On the SESSION bus — `systemd --user` owns
-// org.freedesktop.systemd1 there, exactly as the system manager owns it on
-// the system bus. No privilege escalation, no polkit prompt, no subprocess.
+// systemd's user manager, on the SESSION bus: no privilege escalation, polkit prompt or subprocess.
 export const SYSTEMD_BUS_NAME = 'org.freedesktop.systemd1';
 export const SYSTEMD_OBJECT_PATH = '/org/freedesktop/systemd1';
 export const SYSTEMD_MANAGER_IFACE = 'org.freedesktop.systemd1.Manager';
 
-// The unit and the binary usbeehive installs. Both names are fixed by
-// usbeehive (SERVICE_FILE_NAME / the `usbeehived` bin target); neither is
-// user-supplied, so neither is ever interpolated from outside this file.
+// Both names are fixed by usbeehive, never user-supplied.
 export const USBEEHIVE_UNIT = 'usbeehived.service';
 export const USBEEHIVE_BINARY = 'usbeehived';
 
 /**
- * How far the daemon got towards being runnable.
- *
- *   NOT_INSTALLED   — no unit file anywhere AND no `usbeehived` on PATH.
- *                     The user needs the whole chain (INSTALL_CMD).
- *   SERVICE_MISSING — `usbeehived` is on PATH but no unit file exists.
- *                     `cargo install` happened; `--install-service` did not.
- *                     The user needs SETUP_CMD, not another cargo install.
- *   INSTALLED       — a unit file exists. Starting it is a button press.
+ * SERVICE_MISSING: `cargo install` happened but `--install-service` did not, so the fix is
+ * SETUP_CMD.
  */
 export const InstallState = Object.freeze({
     NOT_INSTALLED:   'not-installed',
@@ -78,17 +68,8 @@ export const InstallState = Object.freeze({
 });
 
 /**
- * systemd's user-unit search path, in systemd's own lookup order, filtered
- * to the persistent directories a `usbeehived.service` could plausibly live
- * in. `systemd.unit(5)` §"User Unit Search Path" is the reference.
- *
- * The first entry is the one whose absence caused this whole task: it is
- * where `usbeehived --install-service` writes, and it outranks every other
- * entry. tests/service-probe.test.js pins both facts.
- *
- * Transient/generated paths ($XDG_RUNTIME_DIR/systemd/user, /run/systemd/user)
- * are deliberately absent — nothing writes a usbeehived unit there, and
- * refreshInstallStateAsync() covers any exotic location anyway.
+ * User-unit directories in systemd's lookup order (systemd.unit(5)); the first is where
+ * `usbeehived --install-service` writes. Runtime paths are left to the async query.
  */
 export const UNIT_SEARCH_PATHS = [
     `${GLib.get_user_config_dir()}/systemd/user/${USBEEHIVE_UNIT}`,
@@ -100,32 +81,19 @@ export const UNIT_SEARCH_PATHS = [
     `/usr/lib/systemd/user/${USBEEHIVE_UNIT}`,
 ];
 
-// The popover is rebuilt on user click, so sub-second freshness is
-// pointless — but a user who just ran `usbeehived --install-service` in a
-// terminal should see the state flip without restarting gnome-shell. 30 s
-// splits that difference, and is inherited unchanged from the boolean probe
-// this module replaces.
+// Short enough that a fresh `--install-service` shows without restarting gnome-shell.
 const PROBE_CACHE_TTL_US = 30 * GLib.USEC_PER_SEC;
 
 let _cachedState = null;
 let _cachedAt = 0;
 
-// systemd reported the unit. It can know one that stat() cannot find, so the
-// answer has to outlive the cache. Only a yes is remembered: a remembered no
-// would hide a unit file the user has just installed.
+// systemd can know a unit stat() cannot find, so a yes outlives the cache. A no is not remembered:
+// it would hide a freshly installed unit.
 let _systemdSawUnit = false;
 
 /**
- * Map the two raw facts onto an InstallState. Pure — no I/O, no cache — so
- * the truth table is directly unit-testable under bare gjs.
- *
- * A unit file wins over a missing binary: if the unit exists, `StartUnit`
- * is the right next move and systemd will report the missing ExecStart far
- * more precisely than we could.
- *
- * @param {boolean} hasUnit    A usbeehived.service unit file was found.
- * @param {boolean} hasBinary  `usbeehived` resolves on PATH.
- * @returns {string} one of InstallState.
+ * A unit file wins over a missing binary: systemd reports a missing ExecStart more precisely
+ * than we could.
  */
 export function classifyInstall(hasUnit, hasBinary) {
     if (hasUnit) return InstallState.INSTALLED;
@@ -134,13 +102,8 @@ export function classifyInstall(hasUnit, hasBinary) {
 }
 
 /**
- * Does a usbeehived.service unit file exist in any search path?
- *
- * Synchronous local stat() over a small fixed list. Explicitly permitted
- * under D-15, which prohibits synchronous D-Bus and network calls on the
- * Shell's main loop — not local file probes.
- *
- * @returns {boolean}
+ * A synchronous stat() is fine here: only sync D-Bus and network calls must stay off the
+ * Shell's main loop.
  */
 function unitFileExists() {
     for (const path of UNIT_SEARCH_PATHS) {
@@ -150,13 +113,7 @@ function unitFileExists() {
     return false;
 }
 
-/**
- * The install state, computed synchronously and cached for
- * PROBE_CACHE_TTL_US microseconds. A unit counts as installed when systemd
- * has reported it (refreshInstallStateAsync) or when stat() finds its file.
- *
- * @returns {string} one of InstallState.
- */
+/** Cached; installed when systemd has reported the unit or stat() finds its file. */
 export function probeInstallState() {
     const now = GLib.get_monotonic_time();
     if (_cachedState !== null && (now - _cachedAt) < PROBE_CACHE_TTL_US)
@@ -172,9 +129,8 @@ export function probeInstallState() {
 }
 
 /**
- * Drop the cached probe result and what systemd last said. Call after an action that could have
- * changed the answer — notably a successful StartUnit, or the daemon
- * appearing on / vanishing from the bus.
+ * Call after anything that may change the answer, such as a successful StartUnit or the daemon
+ * appearing or vanishing.
  */
 export function invalidateInstallCache() {
     _cachedState = null;
@@ -182,19 +138,7 @@ export function invalidateInstallCache() {
     _systemdSawUnit = false;
 }
 
-/**
- * The remote D-Bus error name carried by a thrown GError, or null when the
- * throw was not a remote D-Bus error at all.
- *
- * `Gio.DBusError` is an enum, not a class, so `e instanceof Gio.DBusError`
- * throws rather than returning false — the guard has to be on GLib.Error.
- * Everything else here is defensive: a non-D-Bus GError makes
- * is_remote_error() return false, and any surprise is swallowed into null
- * so an error-classification helper can never itself raise.
- *
- * @param {*} e  Whatever the failing call threw.
- * @returns {string|null}
- */
+/** `Gio.DBusError` is an enum, so `instanceof` on it throws; guard on GLib.Error. Never throws. */
 function remoteErrorName(e) {
     try {
         if (!(e instanceof GLib.Error)) return null;
@@ -206,15 +150,8 @@ function remoteErrorName(e) {
 }
 
 /**
- * Ask systemd whether it knows a usbeehived.service unit file.
- *
- * GetUnitFileState raises org.freedesktop.DBus.Error.FileNotFound when no
- * unit file exists — that is the negative answer, not an error to log. Any
- * other failure (no systemd user manager at all, e.g. an exotic session)
- * means systemd could not be asked.
- *
- * @param {(hasUnit: boolean|null) => void} onAnswer  Called exactly once;
- *   null when systemd could not be asked.
+ * FileNotFound is the negative answer, not an error to log. `onAnswer` gets null when systemd
+ * could not be asked.
  */
 function queryUnitFile(onAnswer) {
     Gio.DBus.session.call(
@@ -240,25 +177,8 @@ function queryUnitFile(onAnswer) {
 }
 
 /**
- * Ask systemd whether it knows a usbeehived.service unit file, and correct
- * the cache with the answer. A yes also holds for the probes after the cache
- * has expired, until systemd says no or invalidateInstallCache() runs.
- *
- * This is the authoritative version of unitFileExists(): systemd resolves
- * its own search path, including drop-ins, `systemctl --user link`ed units
- * and any directory this file does not enumerate. It is async because
- * D-15 forbids blocking the Shell's main loop on D-Bus; the corrected value
- * is picked up by the NEXT probeInstallState() caller, which for the
- * popover means the next time the user opens it.
- *
- * When systemd could not be asked, the cache stays untouched: the local
- * stat() answer is then the best available and is not worse for having asked.
- *
- * @param {(state: string) => void} [onSettled]  Called with the resulting
- *   InstallState once the answer is in. Omitted callers just want the cache
- *   warmed.
- * @param {Function} [query]  Asks systemd, shaped like queryUnitFile. Exists
- *   for tests only; real callers pass nothing.
+ * Authoritative (drop-ins, linked units) but async, so the next probeInstallState() sees it. If
+ * systemd cannot be asked, the stat() answer stands. `query` is for tests.
  */
 export function refreshInstallStateAsync(onSettled = null, query = queryUnitFile) {
     query(hasUnit => {
@@ -277,20 +197,8 @@ export function refreshInstallStateAsync(onSettled = null, query = queryUnitFile
 }
 
 /**
- * Ask an object which generation of the usbeehive interface it serves: the
- * highest N of any org.usbeehive.Devices<N> in its introspection XML. Called
- * when Version is unreadable, to tell a daemon that has moved past this build
- * from one that is too old or is something else.
- *
- * Asynchronous (D-15). A regular expression is enough for one interface name,
- * and only the integer leaves this function: whoever owns the bus name wrote
- * the XML, so none of its text may reach the UI.
- *
- * @param {Gio.DBusConnection} conn
- * @param {string} busName
- * @param {string} objectPath
- * @param {(generation: number|null) => void} onDone  Called exactly once;
- *   null when the call failed or the XML names no such interface.
+ * Tells a daemon newer than this build from one too old. Only the integer leaves: the bus owner
+ * wrote the XML, so none of its text may reach the UI.
  */
 export function queryInterfaceGeneration(conn, busName, objectPath, onDone) {
     conn.call(
@@ -313,25 +221,8 @@ export function queryInterfaceGeneration(conn, busName, objectPath, onDone) {
 }
 
 /**
- * One async method call on systemd's user manager — the single transport
- * both start paths below go through, and the one seam the tests replace.
- *
- * It exists as a seam because CI has no systemd user manager: the call
- * SEQUENCE of enableAndStartDaemonUnit (enable, maybe reload, start) is the
- * part worth testing, and it is tested against a fake with this exact
- * signature rather than against a bus that is not there.
- *
- * Always the SESSION bus and always async (D-15: never block the Shell's
- * main loop on D-Bus). queryUnitFile() deliberately does not use
- * this: it needs the raw GError to recognise FileNotFound, and this hands
- * back only the stripped message.
- *
- * @param {string} method              Manager method name.
- * @param {GLib.Variant|null} params   Packed arguments, or null for none.
- * @param {string} replyType           Expected reply signature, e.g. '(o)'.
- * @param {(error: string|null, reply: Array|null) => void} onReply  Called
- *   exactly once: with a human-readable error message and null, or with
- *   null and the deep-unpacked reply tuple.
+ * The call path to systemd's user manager that the tests replace, as CI has none.
+ * queryUnitFile() does not use it: it needs the raw GError.
  */
 function callManager(method, params, replyType, onReply) {
     Gio.DBus.session.call(
@@ -349,14 +240,8 @@ function callManager(method, params, replyType, onReply) {
             try {
                 reply = bus.call_finish(res);
             } catch (e) {
-                // Two failures dominate and both are worth showing verbatim:
-                //   org.freedesktop.systemd1.NoSuchUnit — no unit installed
-                //   org.freedesktop.DBus.Error.ServiceUnknown — no user manager
-                //
-                // strip_remote_error() rewrites the message in place, turning
-                // "GDBus.Error:org.freedesktop.systemd1.NoSuchUnit: Unit
-                // usbeehived.service not found." into "Unit usbeehived.service
-                // not found." — the half a user can act on.
+                // strip_remote_error() rewrites the message in place, leaving the half a user can
+                // act on.
                 try {
                     if (e instanceof GLib.Error)
                         Gio.DBusError.strip_remote_error(e);
@@ -370,16 +255,8 @@ function callManager(method, params, replyType, onReply) {
         });
 }
 
-/**
- * Ask systemd to start usbeehived.service. The one place the StartUnit
- * arguments live, shared by both start paths.
- *
- * @param {Function} call     A callManager-shaped transport.
- * @param {(error: string|null, reply: Array|null) => void} onReply
- */
 function requestStart(call, onReply) {
-    // 'replace' is systemd's ordinary mode: replace any conflicting queued
-    // job rather than failing. Matches `systemctl --user start`.
+    // 'replace' swaps out a conflicting queued job, as `systemctl --user start` does.
     call('StartUnit',
         new GLib.Variant('(ss)', [USBEEHIVE_UNIT, 'replace']),
         '(o)',
@@ -387,28 +264,9 @@ function requestStart(call, onReply) {
 }
 
 /**
- * Start usbeehived.service through systemd's user manager, for this session
- * only — nothing is persisted.
- *
- * A plain async D-Bus method call — deliberately NOT `Gio.Subprocess`
- * running `systemctl --user start`. EGO reviewers treat subprocess spawning
- * from an extension as a red flag; a session-bus method call to a service
- * the user's own session already runs is not one. D-18 / EGO PACK-05
- * forbid USBee *installing* software; they do not forbid asking the user's
- * own service manager to start a unit the user installed and asked for.
- *
- * StartUnit returns as soon as systemd has ENQUEUED the job, so a
- * successful callback means "systemd accepted it", not "the daemon is
- * serving". Callers must confirm the daemon actually reached the bus —
- * src/empty-state.js does that with a watchdog, because "systemd started it
- * and it immediately exited" is precisely the failure a naive button hides.
- *
- * @param {(error: string|null) => void} onDone  Called with null on success
- *   or a human-readable failure message (untranslated — the caller wraps
- *   it, this module has no gettext). prefs.js depends on this string|null
- *   contract.
- * @param {Function} [call]  The transport. Exists for tests only; real
- *   callers pass nothing.
+ * A D-Bus call, not a subprocess, which EGO reviewers flag. Success only means systemd queued
+ * the job, so callers must confirm the daemon reached the bus. prefs.js relies on `onDone`
+ * getting null or a message.
  */
 export function startDaemonUnit(onDone, call = callManager) {
     requestStart(call, error => {
@@ -421,21 +279,7 @@ export function startDaemonUnit(onDone, call = callManager) {
     });
 }
 
-/**
- * Which step of enableAndStartDaemonUnit failed — what the caller needs to
- * tell the user, since a failure after the enable means something
- * persistent already changed.
- *
- *   ENABLE         — systemd refused to enable the unit (masked, conflicting
- *                    symlink, no user manager). Nothing changed.
- *   NOT_ENABLEABLE — the unit has no [Install] section, so there is nothing
- *                    "at login" could hook into. Nothing changed and nothing
- *                    was started; "Start once" is the way to run it.
- *   RELOAD         — the unit IS now enabled at login, but systemd refused
- *                    to reload, so it was not started.
- *   START          — the unit IS now enabled at login, but systemd refused
- *                    to start it.
- */
+/** A failure at RELOAD or START leaves the unit enabled at login, which the user must be told. */
 export const EnableStep = Object.freeze({
     ENABLE:         'enable',
     NOT_ENABLEABLE: 'not-enableable',
@@ -444,34 +288,9 @@ export const EnableStep = Object.freeze({
 });
 
 /**
- * Enable usbeehived.service at login, then start it — the D-Bus equivalent
- * of `systemctl --user enable --now usbeehived`.
- *
- * Same no-subprocess rationale as startDaemonUnit: every step is an async
- * method call to the user's own service manager on the session bus, never
- * a forked `systemctl`. Enabling writes symlinks into the user's own
- * systemd configuration through that same manager — reversible with a
- * disable, and not installing software, so D-18 / EGO PACK-05 are
- * unaffected.
- *
- * The chain, stopping at the first failure:
- *   1. EnableUnitFiles([unit], runtime=false, force=false). Not runtime, so
- *      the enable survives a reboot; not forced, so a conflicting symlink is
- *      reported rather than overwritten.
- *   2. If systemd reports no install info and no changes, the unit has no
- *      [Install] section. A button that promises "at login" must not quietly
- *      degrade to "start once", so this stops with NOT_ENABLEABLE.
- *   3. Reload, only if the enable changed files — systemd asks clients to
- *      reload after changing unit files, and an already-enabled unit changes
- *      nothing.
- *   4. StartUnit, exactly as startDaemonUnit does. The same watchdog caveat
- *      applies to a success.
- *
- * @param {(failure: {step: string, message: string}|null) => void} onDone
- *   Called exactly once: null on success, or the failed EnableStep with the
- *   untranslated systemd message (empty for NOT_ENABLEABLE).
- * @param {Function} [call]  The transport. Exists for tests only; real
- *   callers pass nothing.
+ * `enable --now` over D-Bus. Neither runtime (survives reboot) nor forced (a conflicting
+ * symlink is reported). No [Install] section stops it: "at login" must not degrade to "start
+ * once".
  */
 export function enableAndStartDaemonUnit(onDone, call = callManager) {
     const start = () => {

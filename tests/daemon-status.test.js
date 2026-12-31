@@ -634,8 +634,6 @@ print('# the Start button borrows the shell theme button classes');
     check('stylesheet.css keeps neither retired white overlay',
         !code.includes('rgba(255, 255, 255, 0.12)') &&
         !code.includes('rgba(255, 255, 255, 0.2)'));
-    check('stylesheet.css records which theme rule owns the button now',
-        css.includes('.button.default'));
 
     // The two surrounding rules are USBee's own layout and must survive the
     // colour deletion untouched.

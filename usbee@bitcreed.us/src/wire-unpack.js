@@ -18,15 +18,6 @@
 // instances it receives, so it needs no gi:// module and loads under bare
 // gjs, where tests/wire-unpack.test.js drives it with real GLib.Variants.
 
-/**
- * Map an object of boxed values to plain JS values. Each value whose
- * `recursiveUnpack` is a function is unpacked once; any other value is kept
- * as it is.
- *
- * @param {?object} obj  An `a{sv}` as deepUnpack() leaves it.
- * @returns {object}  A new plain object; `{}` for a null, undefined or
- *   non-object argument.
- */
 export function unpackDict(obj) {
     const out = {};
     if (obj === null || typeof obj !== 'object')
@@ -40,15 +31,7 @@ export function unpackDict(obj) {
     return out;
 }
 
-/**
- * Turn one `(ssssssa{sv})` entry from ListDevices or GetDevice into a plain
- * store entry. Reads tuple positions 0-6 only and parses no strings.
- *
- * @param {Array} tuple  [id, category, status, headline, subtitle, icon,
- *   sections] as deepUnpack() leaves it.
- * @returns {{id: string, category: string, status: string, headline: string,
- *   subtitle: string, icon: string, sections: object}}
- */
+/** Reads tuple positions 0-6 only and parses no strings. */
 export function unpackDeviceEntry(tuple) {
     const [id, category, status, headline, subtitle, icon, sections] = tuple;
     return {
@@ -62,14 +45,6 @@ export function unpackDeviceEntry(tuple) {
     };
 }
 
-/**
- * The verdict of one family on a device, if the daemon published one.
- *
- * @param {?object} device  An unpacked store entry.
- * @param {string} family  A verdict family token, like 'data_rate'.
- * @returns {object|undefined}  The matching element of
- *   `device.sections.verdicts`, else undefined.
- */
 export function verdictOf(device, family) {
     const verdicts = device?.sections?.verdicts;
     if (!Array.isArray(verdicts))
@@ -78,16 +53,7 @@ export function verdictOf(device, family) {
         && v.family === family);
 }
 
-/**
- * Normalize the daemon's `Features` property (`as`, const per daemon
- * lifetime) into the set of feature names optional surfaces are gated on.
- * Absent or unreadable Features means "no optional surface": any non-array
- * value gives an empty set, never an error.
- *
- * @param {*} raw  The property value as read: an array of strings when the
- *   daemon published it, else anything (null, undefined, a wrong type).
- * @returns {Set<string>}  A new Set of every non-empty string element.
- */
+/** Absent or unreadable Features means no optional UI: any non-array gives an empty set. */
 export function featureSet(raw) {
     const out = new Set();
     if (!Array.isArray(raw))
@@ -99,17 +65,7 @@ export function featureSet(raw) {
     return out;
 }
 
-/**
- * Whether any verdict on the device carries the severity token 'warning'.
- * 'notice', 'info', an unknown token and a missing severity all read false.
- *
- * @param {?object} device  An unpacked store entry.
- * @param {?string} [skipFamily]  When a non-empty string, verdicts of this
- *   family are not considered. device-store.js hasIssue passes 'data_rate'
- *   for a device the user ignores (quick task 261209-l9k); anything else
- *   skips nothing.
- * @returns {boolean}
- */
+/** `skipFamily` leaves one verdict family out, such as an ignored device's data_rate. */
 export function hasWarningVerdict(device, skipFamily = null) {
     const verdicts = device?.sections?.verdicts;
     if (!Array.isArray(verdicts))
@@ -119,16 +75,7 @@ export function hasWarningVerdict(device, skipFamily = null) {
         && v.severity === 'warning' && (skip === null || v.family !== skip));
 }
 
-/**
- * Flatten the dictionary sections of a device into dotted key / value
- * pairs, in insertion order. The `verdicts` and `sources` sections are left
- * out (consumer spec section 8, last paragraph), as is any section whose
- * value is not a plain object (an array or a scalar), and any undefined
- * value.
- *
- * @param {?object} sections  An unpacked `sections` object.
- * @returns {Array<[string, *]>}  Pairs like ['identity.vendor', 'Logitech'].
- */
+/** Leaves out `verdicts`, `sources` and any section that is not a plain object. */
 export function flattenSections(sections) {
     const pairs = [];
     if (sections === null || typeof sections !== 'object')

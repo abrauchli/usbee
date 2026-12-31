@@ -37,7 +37,6 @@
 import {token} from './charging-policy.js';
 import {deriveTopologyInfo, MAX_TREE_WALK} from './link-verdict.js';
 
-// Features token per flag. kindFlags() reads exactly these names.
 const FEATURE_NAMES = new Map([
     ['network', 'network'],
     ['verdictNetwork', 'verdict:network'],
@@ -48,19 +47,17 @@ const FEATURE_NAMES = new Map([
     ['thunderbolt', 'thunderbolt'],
     ['verdictDataLink', 'verdict:data_link'],
     ['verdictCableTrust', 'verdict:cable_trust'],
-    // Phase 8 (FLT-01): the hub port over-current fault.
     ['verdictFault', 'verdict:fault'],
 ]);
 
-// Entry category -> the flag it needs. `usb_device`, `hub`, `typec_port`
-// and any category this build does not know are never gated here.
+// Categories not listed, unknown ones included, are never gated.
 const CATEGORY_FLAG = new Map([
     ['display', 'display'],
     ['thunderbolt_device', 'thunderbolt'],
     ['thunderbolt_peer', 'thunderbolt'],
 ]);
 
-// Verdict family -> the flag it needs. Other families are never gated here.
+// Families not listed are never gated.
 const FAMILY_FLAG = new Map([
     ['network', 'verdictNetwork'],
     ['display', 'verdictDisplay'],
@@ -69,18 +66,15 @@ const FAMILY_FLAG = new Map([
     ['fault', 'verdictFault'],
 ]);
 
-// Keys of the `network` section that need `ethtool`.
 const ETHTOOL_NETWORK_KEYS = ['adapter_max_mbps'];
 
-// Keys of the `display` section that need `drm`. `live_mode_status` is kept:
-// without `drm` the daemon reports `feature_disabled`, which reads neutrally.
+// `live_mode_status` stays without `drm`: the daemon reports `feature_disabled`, which reads
+// neutrally.
 const DRM_DISPLAY_KEYS = ['live_width_px', 'live_height_px', 'live_refresh_hz'];
 
-// Network verdict codes that need `ethtool` (the adapter maximum is an
-// ethtool reading).
+// The adapter maximum is an ethtool reading.
 const ETHTOOL_NETWORK_CODES = ['below_adapter_maximum'];
 
-// A plain (non-array) object, else false.
 function isDict(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -106,18 +100,6 @@ function positive(value) {
         ? value : null;
 }
 
-/**
- * The Features flags the new entry kinds and verdict families are gated on
- * (D-01).
- *
- * @param {function(string): boolean} hasFeature  Usually
- *   `name => store.hasFeature(name)`.
- * @returns {{network: boolean, verdictNetwork: boolean, ethtool: boolean,
- *   display: boolean, drm: boolean, verdictDisplay: boolean,
- *   thunderbolt: boolean, verdictDataLink: boolean,
- *   verdictCableTrust: boolean, verdictFault: boolean}}  Each exactly `hasFeature(name) === true`;
- *   all false for a non-function argument.
- */
 export function kindFlags(hasFeature) {
     const flags = {};
     for (const [flag, name] of FEATURE_NAMES) {
@@ -143,7 +125,6 @@ function withoutKeys(dict, keys) {
     return copy;
 }
 
-// Whether the gate keeps this verdict.
 function keepVerdict(verdict, flags) {
     if (!isDict(verdict)) return true;
     const flag = FAMILY_FLAG.get(verdict.family);
@@ -154,8 +135,7 @@ function keepVerdict(verdict, flags) {
     return true;
 }
 
-// Returned by gateEntry() for an entry the gate drops. A sentinel rather
-// than null, so a null element of a malformed list is kept as is.
+// A sentinel rather than null, so a null element of a malformed list is kept as is.
 const DROPPED = Symbol('dropped');
 
 // One entry through the gate: DROPPED, the same object when nothing
@@ -207,26 +187,8 @@ function gateEntry(entry, flags) {
 }
 
 /**
- * The store entries as the running daemon's Features allow them (KIND-01,
- * D-01, D-02).
- *
- * - Category `display` needs `display`; `thunderbolt_device` and
- *   `thunderbolt_peer` need `thunderbolt`. Such entries are dropped.
- * - The `network` section needs `network`; `network.adapter_max_mbps` needs
- *   `ethtool`; the `display.live_*` size and refresh keys need `drm`
- *   (`display.live_mode_status` is kept).
- * - Verdict families `network`, `display`, `data_link`, `cable_trust` and
- *   `fault` need `verdict:network`, `verdict:display`, `verdict:data_link`,
- *   `verdict:cable_trust` and `verdict:fault`; the network code `below_adapter_maximum` also
- *   needs `ethtool`. An entry left with no verdict loses the key.
- *
- * Copy-on-write: an unchanged entry is returned as the same object, a
- * changed one as a shallow copy; the input is never mutated. Never throws:
- * a non-object entry is kept as is.
- *
- * @param {*} devices  The store's device list.
- * @param {*} flags  kindFlags() result; anything else gates everything.
- * @returns {object[]}  A new array; [] for a non-array list.
+ * The entries as the daemon's Features allow them. Copy-on-write: unchanged entries are the
+ * same object, the input is never mutated, and a non-object entry is kept.
  */
 export function gateEntries(devices, flags) {
     if (!Array.isArray(devices)) return [];
@@ -240,80 +202,28 @@ export function gateEntries(devices, flags) {
     return out;
 }
 
-// Categories the list shows that are not USB devices: a monitor (which may
-// sit on the laptop's own HDMI port) and a Thunderbolt router or peer (the
-// USB devices behind a dock are entries of their own).
+// Listed but not USB devices: a monitor may sit on the laptop's own HDMI port, and devices behind a
+// dock are entries of their own.
 const NON_USB_CATEGORIES = new Set(['display', 'thunderbolt_device', 'thunderbolt_peer']);
 
-/**
- * Whether an entry counts toward a "USB devices" number: the tile's "N
- * devices" under the USB title (WR-05), and whether the popover header may
- * say "USB devices" rather than "devices" (D-09). Monitors and
- * Thunderbolt routers are listed but are not USB devices. Every other
- * category counts, as before Phase 7, including one this build does not
- * know; a non-object never counts.
- *
- * @param {*} entry  A store entry.
- * @returns {boolean}
- */
+/** Counts toward "N USB devices" in the tile and popover header; unknown categories count. */
 export function countsAsUsbDevice(entry) {
     return isDict(entry) && !NON_USB_CATEGORIES.has(entry.category);
 }
 
-/**
- * Whether the gate keeps one entry, for a reader that holds a single entry
- * rather than the list: the notifier's device-change toasts (D-02, WR-03).
- * Same tables as gateEntries(), so a toast never names an entry the popover
- * hides. A non-object entry is kept, as in gateEntries().
- *
- * @param {*} entry  A store entry.
- * @param {*} flags  kindFlags() result; anything else gates everything.
- * @returns {boolean}
- */
+/** The single-entry form of gateEntries(), so a toast never names an entry the popover hides. */
 export function entryAllowed(entry, flags) {
     return gateEntry(entry, isDict(flags) ? flags : {}) !== DROPPED;
 }
 
-/**
- * Whether the gate keeps one verdict, for the notifier's verdict toasts
- * (D-02, WR-03). Same rules as gateEntries(): a gated family needs its
- * `verdict:*` Feature, and the network code `below_adapter_maximum` also
- * needs `ethtool`. Families this module does not gate are always kept.
- *
- * @param {*} family  The verdict family.
- * @param {*} code  The verdict code, or undefined.
- * @param {*} flags  kindFlags() result; anything else gates everything.
- * @returns {boolean}
- */
+/** Same rules as gateEntries(), for verdict toasts. */
 export function verdictAllowed(family, code, flags) {
     return keepVerdict({family, code}, isDict(flags) ? flags : {});
 }
 
 /**
- * The parts of a USB network adapter's Ethernet row (NET-01, D-04, D-06).
- *
- * Every field is null when its key is absent or invalid:
- * - `ifname`: a non-empty string (`network.ifname`)
- * - `speedMbps`: a finite number above 0 (`network.speed_mbps`, absent
- *   without carrier)
- * - `duplex`, `operstate`: tokens (`network.duplex`, `network.operstate`),
- *   non-empty and not `unknown`; unrecognized tokens are kept verbatim
- * - `carrier`: a boolean (`network.carrier`, absent when the interface is
- *   down)
- * - `rxErrors`, `txErrors`: non-negative integers
- *   (`network.rx_errors_count`, `network.tx_errors_count`)
- *
- * `linkDown` is true when `carrier` is false or the operstate is known and
- * not `up`, else false.
- *
- * Never throws.
- *
- * @param {*} device  A gated store entry.
- * @param {*} flags  kindFlags() result.
- * @returns {?{ifname: ?string, speedMbps: ?number, duplex: ?string,
- *   carrier: ?boolean, operstate: ?string, linkDown: boolean,
- *   rxErrors: ?number, txErrors: ?number}}  null without the `network` flag,
- *   without a `network` section, or when every field but `linkDown` is null.
+ * Null without the `network` flag or section, or when nothing is known. `linkDown`: no carrier,
+ * or a known operstate other than `up`. Never throws.
  */
 export function networkRowParts(device, flags) {
     if (!isDict(flags) || flags.network !== true) return null;
@@ -339,48 +249,15 @@ export function networkRowParts(device, flags) {
     return {...fields, linkDown};
 }
 
-/**
- * A refresh rate as the number part of "60 Hz" (D-07): at most two
- * decimals, trailing zeros and a trailing dot dropped, so 60 reads "60",
- * 59.951 reads "59.95" and 99.98 reads "99.98". A number, not prose, so no
- * gettext here; the caller adds the unit.
- *
- * @param {*} hz  Refresh rate in hertz (type d on the wire).
- * @returns {?string}  null unless a finite number above 0.
- */
+/** At most two decimals, trailing zeros dropped (59.951 -> "59.95"); the caller adds "Hz". */
 export function formatRefresh(hz) {
     if (positive(hz) === null) return null;
     return hz.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
 }
 
 /**
- * The parts of a monitor's rows (DSP-01, DSP-04, D-06, D-07).
- *
- * Every field is null when its key is absent or invalid:
- * - `connector`, `pnpId`: non-empty strings (`display.connector`, e.g.
- *   "DP-1"; `display.pnp_id`, e.g. "SAM")
- * - `connectorType`, `liveModeStatus`: tokens (`display.connector_type`,
- *   `display.live_mode_status`), non-empty and not `unknown`; an
- *   unrecognized token is kept verbatim (DSP-04)
- * - `maxWidth`, `maxHeight`, `liveWidth`, `liveHeight`: positive integer
- *   pixel counts (`display.max_width_px` and so on)
- * - `maxRefreshHz`, `liveRefreshHz`: finite numbers above 0
- *   (`display.max_refresh_hz`, `display.live_refresh_hz`)
- *
- * The three live values need the `drm` flag. The gate already strips them
- * without it; this is the second line of defense against a hand-built
- * entry. `liveModeStatus` is kept either way (without `drm` the daemon
- * sends `feature_disabled`, which reads neutrally, D-01).
- *
- * Never throws.
- *
- * @param {*} device  A gated store entry.
- * @param {*} flags  kindFlags() result.
- * @returns {?{connector: ?string, connectorType: ?string, pnpId: ?string,
- *   maxWidth: ?number, maxHeight: ?number, maxRefreshHz: ?number,
- *   liveModeStatus: ?string, liveWidth: ?number, liveHeight: ?number,
- *   liveRefreshHz: ?number}}  null without the `display` flag or without a
- *   `display` section.
+ * Null without the `display` flag or section. The live values need `drm`; the gate strips them
+ * too, this is a second defense. Never throws.
  */
 export function displayRowParts(device, flags) {
     if (!isDict(flags) || flags.display !== true) return null;
@@ -403,29 +280,11 @@ export function displayRowParts(device, flags) {
     };
 }
 
-// The categories a Thunderbolt row belongs to.
 const THUNDERBOLT_CATEGORIES = ['thunderbolt_device', 'thunderbolt_peer'];
 
 /**
- * The parts of a Thunderbolt router's or peer's row (TB-01, D-11).
- *
- * Every field is null when its key is absent or invalid:
- * - `generation`: a positive integer (`link.tb_generation`). The daemon
- *   omits the kernel's 0 and never sends one for a peer (RESEARCH Pitfall
- *   6), so "Generation 0" can never render.
- * - `tbClass`: a token (`link.tb_class`), not `unknown`; an unrecognized
- *   class is kept verbatim
- * - `hostMaxMbps`: a finite number above 0 (`link.host_max_mbps`, only on
- *   the router attached to a Type-C port)
- * - `xdomain`: a boolean (`link.xdomain`, true for a host-to-host peer)
- *
- * Never throws.
- *
- * @param {*} device  A gated store entry.
- * @param {*} flags  kindFlags() result.
- * @returns {?{generation: ?number, tbClass: ?string, hostMaxMbps: ?number,
- *   xdomain: ?boolean}}  null without the `thunderbolt` flag, for any other
- *   category, or without a `link` section.
+ * `generation` is never 0 (the daemon omits the kernel's 0); `hostMaxMbps` only on the router
+ * attached to a Type-C port. Never throws.
  */
 export function thunderboltRowParts(device, flags) {
     if (!isDict(flags) || flags.thunderbolt !== true) return null;
@@ -442,15 +301,11 @@ export function thunderboltRowParts(device, flags) {
     };
 }
 
-// --- Grouping under a port or dock (DSP-02, TB-02) ---------------------------
-
-// The `topology` section of an entry, when it is a dictionary, else null.
 function topologyOf(entry) {
     const topology = isDict(entry) ? entry.sections?.topology : undefined;
     return isDict(topology) ? topology : null;
 }
 
-// Look an id up in the store's id map, tolerating a missing map.
 function lookup(byId, id) {
     return byId !== null && typeof byId?.get === 'function'
         ? byId.get(id) : undefined;
@@ -487,35 +342,10 @@ function thunderboltAnchor(device, byId) {
 }
 
 /**
- * The id of the entry this one is listed under, or null (DSP-02, TB-02,
- * D-10, D-12).
- *
- * `topology.via` points a different way per category (usbeehive 0.13.0,
- * RESEARCH F2), so the rule is per category:
- * - `typec_port`: null. A port's `via` names the Thunderbolt router BEHIND
- *   it (downstream), so a port is only ever an anchor, never a member.
- * - `display`: its own `topology.via` (the Type-C port it runs over) when
- *   the store holds that id, else null. No anchor is guessed (D-10).
- * - `thunderbolt_device`, `thunderbolt_peer`: these carry no `via`. Walk
- *   `topology.parent_id` up to the chain top; the anchor is the Type-C port
- *   whose `topology.via` names that top, else the top itself, else null when
- *   the entry is its own top. A cycle, a chain longer than MAX_TREE_WALK or a
- *   parent the store does not hold give null.
- * - `usb_device`, `hub`: the `topology.via` of the entry or its USB tree top
- *   (deriveTopologyInfo). A dock with its own xHCI puts that on its tree top
- *   (consumer spec section 7); usbeehive 0.13.0 publishes it on no USB
- *   entry. A via naming a stored Thunderbolt router resolves to that
- *   router's own anchor (its port), falling back to the router; any other
- *   stored via is the anchor; a via the store does not hold gives null.
- *   Plain USB trees are not regrouped through `typec_port_id` (RESEARCH A2).
- * - Any other category: null.
- *
- * Ids are opaque keys: nothing here parses one, and no bus number is read.
- * Never throws.
- *
- * @param {*} device  A gated store entry.
- * @param {?Map<string, object>} byId  The gated entries by id.
- * @returns {?string}
+ * The id this entry is listed under, or null. `topology.via` points a different way per
+ * category: a port's is downstream, so a port is never a member; Thunderbolt entries have none
+ * and walk parent_id to the chain top. No anchor is guessed, ids are never parsed, never
+ * throws.
  */
 export function anchorOf(device, byId) {
     if (!isDict(device)) return null;
@@ -545,30 +375,9 @@ export function anchorOf(device, byId) {
 }
 
 /**
- * The list order with each port or dock group kept together (DSP-02, TB-02,
- * D-12).
- *
- * Each entry's anchorOf() counts only when it names another entry in
- * `devices`: an anchor a filter hid leaves its members ungrouped, at their
- * own position. An anchor that is itself a member is followed to its root,
- * so there is one indent level; that walk is bounded by MAX_TREE_WALK and a
- * visited set, and a cycle drops the membership.
- *
- * Roots are the entries that are not members, in input order. A group has
- * an issue when `isIssue` holds for its root or any member; groups with an
- * issue come first, and the sort is stable, so the issue-first rule (UI-03)
- * now applies per group. Each root is followed by its members in input
- * order.
- *
- * The result holds every input entry exactly once (a permutation). Never
- * throws for a malformed list: entries without a string id are roots.
- *
- * @param {*} devices  The filtered, gated list.
- * @param {?Map<string, object>} byId  The gated entries by id (the whole
- *   store, so a hidden entry still resolves a chain).
- * @param {function(object): boolean} isIssue  Usually hasIssue.
- * @returns {{devices: object[], anchors: Map<string, string>}}  `anchors`
- *   maps each member id to its root id.
+ * Keeps each port or dock group together, one indent level deep; an anchor a filter hid leaves
+ * its members ungrouped. Groups with an issue in any row come first (stable sort). Returns a
+ * permutation of the input.
  */
 export function groupOrder(devices, byId, isIssue) {
     if (!Array.isArray(devices)) return {devices: [], anchors: new Map()};
@@ -580,7 +389,6 @@ export function groupOrder(devices, byId, isIssue) {
         if (id !== null) present.add(id);
     }
 
-    // Direct anchors that name another listed entry.
     const direct = new Map();
     for (const d of devices) {
         const id = idOf(d);
@@ -590,7 +398,6 @@ export function groupOrder(devices, byId, isIssue) {
             direct.set(id, anchor);
     }
 
-    // Follow each anchor to its root.
     const anchors = new Map();
     for (const [id, first] of direct) {
         const visited = new Set([id]);
@@ -653,21 +460,8 @@ export function groupOrder(devices, byId, isIssue) {
 }
 
 /**
- * Where the popover's in-place refresh inserts a newly visible row (WR-02).
- *
- * The refresh never re-sorts surviving rows, so their order can differ from
- * groupOrder()'s. A new member therefore goes right after its root's group
- * (the root row and the members already listed under it), not at its index
- * in groupOrder()'s list, where it could land under an unrelated row. Any
- * other new row goes at `index`, stepped past member rows so it never
- * splits a group. A member whose root is not among `ids` falls back to the
- * same rule.
- *
- * @param {string[]} ids  The row ids as they are listed now.
- * @param {string} id  The new row's id.
- * @param {number} index  Its index in groupOrder()'s list.
- * @param {Map<string, string>} anchors  groupOrder().anchors.
- * @returns {number}  An index from 0 to ids.length.
+ * The refresh never re-sorts rows, so a new member goes right after its root's group rather
+ * than at groupOrder()'s index, and any other row never splits a group.
  */
 export function groupInsertIndex(ids, id, index, anchors) {
     const list = Array.isArray(ids) ? ids : [];
@@ -687,14 +481,8 @@ export function groupInsertIndex(ids, id, index, anchors) {
 }
 
 /**
- * Whether every member row directly follows its group: its root row, or a
- * member listed under the same root (WR-02). An indented row claims the
- * row group above it as its parent, so a member anywhere else is a false
- * statement and the popover rebuilds the list instead.
- *
- * @param {string[]} ids  The row ids as they are listed.
- * @param {Map<string, string>} anchors  groupOrder().anchors.
- * @returns {boolean}
+ * An indented row claims the group above as its parent; if a member sits elsewhere the popover
+ * rebuilds the list.
  */
 export function groupsContiguous(ids, anchors) {
     if (!Array.isArray(ids)) return true;

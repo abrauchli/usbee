@@ -39,19 +39,8 @@
 // Rationale in .planning/quick/260905-b0s-bos-trim-consumer-ui/.
 
 /**
- * Keys with no user meaning at any tier. Never rendered; reachable only
- * through the daemon's SnapshotJson for bug reports.
- *
- *   identity.container_id    — a bare UUID; identifies nothing to a human
- *   link.capable_rx_lanes    — the generation token already encodes x1 / x2
- *   link.capable_tx_lanes    — ditto
- *   topology.peer_port_id    — an opaque kernel object name
- *   topology.peer_port_state — kernel port state; its reader is gone and the
- *                              key stays unread and hidden (spec section 8)
- *   topology.parent_id       — an entry id, opaque to the user (planner
- *                              choice, Plan 05-03)
- *   topology.hub_depth_raw   — the raw depth; the external depth renders as
- *                              a caption instead (planner choice, Plan 05-03)
+ * Never rendered at any tier: opaque ids, facts another row already says, and keys nothing
+ * reads.
  */
 export const HIDDEN_KEYS = new Set([
     'identity.container_id',
@@ -63,18 +52,10 @@ export const HIDDEN_KEYS = new Set([
     'topology.hub_depth_raw',
 ]);
 
-/**
- * Keys consumed by a dedicated UI surface, filtered out of the generic
- * property loop unconditionally so they never double-render beside their
- * own widget.
- */
+/** Rendered by a dedicated widget, so the generic loop skips them. */
 export const DEDICATED_KEYS = new Set([
-    // The former positional fields of the previous interface's tuple (spec
-    // section 8, second table). The device header, the Link row and the
-    // "Powering" row (sourcing_mw) already show them, so the generic loop must
-    // skip them or they print twice. requested_mw, contract_mw and role are
-    // read by the tile only (tile-policy.js); the contract row below states
-    // the contract as volts and amps.
+    // Shown by the header, Link and "Powering" rows; requested_mw, contract_mw and role are read by
+    // the tile only.
     'identity.vendor',
     'identity.product',
     'identity.vendor_id',
@@ -90,33 +71,24 @@ export const DEDICATED_KEYS = new Set([
     'power.contract_mw',
     'power.role',
     'power.pdos',
-    // The one composite PD contract row, built from two keys (spec row for
-    // the old pd_contract prose).
     'power.contract_mv',
     'power.requested_ma',
-    // Trust row: the flag list and the overall state.
     'trust.flags',
     'trust.state',
-    // Transport pill strip (active alt modes and USB4 only).
     'typec.dp_active',
     'typec.tb_active',
     'typec.usb4_active',
-    // Link row capability text (formatRate over the number).
     'link.capable_speed_mbps',
-    // Hub occupancy and bus-power rows.
     'topology.hub_ports_total',
     'topology.hub_ports_used',
     'topology.hub_power_budget_ma',
     'topology.hub_power_committed_ma',
-    // Alt-mode row — the alt-mode list is the row's label, not a row of its own.
+    // The alt-mode list is the alt-mode row's label, not a row of its own.
     'typec.billboard_altmodes',
-    // Captions under the device row (Plan 05-06).
     'topology.via',
     'topology.hub_depth_external',
-    // Battery block (Phase 6, CHG-01): rendered only by the popover's
-    // battery rows, gated on Features. Without these the keys are unknown,
-    // hence technical, and would print raw beside the block, or raw with
-    // the feature off (RESEARCH Pitfall 3).
+    // Battery block keys: unlisted keys count as technical and would print raw, even with the
+    // feature off.
     'battery.name',
     'battery.status',
     'battery.capacity_pct',
@@ -125,14 +97,9 @@ export const DEDICATED_KEYS = new Set([
     'battery.charge_behaviour',
     'battery.charge_type',
     'battery.ac_online',
-    // UCSI trust flag (CHG-04, CHG-05): read only by charging-policy.js
-    // trustedPower, never rendered as a row. Unknown keys otherwise print
-    // raw under technical details (RESEARCH Pitfall 3).
+    // Read only by trustedPower; listed so it never prints raw.
     'power.contract_trusted',
-    // Network, display and Thunderbolt blocks (Phase 7, KIND-01, D-04,
-    // D-07, D-11): rendered only by the popover's network, display and
-    // Thunderbolt blocks, gated on Features. Without these the keys are
-    // unknown, hence technical, and would print raw.
+    // Network, display and Thunderbolt block keys, listed so they never print raw.
     'network.speed_mbps',
     'network.duplex',
     'network.carrier',
@@ -153,10 +120,7 @@ export const DEDICATED_KEYS = new Set([
     'link.tb_class',
 ]);
 
-/**
- * Curated advanced keys: known, labelled, but too technical for the
- * default panel. Rendered when `show-technical-details` is on.
- */
+/** Known and labeled, but shown only with `show-technical-details`. */
 export const GATED_KEYS = new Set([
     'identity.serial',
     'identity.drivers',
@@ -176,10 +140,6 @@ export const GATED_KEYS = new Set([
     'topology.connect_type',
     'power.source',
     'kernel.quirks',
-    // Phase 7 (KIND-01, D-04, D-11): the adapter's interface name and
-    // maximum, the EDID version, the Thunderbolt route and depth, the lane
-    // details and the DisplayPort pin assignment. "Detail tier" in D-04 and
-    // D-11 reads as this technical tier.
     'network.ifname',
     'network.adapter_max_mbps',
     'display.edid_version',
@@ -195,22 +155,10 @@ export const GATED_KEYS = new Set([
 ]);
 
 /**
- * Every key this build knows. A key here that is neither HIDDEN, DEDICATED
- * nor GATED renders in the default panel.
- *
- * tests/property-policy.test.js asserts this set and the label table in
- * src/label-table.js stay in step — a labelled key missing here would be
- * tech-gated by accident, and a renderable key here without a label would
- * render its raw section.key as the row title.
- *
- * Keys the spec drops or deletes (the cable e-marker flag and data limit,
- * whose facts become charging and data-link verdict rows; the redundant
- * degraded-link flag; the capability label, derivable from
- * link.capable_speed_mbps; the USB 2 and USB 3 transport flags, derivable
- * from link.speed_mbps) appear in no set.
+ * A key here in none of HIDDEN, DEDICATED or GATED renders by default. Must stay in step with
+ * label-table.js (tests/property-policy.test.js).
  */
 export const KNOWN_KEYS = new Set([
-    // Default tier — glanceable facts.
     'identity.mount',
     'cable.speed',
     'cable.max_power_mw',
@@ -218,53 +166,29 @@ export const KNOWN_KEYS = new Set([
     'topology.usb_device_id',
     'power.charger_max_mw',
     'power.declared_max_ma',
-    // Phase 7: the data-link ceilings and the DisplayPort lane count
-    // (RESEARCH F3, F4; in no set before, so they printed raw).
     'link.host_max_mbps',
     'link.cable_max_mbps',
     'typec.dp_lanes',
-    // Phase 8 (FLT-02): hub port over-current events since connect. A zero
-    // count drops to the technical tier, see ZERO_IS_TECH_KEYS.
     'kernel.over_current_count',
     ...GATED_KEYS,
     ...DEDICATED_KEYS,
     ...HIDDEN_KEYS,
 ]);
 
-/**
- * Which tier a `section.key` belongs to.
- *
- * @param {string} key  A Devices6 `section.key` string.
- * @returns {'hidden'|'dedicated'|'tech'|'default'}
- */
 export function propertyTier(key) {
     if (HIDDEN_KEYS.has(key)) return 'hidden';
     if (DEDICATED_KEYS.has(key)) return 'dedicated';
     if (GATED_KEYS.has(key)) return 'tech';
-    // The reversal: an unrecognised key is technical by default.
     if (!KNOWN_KEYS.has(key)) return 'tech';
     return 'default';
 }
 
 /**
- * Default-tier count keys whose 0 is the normal state. The daemon publishes
- * `kernel.over_current_count` with value 0 on every USB device whose hub
- * port has a readable counter, which is essentially every USB device
- * (Phase 8 RESEARCH F4). A zero row therefore belongs with the technical
- * details and a non-zero count in the default panel. An absent key gives no
- * pair and so no row at all.
+ * The daemon publishes a zero over-current count for nearly every USB device, so only a
+ * non-zero one belongs in the default panel.
  */
 export const ZERO_IS_TECH_KEYS = new Set(['kernel.over_current_count']);
 
-/**
- * Which tier a (`section.key`, value) pair belongs to: propertyTier(key),
- * except 'tech' for a default-tier key in ZERO_IS_TECH_KEYS whose value is
- * exactly 0 (FLT-02, D-03a). Every other key keeps its key-only tier.
- *
- * @param {string} key  A Devices6 `section.key` string.
- * @param {*} value     The unpacked value.
- * @returns {'hidden'|'dedicated'|'tech'|'default'}
- */
 export function propertyTierFor(key, value) {
     const tier = propertyTier(key);
     if (tier === 'default' && ZERO_IS_TECH_KEYS.has(key) && value === 0)
@@ -272,13 +196,6 @@ export function propertyTierFor(key, value) {
     return tier;
 }
 
-/**
- * Should the generic property loop render a bare row for this key?
- *
- * @param {string} key        A Devices6 `section.key` string.
- * @param {boolean} showTech  Live read of the show-technical-details setting.
- * @returns {boolean}
- */
 export function shouldRenderProperty(key, showTech) {
     const tier = propertyTier(key);
     if (tier === 'hidden' || tier === 'dedicated') return false;
@@ -287,34 +204,20 @@ export function shouldRenderProperty(key, showTech) {
 }
 
 /**
- * Boolean keys whose row renders only for `true`. Consumer spec section 8:
- * every USB entry carries `link.bos_suppressed`, so a `false` row would sit
- * on every device and read as "this device has no capability" — the exact
- * misreading BOS spec 5.2 warns about.
+ * Every USB entry carries `link.bos_suppressed`, and a `false` row would read as "no
+ * capability".
  */
 export const TRUE_ONLY_KEYS = new Set([
     'link.bos_suppressed',
 ]);
 
-/**
- * Should the generic property loop render a row for this key with this
- * value? Applied alongside shouldRenderProperty, which decides on the key
- * alone.
- *
- * @param {string} key  A Devices6 `section.key` string.
- * @param {*} value     The unpacked value.
- * @returns {boolean}
- */
 export function shouldRenderPropertyValue(key, value) {
     return !TRUE_ONLY_KEYS.has(key) || value === true;
 }
 
 /**
- * Every source token USBee can caption (SRC-01): the wire tokens of
- * usbeehive's `Source` enum, design spec section 4.21. The daemon marks that
- * enum non-exhaustive, so a later daemon may send a token missing here; it
- * renders no caption (SRC-02). The caption wording lives in
- * src/label-table.js `sourceCaption`.
+ * usbeehive's `Source` tokens (design spec section 4.21). The enum is non-exhaustive: an
+ * unlisted token renders no caption.
  */
 export const SOURCE_TOKENS = new Set([
     'emarker_claim',
@@ -326,36 +229,12 @@ export const SOURCE_TOKENS = new Set([
     'kernel',
 ]);
 
-// Sections whose keys never carry a caption, even if a later daemon labels
-// them (D-07): Type-C plumbing, topology, trust and verdicts are USBee's or
-// the kernel's structure, not a claimed or measured value.
+// Never captioned: structure from USBee or the kernel, not a claimed or measured value.
 const NO_CAPTION_SECTIONS = new Set(['typec', 'topology', 'trust', 'verdicts']);
 
 /**
- * The source token shared by the given key or keys of a device's `sources`
- * section, or null when no single known token applies (SRC-01, SRC-02).
- *
- * - `enabled` must be exactly true: the daemon's Features lists `sources`
- *   (D-05). Anything else gives null.
- * - `sources` must be a non-null, non-array object (the unpacked
- *   `device.sections.sources`); anything else gives null.
- * - `keys` is one `section.key` string or an array of them; any other value
- *   gives null.
- * - Non-string keys, and keys that are not own properties of `sources`, are
- *   skipped (prototype names such as `toString` never match).
- * - A key whose section is typec, topology, trust or verdicts gives null
- *   (D-07).
- * - A present key whose value is not a string in SOURCE_TOKENS gives null.
- * - Present keys that disagree give null (a composite row built from two
- *   provenances gets no caption, RESEARCH Pitfall 7), and no present key
- *   gives null.
- *
- * Never throws, never logs (SRC-02).
- *
- * @param {*} sources          The device's `sources` section.
- * @param {string|string[]} keys  The key or keys the row renders.
- * @param {*} enabled          The Features flag, ctx.sources.
- * @returns {?string}
+ * The one known token the present keys share, else null: a row built from two provenances gets
+ * no caption. Never throws or logs.
  */
 export function sourceTokenOf(sources, keys, enabled) {
     if (enabled !== true)
@@ -390,26 +269,8 @@ export function sourceTokenOf(sources, keys, enabled) {
 }
 
 /**
- * Turn any typed section value into a string, so nothing but a string ever
- * reaches `St.Label.text` (RESEARCH Pitfall 4). This is the type dispatch
- * behind label-table.js `formatValueForKey`; it lives here, import-free,
- * so bare-gjs CI can test it.
- *
- *   undefined, null          → ''
- *   string                   → itself
- *   number, bigint           → its decimal text, plus ` ${unit}` when a unit
- *                              is given and the number is finite
- *   boolean                  → 'true' / 'false'
- *   array of primitives      → elements joined with `separator`
- *   array of objects, object → JSON text (technical tier only in practice)
- *
- * Never throws: a value JSON cannot encode (a cycle, a BigInt inside an
- * object) falls back to a stringify that tolerates it, then to String().
- *
- * @param {*} value                 A value unpacked from a section.
- * @param {?string} [unit]          Unit suffix for numbers, e.g. 'mA'.
- * @param {string} [separator]      Joiner for arrays of primitives.
- * @returns {string}
+ * Keeps anything but a string from reaching `St.Label.text`. It lives in this import-free
+ * module so bare-gjs CI can test it. Never throws.
  */
 export function formatTypedValue(value, unit = null, separator = ', ') {
     if (value === undefined || value === null)

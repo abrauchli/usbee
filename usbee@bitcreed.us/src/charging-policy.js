@@ -26,14 +26,8 @@ function text(value) {
 }
 
 /**
- * A non-empty token other than `unknown`, else null. `unknown` says the
- * kernel could not tell, which is the same as not saying (design spec
- * 4.26-4.28); any other token, recognized or not, is kept verbatim. Shared
- * with verdict-text.js so the battery block and the charging row read the
- * same battery tokens the same way.
- *
- * @param {*} value  A value from the wire.
- * @returns {?string}
+ * `unknown` means the kernel could not tell, so it counts as absent; other tokens, recognized
+ * or not, are kept verbatim.
  */
 export function token(value) {
     const t = text(value);
@@ -46,16 +40,8 @@ function percent(value, min = 0) {
 }
 
 /**
- * The charge start and end thresholds under one rule, shared by the battery
- * block and verdict-text.js's charge_paused row so the two renderings of the
- * same facts agree. `endPct` is an integer 0 to 100; `startPct` is an integer
- * 1 to 100 (0 is thinkpad_acpi's firmware default, design spec row 1112) and
- * null when the end is known and the start is not below it. Each is null when
- * its value is absent or invalid.
- *
- * @param {*} start  `charge_start_threshold_pct` from the wire.
- * @param {*} end  `charge_end_threshold_pct` from the wire.
- * @returns {{startPct: ?number, endPct: ?number}}
+ * Shared by the battery block and the charge_paused row. A start of 0 is thinkpad_acpi's
+ * firmware default; a start not below the end is dropped.
  */
 export function chargeThresholds(start, end) {
     const endPct = percent(end);
@@ -66,35 +52,9 @@ export function chargeThresholds(start, end) {
 }
 
 /**
- * The parts of a Type-C port's battery block, when the block shows at all.
- *
- * The block shows only when the daemon lists `battery` in its Features
- * (store.hasFeature('battery'), passed in as `batteryFeature`), the entry is
- * a `typec_port` and it carries a `battery` section (design spec rows
- * 1108-1115; the daemon puts the section on every port, empty ones
- * included, while a system battery exists).
- *
- * Every field is null when its key is absent or invalid:
- * - `name`: a non-empty string (`battery.name`)
- * - `status`, `behaviour`, `chargeType`: tokens of tables 4.26, 4.27 and
- *   4.28 (`battery.status`, `battery.charge_behaviour`,
- *   `battery.charge_type`), non-empty and not `unknown`; unrecognized
- *   tokens are kept verbatim
- * - `capacityPct`, `endPct`: integers 0 to 100 (`battery.capacity_pct`,
- *   `battery.charge_end_threshold_pct`)
- * - `startPct`: an integer 1 to 100 (`battery.charge_start_threshold_pct`;
- *   0 is thinkpad_acpi's firmware default, design spec row 1112), and null
- *   when the end threshold is known and the start is not below it
- * - `acOnline`: a boolean (`battery.ac_online`)
- *
- * Never throws.
- *
- * @param {*} device  An unpacked store entry.
- * @param {*} batteryFeature  Exactly `true` when Features lists `battery`.
- * @returns {?{name: ?string, status: ?string, capacityPct: ?number,
- *   startPct: ?number, endPct: ?number, behaviour: ?string,
- *   chargeType: ?string, acOnline: ?boolean}}  null when the block does not
- *   show, including when every field is null.
+ * The battery block of a Type-C port, or null when it does not show. The daemon puts a
+ * `battery` section on every port, empty ones included, while a system battery exists. Never
+ * throws.
  */
 export function batteryRowParts(device, batteryFeature) {
     if (batteryFeature !== true) return null;
@@ -121,16 +81,8 @@ export function batteryRowParts(device, batteryFeature) {
 }
 
 /**
- * The ids of the entries whose battery figures go stale while the popover
- * is closed: the `typec_port` entries carrying a `battery` section, and only
- * while Features lists `battery`. Design spec 8.1: a change of facts alone
- * (a capacity tick) fires nothing; a client that wants current facts calls
- * GetDevice. tile.js asks for these on popover open.
- *
- * @param {*} devices  The store's device list.
- * @param {*} batteryFeature  Exactly `true` when Features lists `battery`.
- * @returns {string[]}  In list order; [] for a non-array list or a flag
- *   other than `true`. Entries without a string id are skipped.
+ * Ports whose battery figures go stale while the popover is closed: a capacity tick fires no
+ * signal, so tile.js calls GetDevice for these on open.
  */
 export function batteryPortIds(devices, batteryFeature) {
     if (batteryFeature !== true || !Array.isArray(devices)) return [];
@@ -147,14 +99,8 @@ export function batteryPortIds(devices, batteryFeature) {
 }
 
 /**
- * The `charging` verdict codes the tile treats as calm battery states
- * (design spec table 7.2): the battery explains why little or no power
- * flows, so the tile names the state instead of a low wattage. Severity
- * stays the daemon's: all six are `info` except `charging_on_hold`
- * (`notice`), and none can outrank a warning. `on_battery_with_charger`
- * (a warning) and `charger_held_back` (a cable notice) are not calm.
- *
- * @type {Set<string>}
+ * The battery explains why little or no power flows, so the tile names the state instead of a
+ * low wattage. `on_battery_with_charger` and `charger_held_back` are not calm.
  */
 export const CALM_BATTERY_CODES = new Set([
     'battery_full',
@@ -166,12 +112,8 @@ export const CALM_BATTERY_CODES = new Set([
 ]);
 
 /**
- * Every `charging` verdict code verdict-text.js renders from `code` and
- * `facts`. For these the daemon's `summary` and `detail` are never shown;
- * any other code falls back to them verbatim. verdict-text.js imports this
- * set so the list cannot drift from its switch.
- *
- * @type {Set<string>}
+ * Codes verdict-text.js renders itself; for any other the daemon's `summary` and `detail` show
+ * verbatim. verdict-text.js imports this so the list cannot drift.
  */
 export const KNOWN_CHARGING_CODES = new Set([
     'cable_limit',
@@ -184,24 +126,9 @@ export const KNOWN_CHARGING_CODES = new Set([
     'charger_held_back',
 ]);
 
-/**
- * The `typec.power_op_mode` tokens of a port without USB Power Delivery
- * (design spec table 4.17): the partner draws USB default power or a Type-C
- * current level, with no PD contract.
- *
- * @type {Set<string>}
- */
+/** `typec.power_op_mode` tokens of a port without USB Power Delivery (design spec table 4.17). */
 export const NON_PD_POWER_MODES = new Set(['default', 'typec_1_5a', 'typec_3_0a']);
 
-/**
- * The non-PD power mode of a Type-C port, when it has one.
- *
- * @param {*} device  An unpacked store entry.
- * @returns {?string}  The `typec.power_op_mode` token when the entry is a
- *   `typec_port` and the token is in NON_PD_POWER_MODES; null for
- *   `usb_power_delivery`, `unknown`, an unrecognized token, an absent key or
- *   any other entry. Never throws.
- */
 export function nonPdPowerMode(device) {
     if (device === null || typeof device !== 'object') return null;
     if (device.category !== 'typec_port') return null;
@@ -210,35 +137,16 @@ export function nonPdPowerMode(device) {
 }
 
 /**
- * Whose capabilities `power.pdos` lists. On a port that takes power
- * (`role` `sink`) they are what the charger advertises. On a port that
- * supplies it (`role` `source`) they are what the powered partner, such as a
- * phone or a power bank, advertises.
- *
- * Only the exact token `source` means the partner. An unknown or absent role
- * keeps the charger reading.
- *
- * @param {*} power  The entry's `power` section.
- * @returns {string}  `'partner'` or `'charger'`. Never throws.
+ * Whose capabilities `power.pdos` lists: on `role` `source` the powered partner's; any other
+ * role, unknown included, reads as the charger's.
  */
 export function pdoListOwner(power) {
     return power?.role === 'source' ? 'partner' : 'charger';
 }
 
 /**
- * The `power` section with the operating-point figures the daemon distrusts
- * removed (CHG-04).
- *
- * When `power.contract_trusted` is exactly `false`, usbeehive says its UCSI
- * reading is unreliable: `requested_mw`, `contract_mv` and `requested_ma`
- * are unknown, and are stripped even if a daemon sent them. An absent
- * `contract_trusted` (no UCSI supply) is unknown, not false, and keeps what
- * the daemon sent (CONTEXT "UCSI trust and no-PD"). Every other key,
- * `contract_trusted` itself included, passes through.
- *
- * @param {*} power  The entry's `power` section.
- * @returns {object}  A new object when keys are stripped, else the input
- *   itself (never modified); `{}` for null, non-objects and arrays.
+ * usbeehive marks an unreliable UCSI reading with `contract_trusted: false`; its
+ * operating-point figures are then stripped. An absent flag is unknown, not false.
  */
 export function trustedPower(power) {
     if (power === null || typeof power !== 'object' || Array.isArray(power))

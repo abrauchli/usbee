@@ -56,37 +56,24 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 
-// The mute-list and scope decisions live in a zero-import module with its own
-// suite. This file runs in CI through tests/shell-stub.js, over fakes of the
-// two Shell UI modules above.
+// CI runs this file through tests/shell-stub.js, which fakes the two Shell UI modules above.
 import {deviceChangeSubject, idMoves, isNotifiableVerdict, isVerdictMuted,
     runVerdictMuteMigration, shouldToastDeviceChange,
     snapshotKeepsVerdictNotification, verdictMuteEntries,
     withMovedVerdictMuteIds, withVerdictMute} from './notify-policy.js';
-// The per-device speed-mismatch ignore list (quick task 261209-l9k), also
-// zero-import.
 import {isRateIgnoredVerdict, rateIgnoreEntries} from './rate-ignores.js';
-// Every verdict title and body is composed there, under gettext, from the
-// verdict's code and facts. This file never reads the verdict's summary or
-// detail prose itself.
+// This file never reads a verdict's summary or detail prose itself.
 import {verdictNotificationText} from './verdict-text.js';
 
-// Persistent notifications are keyed on the (id, family) pair. NUL cannot
-// occur in a D-Bus string, so the joined key is unambiguous.
+// NUL cannot occur in a D-Bus string, so the joined (id, family) key is unambiguous.
 const KEY_SEPARATOR = '\u0000';
 const notificationKey = (id, family) => id + KEY_SEPARATOR + family;
 
 const ICON_NAME = 'drive-harddisk-usb-symbolic';
 
 /**
- * The title of a device-change toast. One msgid per shape rather than
- * ngettext: "and 1 more" is the only singular, and the rest share one
- * plural form in English (RESEARCH A2). `_('…').format(…)` is mandatory —
- * xgettext silently skips template literals (RESEARCH §Pitfall I).
- *
- * @param {boolean} added
- * @param {{name: string, more: number}} subject  From deviceChangeSubject().
- * @returns {string}
+ * One msgid per shape, not ngettext. _('…').format() is mandatory: xgettext silently skips
+ * template literals.
  */
 function deviceChangeTitle(added, {name, more}) {
     if (more === 0) {
@@ -108,29 +95,20 @@ function deviceChangeTitle(added, {name, more}) {
 
 export class Notifier {
     constructor(settings, registry, extension) {
-        // Gio.Settings bound to org.gnome.shell.extensions.usbee — extension.getSettings().
         this._settings = settings;
-        // SignalRegistry — stored for symmetry with DBusClient. The
-        // Notifier registers nothing on it today; per-Notification and
-        // per-Source 'destroy' handlers are self-cleaning.
+        // Unused here; kept for symmetry with DBusClient.
         this._registry = registry;
-        // The Extension instance — used by the 'Open Preferences' action
-        // to call extension.openPreferences() (RESEARCH §Pitfall K).
         this._extension = extension;
 
-        // Persistent verdict notifications, keyed on notificationKey(id,
-        // family). Device-change toasts are transient and never enter it.
+        // Persistent verdict notifications by notificationKey(id, family); transient device-change
+        // toasts never enter.
         this._notifications = new Map();
-        // Notification -> {id, family, headline}: what it is about. Mutable,
-        // so a reconnected move updates the id the mute action writes.
+        // Mutable: a reconnected move updates the id the mute action writes.
         this._subjects = new WeakMap();
-        // Lazily constructed in _ensureSource(), nulled by its 'destroy'.
         this._source = null;
 
-        // One-time move of port-mutes / data-rate-mutes into verdict-mutes
-        // (consumer spec 9.2), before the client subscribes. prefs.js runs
-        // it too; verdict-mutes-migrated makes the second run a no-op. A
-        // failure leaves the old keys untouched and retries next enable.
+        // Migrate the old mute keys before the client subscribes; a failure keeps them and retries
+        // on the next enable.
         try {
             runVerdictMuteMigration(this._settings,
                 list => new GLib.Variant('a(sss)', list),
@@ -141,21 +119,8 @@ export class Notifier {
     }
 
     /**
-     * VerdictChanged, forwarded by DBusClient (design 8.1). The single path
-     * for every verdict family: one persistent notification per (id,
-     * family), raised or updated in place for a `warning`, dismissed on
-     * `cleared` or a downgrade below `warning` (consumer spec section 2
-     * item 6). `info` and `notice` never notify.
-     *
-     * @param {string} id       Daemon entry id.
-     * @param {string} family   Verdict family token.
-     * @param {string} change   'raised' | 'updated' | 'cleared'.
-     * @param {object} verdict  Plain JS {family, code, severity, culprit,
-     *   summary, detail?, facts, since_generation}.
-     * @param {{headline: string, portNumber: ?number,
-     *   headlineOf: function(string): ?string, rateIgnoreKey: ?string}} context
-     *   `rateIgnoreKey` is the device's identity key (src/rate-ignores.js),
-     *   checked against data-rate-ignores.
+     * One persistent notification per (id, family) for a `warning`, updated in place, dismissed
+     * on `cleared` or a downgrade. `info` and `notice` never notify.
      */
     onVerdictChanged(id, family, change, verdict, context) {
         if (typeof id !== 'string' || typeof family !== 'string') return;
@@ -168,7 +133,7 @@ export class Notifier {
             return;
         }
 
-        // LIVE read — never cache (RESEARCH §Pitfall G / §Pattern 2).
+        // Read live, never cached.
         const entries = verdictMuteEntries(
             this._settings.get_value('verdict-mutes').deepUnpack());
         if (isVerdictMuted(entries, id, family)) {
@@ -177,9 +142,7 @@ export class Notifier {
             return;
         }
 
-        // A device whose speed mismatch the user ignores raises no data_rate
-        // notification (quick task 261209-l9k D-07). LIVE read, like the
-        // mute list above.
+        // An ignored device raises no data_rate notification; read live, like the mute list.
         const rateKey = typeof context?.rateIgnoreKey === 'string'
             ? context.rateIgnoreKey : null;
         const ignores = rateIgnoreEntries(
@@ -190,21 +153,17 @@ export class Notifier {
             return;
         }
 
-        // Plain text only: the title and body go into GObject properties
-        // with body markup left off (the default), never Pango markup
-        // (threat T-05-12).
+        // Plain text only: body markup stays off, never Pango markup.
         const {title, body} = verdictNotificationText(family, verdict, context ?? {});
 
         const existing = this._notifications.get(key);
         if (existing) {
-            // GNOME 46 removed Notification.update(); set the GObject
-            // properties and notify::title / notify::body re-render the tray
-            // item. The actions persist from construction.
+            // GNOME 46 removed Notification.update(); setting the properties re-renders the tray
+            // item.
             existing.title = title;
             existing.body = body;
-            // Raised before the device was identified (a failed
-            // ListDevices): keep the key a later event brings, so ignoring
-            // the device still dismisses this notification.
+            // Raised before the device was identified: keep the key a later event brings, so
+            // ignoring the device still dismisses it.
             const known = this._subjects.get(existing);
             if (known && rateKey !== null)
                 known.rateIgnoreKey = rateKey;
@@ -232,21 +191,16 @@ export class Notifier {
         };
         this._subjects.set(notification, subject);
 
-        // UI-SPEC §Focal-Point — primary mute first, secondary prefs second.
         notification.addAction(_("Don't notify about this again"), () => {
             this._muteVerdict(subject.id, subject.family, subject.headline);
         });
-        // When the screen is locked the Shell silently refuses to open the
-        // prefs window; this action surface is outside our gating reach
-        // (RESEARCH §Pitfall K).
+        // On a locked screen the Shell silently refuses to open the prefs window.
         notification.addAction(_('Open Preferences'), () => {
             this._extension.openPreferences();
         });
 
-        // Identity check — a stale destroy callback must not clobber a newer
-        // entry that already replaced this one (RESEARCH §Pitfall C). The
-        // key is read from the subject at destroy time, because a
-        // reconnected move may have changed it since.
+        // Identity check: a stale destroy must not drop a newer entry. The key is read at destroy
+        // time, as a reconnected move may change it.
         notification.connect('destroy', () => {
             const current = notificationKey(subject.id, subject.family);
             if (this._notifications.get(current) === notification)
@@ -257,62 +211,38 @@ export class Notifier {
         source.addNotification(notification);
     }
 
-    /**
-     * A notable `DevicesChanged` `added` or `removed` event (design 8.2):
-     * one transient title-only toast, titled from the root member and the
-     * count of further members. DBusClient forwards only events whose
-     * `detail.notable` is true, so the daemon has already dropped hardwired
-     * roots and resume re-enumeration (MIG-08).
-     *
-     * @param {string} kind  'added' | 'removed'.
-     * @param {Array<[string, string]>} members  (id, headline), root first.
-     * @param {?{category: string, deviceClass: ?string}} rootInfo  The
-     *   root's classification from the store, or null when it is not stored
-     *   (the scope filter then default-allows).
-     */
+    /** One transient title-only toast per event; DBusClient forwards only notable ones. */
     onDeviceChange(kind, members, rootInfo) {
         if (kind !== 'added' && kind !== 'removed') return;
         const subject = deviceChangeSubject(members);
         if (subject === null) return;
 
-        // LIVE read — never cache (RESEARCH §Pitfall G / §Pattern 2).
+        // Read live, never cached.
         const scope = this._settings.get_string('device-change-notify-scope');
         if (!shouldToastDeviceChange(scope, rootInfo)) return;
 
         const source = this._ensureSource();
-        // Title-only toast — body is empty so the tray renders compactly.
-        // The member headline is daemon data and flows ONLY into .title.
+        // Title only, for a compact tray item. The headline is daemon data and goes only into
+        // .title.
         const notification = new MessageTray.Notification({
             source,
             title: deviceChangeTitle(kind === 'added', subject),
             body: '',
             iconName: ICON_NAME,
             urgency: MessageTray.Urgency.NORMAL,
-            // A banner only: without this every plug and unplug would also
-            // pile up in the calendar drawer's list for the user to clear.
+            // Transient, or every plug and unplug would pile up in the calendar drawer.
             isTransient: true,
         });
-        // Deliberately NOT kept in this._notifications — device-change toasts
-        // are transient. No actions either: there is no choice to offer for
-        // a connect or disconnect.
         source.addNotification(notification);
     }
 
-    /**
-     * A `DevicesChanged` `reconnected` event: the dock came back on a new
-     * bus number, so its entries have new ids. Open notifications and
-     * verdict mutes follow them (consumer spec section 7). No toast.
-     *
-     * @param {Array<string>} previousIds  Parallel to ids.
-     * @param {Array<string>} ids
-     */
+    /** A dock comes back with new ids; open notifications and mutes follow them. No toast. */
     onDevicesReconnected(previousIds, ids) {
         const moves = idMoves(previousIds, ids);
         if (moves.size === 0) return;
 
-        // Rebuild the map in one pass, so a chain or swap of ids within the
-        // event cannot collide with an entry that is itself about to move.
-        // An entry that lands on a pair already shown keeps the shown one.
+        // Rebuilt in one pass so chained or swapped ids cannot collide; on a clash the shown one
+        // stays.
         const staying = [];
         const moving = [];
         for (const [key, notification] of this._notifications) {
@@ -350,11 +280,8 @@ export class Notifier {
     }
 
     /**
-     * A `DevicesChanged` `removed` event, notable or not. Design 8.1: the
-     * removed entries take their verdicts with them and no `cleared` fires,
-     * so their notifications are dismissed here or never.
-     *
-     * @param {Array<string>} ids  The removed members' ids.
+     * Removed entries take their verdicts with them and no `cleared` fires: dismiss here or
+     * never.
      */
     onEntriesRemoved(ids) {
         if (!Array.isArray(ids) || ids.length === 0) return;
@@ -368,12 +295,8 @@ export class Notifier {
     }
 
     /**
-     * A ListDevices snapshot landed in the store. Dismiss every notification
-     * whose (id, family) warning the snapshot no longer carries: a verdict
-     * that left without a `cleared`, such as a `fault` on a `typec_port`
-     * after partner detach, or a removal whose event was missed.
-     *
-     * @param {Array<object>} devices  The store's entries after the snapshot.
+     * Dismisses notifications whose warning the snapshot lacks, for verdicts that left without
+     * a `cleared`.
      */
     onDevicesSnapshot(devices) {
         for (const n of Array.from(this._notifications.values())) {
@@ -392,14 +315,11 @@ export class Notifier {
     }
 
     /**
-     * data-rate-ignores changed (extension.js calls this after applying it
-     * to the store): dismiss every live data_rate notification whose device
-     * the list now names, mirroring the mute action's "make it go away now"
-     * (quick task 261209-l9k D-07). Un-ignoring re-raises nothing, mirroring
-     * unmute: the next warning event raises it again.
+     * Dismisses live data_rate notifications of ignored devices; un-ignoring re-raises nothing
+     * until the next warning.
      */
     dismissIgnoredRateNotifications() {
-        // LIVE read — never cache (RESEARCH §Pitfall G).
+        // Read live, never cached.
         const ignores = rateIgnoreEntries(
             this._settings.get_value('data-rate-ignores').deepUnpack());
         // Snapshot first: each destroy handler mutates the map.
@@ -411,14 +331,6 @@ export class Notifier {
         }
     }
 
-    /**
-     * Mute one (id, family) pair: write it to verdict-mutes with the
-     * headline the preferences row will show, then dismiss the notification.
-     *
-     * @param {string} id
-     * @param {string} family
-     * @param {string} headline
-     */
     _muteVerdict(id, family, headline) {
         const entries = verdictMuteEntries(
             this._settings.get_value('verdict-mutes').deepUnpack());
@@ -427,8 +339,6 @@ export class Notifier {
             this._settings.set_value('verdict-mutes',
                 new GLib.Variant('a(sss)', withVerdictMute(entries, id, family, headline)));
         }
-        // The user's intent is "make this go away now". The map entry is
-        // cleared by the destroy handler.
         this._notifications.get(notificationKey(id, family))?.destroy(
             MessageTray.NotificationDestroyedReason.SOURCE_CLOSED);
     }
@@ -441,9 +351,8 @@ export class Notifier {
             iconName: ICON_NAME,
         });
 
-        // RESEARCH §Pitfall B — Source destroys itself when the user
-        // dismisses the last notification; we MUST null our ref so the
-        // next emit recreates it. Otherwise we'd hand out a dead handle.
+        // The Source destroys itself when its last notification is dismissed; drop the reference or
+        // the next emit uses a dead handle.
         this._source.connect('destroy', () => {
             this._source = null;
         });
@@ -453,8 +362,7 @@ export class Notifier {
     }
 
     dispose() {
-        // Drop live notifications first; then destroy the source. The
-        // source's 'destroy' handler will null this._source.
+        // Notifications first, then the source, whose 'destroy' handler nulls this._source.
         this.onDaemonVanished();
         if (this._source) {
             this._source.destroy();

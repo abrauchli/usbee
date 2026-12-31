@@ -1,8 +1,7 @@
-/* USBee — custom CSS only. All other styling inherits gnome-shell theme.
- *
- * The Shell loads stylesheet-dark.css or stylesheet-light.css, which both
- * import this file. The white overlays below suit a dark popover only: each
- * needs a black twin in stylesheet-light.css (tests/stylesheet.test.js). */
+/*
+ * Loaded through stylesheet-dark.css and stylesheet-light.css. The white overlays here suit
+ * dark only; each needs a black twin in the light file.
+ */
 
 .usbee-device-row .body {
     spacing: 4px;
@@ -17,10 +16,10 @@
     margin-bottom: 2px;
 }
 
-/* The command text itself. An St.Label, not an St.Entry — St.Entry is
- * single-line and truncated the longest commands (quick task 260910-myu),
- * so the widget changed and the code-block chrome the entry used to supply
- * for free now has to come from here. */
+/*
+ * The label is an St.Label because St.Entry is single-line and truncates long commands, so the
+ * code-block look is set here.
+ */
 .usbee-empty-state-entry {
     margin-top: 4px;
     font-family: monospace;
@@ -30,47 +29,26 @@
     background-color: rgba(0, 0, 0, 0.25);
 }
 
-/* Copy row = command or address label + copy button (src/empty-state.js
- * buildCopyRow). The label wraps, so the button is pinned to the top
- * rather than floating beside a multi-line block's centre. */
+/* The label wraps, so the button is pinned to the top of a multi-line block. */
 .usbee-empty-state-command {
     spacing: 6px;
 }
 
-/* Start-daemon affordance (src/empty-state.js buildStartRow). */
 .usbee-empty-state-start {
     spacing: 6px;
     margin-top: 4px;
     margin-bottom: 4px;
 }
 
-/* The Start button is deliberately COLOUR-FREE here. `.usbee-start-button`
- * survives only as a named hook for tests and future layout; the shell
- * theme's own `.button` and `.button.default` classes — which
- * src/empty-state.js buildStartRow() puts on the actor — own its colour,
- * background, hover, focus ring and disabled state (quick task 260915-unf).
- *
- * Do not re-add a colour, a background or an :insensitive override here. The
- * three rules that used to sit in this spot each caused a bug:
- *
- *   - No `color` at all. The button's ancestor is a `reactive: false`
- *     PopupMenuItem, St maps that onto `:insensitive`, the theme dims
- *     `.popup-menu-item:insensitive`, and `color` inherits — so the label
- *     rendered at the Shell's 50% disabled dim and the button read as
- *     deactivated. An explicit `color`, which `.button` carries per-theme, is
- *     the whole cure.
- *   - `background-color: rgba(255, 255, 255, 0.12)` plus a 0.2 white hover.
- *     White overlays: against the light theme's near-#fafafb popover the chip
- *     was invisible and the button lost its shape entirely.
- *   - `:insensitive { color: rgba(255, 255, 255, 0.5) }` — the SAME 50% dim
- *     the enabled state was already inheriting, so the real "Starting…" state
- *     was indistinguishable from the idle one. The theme's
- *     `.button.default:insensitive` is what makes it visibly dimmer now. */
+/*
+ * Deliberately no color, background or :insensitive here: the theme's `.button` classes own
+ * them. Without an explicit color the label inherits the insensitive dim, and white overlays
+ * vanish on the light theme.
+ */
 
 
 
-/* Outcome line under the Start button. Amber because every message it can
- * carry is a failure — the success path destroys the whole empty state. */
+/* Amber because every message here is a failure; success destroys the whole empty state. */
 .usbee-empty-state-status {
     color: #e5a50a;
     font-size: 0.9em;
@@ -82,44 +60,39 @@
     border-radius: 6px;
 }
 
-/* Make the affordance read as clickable against the shell theme — an St
- * button inside a non-reactive PopupMenuItem gets no hover styling of
- * its own. */
+/* An St button in a non-reactive PopupMenuItem gets no hover styling from the theme. */
 .usbee-copy-button:hover {
     background-color: rgba(255, 255, 255, 0.1);
 }
 
-/* Cap the device-list popover height so a busy USB tree never pushes
- * the Preferences row (and future menu rows) below the screen edge.
- * 50ex ≈ 14 default-size rows; the rest scrolls. */
+/*
+ * Keeps a long list from pushing Preferences off screen: 50ex is about 14 rows, the rest
+ * scrolls.
+ */
 .usbee-popover-scroll {
     max-height: 50ex;
 }
 
-/* Reserve a lane for the overlay scrollbar so row hover backgrounds and
- * the expand-arrow (›) do not paint underneath it. Applied to the section
- * (not the ScrollView) because St.ScrollView's padding doesn't constrain
- * the viewport child's allocated width. */
+/*
+ * Lane for the overlay scrollbar. On the section, as St.ScrollView padding does not constrain
+ * the child's width.
+ */
 .usbee-device-section {
     padding-right: 16px;
 }
 
-/* Adwaita-coherent detail panel (UI-05).
- * Mirrors the vertical rhythm + label dim/regular pairing used in
- * gnome-shell's own network/Bluetooth detail rows.
- */
 .usbee-detail-panel {
     padding: 6px 12px 6px 32px;   /* left indent aligns under the row icon */
-    spacing: 4px;                  /* vertical rhythm between property rows */
+    spacing: 4px;
 }
 
 .usbee-detail-row {
-    spacing: 12px;                 /* gap between key and value columns */
+    spacing: 12px;
 }
 
 .usbee-detail-key {
-    min-width: 7em;                /* consistent left-column width */
-    color: rgba(255, 255, 255, 0.55);  /* dim secondary, matches Adwaita caption-heading */
+    min-width: 7em;
+    color: rgba(255, 255, 255, 0.55);
     font-weight: normal;
 }
 
@@ -127,70 +100,50 @@
     color: inherit;
 }
 
-/* SRC-01: the small caption after a detail value naming where the value
- * came from ("e-marker claim", "negotiated"). Same dim as .usbee-detail-key,
- * but neither existing dim class is reused: .usbee-detail-key carries a
- * min-width and .usbee-row-rate a max-width, both of which would misplace a
- * short caption.
- */
+/* Not the key or rate class: their min-width and max-width would misplace a short caption. */
 .usbee-detail-source {
     color: rgba(255, 255, 255, 0.55);
     font-size: 0.9em;
 }
 
-/* Quick task 261209-l9k: the dim caption under the "Ignore speed mismatch
- * on this device" switch, for a device without a serial number. Same dim as
- * .usbee-detail-source. Must stay above the link-verdict block, which ends
- * the file.
- */
+/* Must stay above the link-verdict block, which ends the file. */
 .usbee-switch-subtitle {
     color: rgba(255, 255, 255, 0.55);
     font-size: 0.9em;
 }
 
-/* Diagnostic and speed values look better in monospace — apply via a
- * style_class hook the popover.js can opt-in per row if needed.
- * Default value rows remain proportional.
- */
 .usbee-detail-value.monospace {
     font-family: monospace;
     font-size: 0.95em;
 }
 
-/* DISP-04 / UX-1: italic flag for driver-less devices. */
 .usbee-detail-driver-missing .usbee-detail-value {
     font-style: italic;
 }
 
-/* A device row with an issue (hasIssue in src/device-store.js). The amber
- * edge leaves the row's text color alone, so it stays readable on a light and
- * on a dark style; the warning icon beside the chevron says the same without
- * color. */
+/*
+ * The amber edge leaves the text color readable on both styles; the warning icon says the same
+ * without color.
+ */
 .usbee-row-warning {
     border-left: 3px solid #e5a50a;
     padding-left: 4px;
 }
 
-/* DSP-02 / TB-02: a row listed under a USB-C port or Thunderbolt dock is
- * indented by about one icon width. Layout only, no color. */
 .usbee-device-row-child {
     padding-left: 28px;
 }
 
-/* A grouped row with the amber border keeps the same indent: the 3px border
- * plus 25px padding lines its icon up with the other member rows. */
+/* The 3px border plus 25px padding lines the icon up with other member rows. */
 .usbee-device-row-child.usbee-row-warning {
     padding-left: 25px;
 }
 
-/* Warning accent on charging diagnostic key labels in the detail panel. */
 .usbee-detail-warning {
     color: #e5a50a;
 }
 
-/* Transport pill strip (quick task 260526-dmj §C). Sits as the first child
- * of the expanded device menu, above the detail panel. Left padding matches
- * .usbee-detail-panel so pills align under the row icon. */
+/* Left padding matches .usbee-detail-panel so pills align under the row icon. */
 .usbee-pill-strip {
     spacing: 6px;
     padding: 6px 12px 0 32px;
@@ -202,25 +155,19 @@
     background-color: rgba(255, 255, 255, 0.10);
 }
 
-/* Active PDO marker (quick task 260526-dmj §D). Bolder key label
- * complements the ◀ glyph as a belt-and-braces active indicator. */
 .usbee-pdo-active .usbee-detail-key {
     font-weight: bold;
 }
 
-/* Charger ceiling marker (quick task 260915-ikd). The two PDO markers
- * compose across COLUMNS instead of competing in one: active owns the KEY
- * (◀ plus the bold above), the ceiling bolds the VALUE — the numbers are
- * what the reader came to see — so the frequent case of a PDO that is both
- * the active one and the highest advertised renders as one coherent row
- * rather than two badges fighting over the same column. */
+/*
+ * The active PDO marks the key column and the highest one the value column, so one row can
+ * carry both.
+ */
 .usbee-pdo-max .usbee-detail-value {
     font-weight: bold;
 }
 
-/* Trailing link-rate caption on a collapsed device row (quick task
- * 260905-b0s). Dim and width-capped so it can never crowd out the
- * headline — the headline ellipsizes, the rate must not. */
+/* Width-capped so the headline ellipsizes, never the rate. */
 .usbee-row-rate {
     color: rgba(255, 255, 255, 0.55);
     font-size: 0.9em;
@@ -228,8 +175,6 @@
     padding-right: 6px;
 }
 
-/* "Technical details" divider inside the detail panel: one dim, spaced
- * row separating the always-visible tier from the toggled one. */
 .usbee-detail-separator {
     padding-top: 6px;
 }
@@ -239,46 +184,13 @@
     font-size: 0.9em;
 }
 
-/* Link-verdict colour scale (quick task 260917-i43; narrowed by 261209-l9i).
- *
- * Set by verdictStyleClass() in src/link-verdict.js — a straight translation
- * of the daemon's own `usb_link_verdict`, never a judgment derived here —
- * and applied in src/popover.js to the collapsed row's rate caption and to
- * the Link row's VALUE label in the detail panel.
- *
- * The scale colors only the states that call for a look, and only in the
- * popover: orange for below_capability (informational, never a fault — Tier
- * 0 `hasLinkIssue()` is untouched, so the amber left-border, the issue-first
- * sort and the tile's issue tier never move) and red for degraded.
- * at_capability, the common no-BOS case and any verdict this build does not
- * recognise get NO class at all and keep the label's default color.
- *
- * The tile's second line carries no verdict color at all: the checked tile
- * draws it on the accent fill, where any color fails contrast, and the words
- * state the condition (261209-l9i).
- *
- * Deliberately NOT folded into .usbee-detail-warning above, though it
- * shares the orange: that class carries unrelated charging-warning
- * semantics (charging diag, trust, alt-mode power) and widening it would
- * make a BelowCapability link read as a charging fault.
- *
- * THESE RULES MUST STAY LAST IN THIS FILE. `.usbee-detail-value` (above) and
- * `.usbee-row-rate` (above) both set `color` at the same single-class
- * specificity, so an earlier verdict rule loses the cascade and renders
- * nothing whatsoever — a silent no-op, never an error. A test in
- * tests/link-verdict.test.js pins both the class names and this position.
- * stylesheet-light.css overrides `.usbee-row-rate` after importing this file,
- * so it restates these rules, and .usbee-detail-warning, at its own end.
- *
- * Each rule sets `color` and nothing else, so it composes with the caption's
- * font-size/max-width and with the detail value's inherited metrics rather
- * than disturbing either.
- *
- * Contrast is knowingly marginal: orange 2.07 against the Shell's own light
- * #fafafb popover background, red 2.49 against the dark #36363a, both below
- * WCAG AA. Color is never the sole cue: a flagged row shows a warning icon
- * and names the issue to screen readers, and the expanded panel states the
- * condition in words. */
+/*
+ * THESE RULES MUST STAY LAST: at equal specificity an earlier one silently loses to
+ * .usbee-detail-value or .usbee-row-rate (pinned by tests/link-verdict.test.js);
+ * stylesheet-light.css restates them.
+ * Separate from .usbee-detail-warning, which means a charging warning. Contrast is below WCAG
+ * AA, so color is never the sole cue.
+ */
 .usbee-link-below-capability {
     color: #e5a50a;
 }

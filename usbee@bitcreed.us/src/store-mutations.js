@@ -24,20 +24,7 @@ function indexOfId(devices, id) {
     return devices.findIndex(d => d?.id === id);
 }
 
-/**
- * Apply one VerdictChanged to the device list in place of a refetch
- * (consumer spec section 2 item 5): `raised` and `updated` replace the
- * family's verdict, `cleared` removes it.
- *
- * @param {object[]} devices  Current store entries.
- * @param {string} id  Entry id from the signal.
- * @param {string} family  Verdict family token.
- * @param {string} change  'raised' | 'updated' | 'cleared'; others ignored.
- * @param {object} verdict  The unpacked verdict envelope.
- * @returns {?object[]}  The new list, or null when nothing changed (unknown
- *   id, unknown change token, a cleared family that was not there, or a
- *   non-object verdict on raised / updated).
- */
+/** Returns null when nothing changed. */
 export function applyVerdictTo(devices, id, family, change, verdict) {
     if (!Array.isArray(devices) || typeof family !== 'string')
         return null;
@@ -81,31 +68,16 @@ export function applyVerdictTo(devices, id, family, change, verdict) {
 }
 
 /**
- * Rename entries after a DevicesChanged `reconnected` event: the location
- * kept its name but, for example, came back on a new bus number. Each entry
- * that idMoves() moves takes its new id, unless that id stays taken.
- *
- * The moves are decided together against the original list, not one after
- * another, so a chain (A→B, B→C) or a swap (A↔B) in one event lands whole.
- * Notifier.onDevicesReconnected and withMovedVerdictMuteIds take the same
- * moves from idMoves(), so the three per-id stores agree. A move whose
- * target is held by an entry that is not moving, or claimed by an earlier
- * move, is dropped, and its entry keeps its id (which can in turn block a
- * move onto it).
- *
- * @param {object[]} devices  Current store entries.
- * @param {string[]} previousIds  detail.previous_ids.
- * @param {string[]} ids  Member ids, parallel to previousIds.
- * @returns {?object[]}  The new list, or null when nothing was renamed.
+ * The moves are decided together against the original list, so a chain or swap lands whole; a
+ * move onto a taken id is dropped. Returns null when nothing was renamed.
  */
 export function moveIdsIn(devices, previousIds, ids) {
     if (!Array.isArray(devices))
         return null;
     const moves = idMoves(previousIds, ids);
 
-    // Settle which entries really move: drop one blocked move at a time
-    // until none is blocked, since each drop turns its entry into a fixed
-    // id that may block another move.
+    // Drop one blocked move at a time: each drop turns its entry into a fixed id that may block
+    // another.
     const moving = new Set(devices.map(d => d?.id).filter(id => moves.has(id)));
     for (let blocked = true; blocked;) {
         blocked = false;
@@ -130,14 +102,7 @@ export function moveIdsIn(devices, previousIds, ids) {
         : d));
 }
 
-/**
- * Replace one entry with a fresh GetDevice reply. An id the list does not
- * hold is left alone: the next ListDevices snapshot adds it.
- *
- * @param {object[]} devices  Current store entries.
- * @param {Array} raw  A `(ssssssa{sv})` tuple as deepUnpack() leaves it.
- * @returns {?object[]}  The new list, or null when the id is not stored.
- */
+/** An id not held returns null: the next snapshot adds it. */
 export function replaceDeviceIn(devices, raw) {
     if (!Array.isArray(devices) || !Array.isArray(raw))
         return null;
