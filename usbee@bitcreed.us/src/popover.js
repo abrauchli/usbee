@@ -23,6 +23,8 @@ import St from 'gi://St';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 
+import {verticalBoxLayout} from './box-layout.js';
+
 import {buildEmptyStateItem, buildEmptyStateDetailsItem,
     buildDaemonNotInstalledItem, buildDaemonOutOfDateItem,
     buildDaemonTooNewItem, buildServiceNotSetUpItem} from './empty-state.js';
@@ -1083,8 +1085,7 @@ function populateDeviceRowMenu(row, device, ctx) {
         style_class: 'usbee-detail-panel',
     });
 
-    const detailBox = new St.BoxLayout({
-        vertical: true,
+    const detailBox = verticalBoxLayout({
         x_expand: true,
     });
     detailItem.add_child(detailBox);
@@ -2103,7 +2104,6 @@ function buildTransportPillStrip(device) {
         can_focus: false,
     });
     const strip = new St.BoxLayout({
-        vertical:    false,
         x_expand:    true,
         style_class: 'usbee-pill-strip',
     });
@@ -2248,11 +2248,10 @@ function buildPdoListBlock(detailBox, device, ctx) {
  * @returns {St.BoxLayout}
  */
 function buildPropertyRow(key, value, caption = null) {
-    // WR-06: St.BoxLayout defaults to horizontal (vertical: false). The
+    // WR-06: St.BoxLayout defaults to horizontal. The
     // .usbee-detail-row style_class gives the inter-column spacing instead of
     // a generic descendant selector on StBoxLayout.
     const row = new St.BoxLayout({
-        vertical:    false,
         x_expand:    true,
         style_class: 'usbee-detail-row',
     });

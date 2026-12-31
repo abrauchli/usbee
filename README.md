@@ -24,7 +24,7 @@ change.
 
 ## Requirements
 
-- GNOME Shell **46-50**
+- GNOME Shell **46-51**
 - The [`usbeehive`](https://github.com/abrauchli/usbeehive) daemon
   `usbeehived` **0.13.0 or later** running on the session bus. With an
   older daemon the popover shows a "Daemon out of date" state with the

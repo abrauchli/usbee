@@ -69,6 +69,8 @@ import St from 'gi://St';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 
+import {verticalBoxLayout} from './box-layout.js';
+
 // UPDATE_CMD lives in the shared module so prefs.js — a separate process
 // that cannot import anything from this file — renders the exact same
 // string in its About group.
@@ -368,8 +370,7 @@ function describeEnableFailure(failure) {
  * @returns {St.BoxLayout}
  */
 function buildStartRow() {
-    const box = new St.BoxLayout({
-        vertical: true,
+    const box = verticalBoxLayout({
         x_expand: true,
         style_class: 'usbee-empty-state-start',
     });
@@ -510,9 +511,7 @@ function buildStateItem(title, ...children) {
     item.add_style_class_name('usbee-empty-state');
     item.label.hide();
 
-    const box = new St.BoxLayout({
-        // Not `orientation`: that needs GNOME 48, and the minimum is 46.
-        vertical: true,
+    const box = verticalBoxLayout({
         x_expand: true,
         style_class: 'usbee-empty-state-body',
     });
@@ -599,8 +598,7 @@ export function buildEmptyStateDetailsItem() {
         can_focus: false,
     });
 
-    const box = new St.BoxLayout({
-        vertical: true,
+    const box = verticalBoxLayout({
         x_expand: true,
         style_class: 'usbee-empty-state-body',
     });
